@@ -1,0 +1,81 @@
+package thor.bridge_tournament.core;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import thor.bridge_tournament.core.domain.CurrentTournamentManager;
+import thor.bridge_tournament.core.domain.tournament.CountType;
+import thor.bridge_tournament.core.domain.tournament.Tournament;
+import thor.bridge_tournament.core.domain.tournament.TournamentNode;
+import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.TournamentNotFoundException;
+import thor.bridge_tournament.core.port.dto.UserDto;
+import thor.bridge_tournament.core.port.dto.tournament.PairDto;
+import thor.bridge_tournament.core.port.output.TransactionalManager;
+import thor.bridge_tournament.core.port.output.repository.MovementRepository;
+import thor.bridge_tournament.core.port.output.repository.TournamentNodeRepository;
+import thor.bridge_tournament.core.service.MovementServiceImpl;
+
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class MovementCardByTdTests {
+    private final UUID tdId = UUID.randomUUID();
+    private final UUID tournamentId = UUID.randomUUID();
+    private final PairDto ns = new PairDto(UUID.randomUUID(), user(), user());
+    private final PairDto ew = new PairDto(UUID.randomUUID(), user(), user());
+    private final CurrentTournamentManager current = mock(CurrentTournamentManager.class);
+    private final TournamentNodeRepository nodes = mock(TournamentNodeRepository.class);
+    private final MovementServiceImpl service = new MovementServiceImpl(current, nodes,
+            mock(TransactionalManager.class), mock(MovementRepository.class));
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void usesDirectorsTournamentAndSelectedPlayersOpponentsRegardlessOfPlayersCurrentTournament(boolean northSouth) {
+        UUID playerId = (northSouth ? ns : ew).secondPlayer().id();
+        when(current.getByTd(tdId)).thenReturn(tournament(Set.of(tdId), tournamentId));
+        when(current.getByPlayerId(playerId)).thenReturn(tournament(Set.of(tdId), UUID.randomUUID()));
+        var otherOpponents = new PairDto(UUID.randomUUID(), user(), user());
+        when(nodes.getAllMovementsForPlayer(playerId, tournamentId)).thenReturn(List.of(
+                new TournamentNode(UUID.randomUUID(), tournamentId, 1, 2, List.of(1, 2), ns, ew),
+                new TournamentNode(UUID.randomUUID(), tournamentId, 2, 3, List.of(3, 4),
+                        northSouth ? otherOpponents : ew, northSouth ? ns : otherOpponents)));
+
+        var card = service.getMovementCardByTd(tdId, playerId);
+
+        assertEquals(List.of(1, 2), card.stream().map(row -> row.round()).toList());
+        assertEquals(List.of(2, 3), card.stream().map(row -> row.table()).toList());
+        assertEquals(List.of(1, 2), card.getFirst().boards());
+        assertEquals(List.of(3, 4), card.getLast().boards());
+        assertEquals(northSouth ? ew : ns, card.getFirst().opponents());
+        assertEquals(otherOpponents, card.getLast().opponents());
+        verify(current).getByTd(tdId);
+        verify(current, never()).getByPlayerId(any());
+        verify(nodes).getAllMovementsForPlayer(playerId, tournamentId);
+    }
+
+    @Test
+    void staleDirectorPointerDoesNotAuthorizeAnotherUser() {
+        when(current.getByTd(tdId)).thenReturn(tournament(Set.of(UUID.randomUUID()), tournamentId));
+        assertThrows(DomainValidationException.class, () -> service.getMovementCardByTd(tdId, ns.firstPlayer().id()));
+        verifyNoInteractions(nodes);
+    }
+
+    @Test
+    void absenceOfDirectorsTournamentDoesNotFallBackToPlayerRole() {
+        when(current.getByTd(tdId)).thenThrow(new TournamentNotFoundException(tdId));
+        assertThrows(TournamentNotFoundException.class, () -> service.getMovementCardByTd(tdId, ns.firstPlayer().id()));
+        verify(current, never()).getByPlayerId(any());
+        verifyNoInteractions(nodes);
+    }
+
+    private Tournament tournament(Set<UUID> directors, UUID id) {
+        return new Tournament(tdId, 4, 2, "Tournament", id, directors, CountType.MEDIAN_IMPS, true);
+    }
+
+    private UserDto user() { return new UserDto(UUID.randomUUID(), null, null, null, 5d); }
+}

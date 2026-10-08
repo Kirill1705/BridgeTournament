@@ -14,5 +14,12 @@ public interface MovementService {
 
     PairMovementNextRoundInfo getMovementNextRound(UUID userId);
 
+    /**
+     * Возвращает карточку пары игрока в текущем турнире судьи, независимо от текущего турнира игрока.
+     * @param tdId внутренний идентификатор судьи, отправившего команду
+     * @param playerId внутренний идентификатор игрока, чью карточку нужно получить
+     */
+    List<PairMovementEntryDto> getMovementCardByTd(UUID tdId, UUID playerId);
+
     void addMovement(MovementDto movementDto);
 }

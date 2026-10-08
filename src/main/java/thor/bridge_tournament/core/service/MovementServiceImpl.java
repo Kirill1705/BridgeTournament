@@ -45,6 +45,19 @@ public class MovementServiceImpl implements MovementService {
     @Override
     public List<PairMovementEntryDto> getMovementCard(UUID userId) {
         Tournament tournament = currentTournamentManager.getByPlayerId(userId);
+        return getMovementCard(userId, tournament);
+    }
+
+    @Override
+    public List<PairMovementEntryDto> getMovementCardByTd(UUID tdId, UUID playerId) {
+        Tournament tournament = currentTournamentManager.getByTd(tdId);
+        if (!tournament.getTds().contains(tdId)) {
+            throw new DomainValidationException("Карточку движения других игроков может просматривать только судья турнира");
+        }
+        return getMovementCard(playerId, tournament);
+    }
+
+    private List<PairMovementEntryDto> getMovementCard(UUID userId, Tournament tournament) {
         List<TournamentNode> nodes = tournamentGamesRepository.getAllMovementsForPlayer(userId, tournament.getUuid());
         return nodes.stream()
                 .map(node -> new PairMovementEntryDto(

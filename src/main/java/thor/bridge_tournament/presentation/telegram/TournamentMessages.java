@@ -4,6 +4,8 @@ import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.UserDto;
+import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
+import thor.bridge_tournament.core.port.dto.movement.PairMovementNextRoundInfo;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
 import thor.bridge_tournament.core.port.dto.tournament_result.PairTournamentResultDto;
 
@@ -11,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 public final class TournamentMessages {
@@ -87,6 +90,49 @@ public final class TournamentMessages {
             lines.add("\nПока ввод продолжается, очки и места могут меняться.");
         }
         sendLines(client, chatId, lines);
+    }
+
+    public static void movementCard(TelegramClient client, long chatId, List<PairMovementEntryDto> card) throws TelegramApiException {
+        movementCard(client, chatId, card, "Карточка движения вашей пары", "В расписании пока нет встреч вашей пары.");
+    }
+
+    public static void movementCardByTd(TelegramClient client, long chatId, UserDto player, List<PairMovementEntryDto> card) throws TelegramApiException {
+        movementCard(client, chatId, card, "Карточка движения пары игрока " + user(player),
+                "В расписании пока нет встреч выбранной пары.");
+    }
+
+    private static void movementCard(TelegramClient client, long chatId, List<PairMovementEntryDto> card,
+                                     String title, String emptyMessage) throws TelegramApiException {
+        var lines = new ArrayList<String>();
+        lines.add(title);
+        if (card.isEmpty()) {
+            lines.add(emptyMessage);
+        }
+        card.stream().sorted(Comparator.comparingInt(PairMovementEntryDto::round).thenComparingInt(PairMovementEntryDto::table))
+                .forEach(meeting -> addMovementLines(lines, meeting));
+        sendLines(client, chatId, lines);
+    }
+
+    public static void movementNextRound(TelegramClient client, long chatId, PairMovementNextRoundInfo next) throws TelegramApiException {
+        var lines = new ArrayList<String>();
+        lines.add("Ближайший незавершённый тур вашей пары");
+        addMovementLines(lines, next.movementEntry());
+        lines.add("Осталось записать: " + boardNumbers(next.dealsNotPlayed()));
+        if (!next.dealsNotPlayed().isEmpty()) {
+            lines.add("\nДля ввода результата сдачи используйте /addtournamententry.");
+        }
+        sendLines(client, chatId, lines);
+    }
+
+    private static void addMovementLines(List<String> lines, PairMovementEntryDto meeting) {
+        lines.add("\nТур " + meeting.round() + ", стол " + meeting.table());
+        lines.add("Соперники: " + (meeting.opponents() == null ? "нет"
+                : user(meeting.opponents().firstPlayer()) + " — " + user(meeting.opponents().secondPlayer())));
+        lines.add("Сдачи: " + boardNumbers(meeting.boards()));
+    }
+
+    private static String boardNumbers(List<Integer> boards) {
+        return boards.isEmpty() ? "нет" : boards.stream().sorted().distinct().map(String::valueOf).collect(Collectors.joining(", "));
     }
 
     private static void sendLines(TelegramClient client, long chatId, List<String> lines) throws TelegramApiException {
