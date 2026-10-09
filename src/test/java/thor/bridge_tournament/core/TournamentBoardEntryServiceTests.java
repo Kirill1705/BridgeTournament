@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import thor.bridge_tournament.core.domain.BoardEntryManager;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
@@ -142,6 +143,26 @@ class TournamentBoardEntryServiceTests {
         when(current.getByPlayerId(player.id())).thenReturn(tournament);
         assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw));
         verify(entries, never()).save(any());
+    }
+
+    @Test
+    void finishedTournamentRejectsBothNewEntryAndAuthorsCorrectionBeforeReadingMeeting() {
+        when(current.getByPlayerId(player.id())).thenReturn(new Tournament(ownerId, 8, 4, "Tournament", tournamentId,
+                java.util.Set.of(ownerId), CountType.MEDIAN_IMPS, TournamentStatus.FINISHED));
+        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw));
+        when(entries.findByMeeting(node.id(), board.id())).thenReturn(Optional.of(savedEntry()));
+        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw));
+        verifyNoInteractions(nodes, boards, entries);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TournamentStatus.class, names = {"STARTED", "PRELIMINARY_RESULTS"})
+    void authorCanStillEnterAndCorrectResultsWhileTournamentIsOpen(TournamentStatus status) {
+        when(current.getByPlayerId(player.id())).thenReturn(new Tournament(ownerId, 8, 4, "Tournament", tournamentId,
+                java.util.Set.of(ownerId), CountType.MEDIAN_IMPS, status));
+        when(entries.findByMeeting(node.id(), board.id())).thenReturn(Optional.of(savedEntry()));
+        assertEquals(entryId, service.addTournamentBoardEntryForPlayer(player.id(), 7, raw).entryId());
+        verify(entries).save(any());
     }
 
     @ParameterizedTest

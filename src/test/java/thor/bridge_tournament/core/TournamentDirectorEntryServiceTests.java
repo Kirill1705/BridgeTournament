@@ -161,6 +161,20 @@ class TournamentDirectorEntryServiceTests {
         assertTrue(records.isEmpty());
     }
 
+    @Test
+    void finishedTournamentRejectsDirectorIncludingCorrectionOfExistingResult() {
+        var recorded = service.addTournamentBoardEntryByTd(td.id(), 7, raw, ns.firstPlayer().id(), ew.firstPlayer().id());
+        var before = Map.copyOf(records);
+        clearInvocations(entries, nodes, boards);
+        when(current.getByTd(td.id())).thenReturn(new Tournament(td.id(), 8, 4, "Test", tournamentId, Set.of(td.id()),
+                CountType.MEDIAN_IMPS, TournamentStatus.FINISHED));
+        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryByTd(td.id(), 7,
+                new RawBoardEntry("pass", null, null, 0), ns.firstPlayer().id(), ew.firstPlayer().id()));
+        assertEquals(before, records);
+        assertEquals("4S", records.get(recorded.entryId()).contract());
+        verifyNoInteractions(entries, nodes, boards);
+    }
+
     private Tournament tournament(String countType, boolean started, Set<UUID> directors) {
         return new Tournament(td.id(), 8, 4, "Test", tournamentId, directors, CountType.fromStandardName(countType),
                 started ? TournamentStatus.STARTED : TournamentStatus.CREATED);

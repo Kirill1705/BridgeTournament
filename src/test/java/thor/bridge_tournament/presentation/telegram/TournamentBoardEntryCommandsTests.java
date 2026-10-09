@@ -134,7 +134,10 @@ class TournamentBoardEntryCommandsTests {
         when(standalone.addBoardEntryMp(eq(playerId), eq(107), any())).thenReturn(result);
         var dispatcher = new MainCommandHandler(List.of(new AddEntryHandler(standalone, protocols)), identities);
         var session = dispatcher.handle(message("/addentry"), client, "addentry").orElseThrow();
-        assertFalse(session.handleMessage(message(countType), client));
+        String countButton = TournamentCommandsTests.selectionButton(client, ":count:" + countType);
+        assertFalse(session.handleMessage(callback("old:count:" + countType), client));
+        assertFalse(session.handleMessage(callback(countButton), client));
+        assertFalse(session.handleMessage(callback(countButton), client));
         assertFalse(session.handleMessage(message("107"), client));
         verify(client, never()).execute(any(EditMessageText.class));
         assertTrue(buttons().contains("SPADES"));

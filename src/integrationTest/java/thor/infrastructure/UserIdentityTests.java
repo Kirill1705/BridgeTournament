@@ -115,6 +115,8 @@ class UserIdentityTests {
 
     @Test
     void migrationBackfillsLinkedUsernamesWithoutAutomaticallyLinkingLegacyProfiles() {
+        // Recreate the pre-005 schema: duplicate legacy usernames were allowed at that point.
+        jdbc.execute("DROP INDEX users_registration_provider_username_key");
         UUID linked = users.register(new UserDto(null, " @Existing_Name ", "Current", null, 5.0));
         UUID legacy = users.register(new UserDto(null, "existing_name", "Legacy", null, 5.0));
         entityManager.flush();
@@ -125,6 +127,55 @@ class UserIdentityTests {
         assertEquals(List.of(linked), users.findByUsername(IdentityProvider.TELEGRAM, "@EXISTING_NAME").stream().map(UserDto::id).toList());
         assertEquals("existing_name", userRepository.getById(legacy).username());
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM external_accounts WHERE user_id = ?", Integer.class, legacy));
+    }
+
+    @Test
+    void surnameSearchIsExactCaseInsensitiveAndIncludesProfilesWithoutExternalAccounts() {
+        UUID first = users.register(new UserDto(null, null, "Анна", " Иванова ", 2d));
+        UUID second = users.register(new UserDto(null, null, "Вера", "ИВАНОВА", 3d));
+        UUID other = users.register(new UserDto(null, null, "Борис", "Иванов", 4d));
+        UUID removed = users.register(new UserDto(null, null, "Удалённый", "Иванова", 4d));
+        entityManager.flush();
+        jdbc.update("UPDATE users SET removed = true WHERE id = ?", removed);
+        entityManager.clear();
+        var found = users.findBySurname("  иванова  ");
+        assertEquals(java.util.Set.of(first, second), found.stream().map(UserDto::id).collect(java.util.stream.Collectors.toSet()));
+        assertTrue(found.stream().allMatch(user -> user.username() == null));
+        assertTrue(users.findBySurname("Иван").isEmpty());
+        assertEquals(other, users.findBySurname("Иванов").getFirst().id());
+        assertTrue(users.findBySurname(null).isEmpty());
+        assertTrue(users.findBySurname("  ").isEmpty());
+    }
+
+    @Test
+    void profilesAlsoEnforceNormalizedUsernameUniquenessWithinRegistrationProvider() {
+        UUID first = users.register(new UserDto(null, " @Unique_Profile ", null, null, 5d));
+        UUID web = users.register(new UserDto(null, null, null, null, 5d));
+        UUID another = users.register(new UserDto(null, null, null, null, 5d));
+        entityManager.flush();
+        jdbc.update("UPDATE users SET registration_provider = 'WEB', username = 'unique_profile' WHERE id = ?", web);
+        assertNotEquals(first, web);
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "UPDATE users SET username = 'UNIQUE_PROFILE' WHERE id = ?", another));
+    }
+
+    @Test
+    void providerMigrationClearsDuplicateAliasButPreservesIdsAndLinkedOwner() {
+        UUID linked = identities.resolveOrRegister(telegram(7_000_000_001L), "migration_alias");
+        UUID legacy = users.register(new UserDto(null, null, "Legacy", null, 5d));
+        UUID web = users.register(new UserDto(null, null, "Web", null, 5d));
+        entityManager.flush();
+        jdbc.execute("ALTER TABLE users DROP COLUMN registration_provider CASCADE");
+        jdbc.update("UPDATE users SET username = '@MIGRATION_ALIAS' WHERE id = ?", legacy);
+        jdbc.update("UPDATE users SET username = 'migration_alias' WHERE id = ?", web);
+        jdbc.update("INSERT INTO external_accounts(provider, external_id, user_id, username) VALUES ('WEB', 'web_migration', ?, 'migration_alias')", web);
+        new ResourceDatabasePopulator(new ClassPathResource("db/changelog/changeset/005-user-provider-uniqueness.sql")).execute(dataSource);
+        entityManager.clear();
+        assertEquals("migration_alias", userRepository.getById(linked).username());
+        assertNull(userRepository.getById(legacy).username());
+        assertEquals("Legacy", userRepository.getById(legacy).name());
+        assertEquals("migration_alias", userRepository.getById(web).username());
+        assertEquals("WEB", jdbc.queryForObject("SELECT registration_provider FROM users WHERE id = ?", String.class, web));
     }
 
     @Test

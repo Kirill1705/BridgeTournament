@@ -104,6 +104,11 @@ class DetachedTournamentReadTests {
             }
             var board = boardRepository.getById(boardIds.getLast()).orElseThrow();
             entryIds.add(entries.save(new BoardEntryDto(null, board, null, null, ns.secondPlayer(), "pass", null, null, 0, 0)));
+            var firstMeeting = nodes.findNode(ns.firstPlayer().id(), tournamentId, 1).orElseThrow();
+            // Tournament protocols include only entries explicitly attached to a meeting.
+            for (int i = 0; i < entryIds.size() - 1; i += 2) {
+                nodes.addEntry(firstMeeting.id(), entryIds.get(i));
+            }
             return new Fixture(owner, director, tournamentId, ns, ew, List.copyOf(boardIds), List.copyOf(entryIds));
         });
         statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
@@ -146,15 +151,15 @@ class DetachedTournamentReadTests {
         assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
         UUID player = fixture.ns().firstPlayer().id();
         var next = nodes.findNextNodeForPlayer(player, fixture.tournamentId()).orElseThrow();
-        assertEquals(1, next.round());
-        assertEquals(List.of(1, 2), next.boards().stream().sorted().toList());
+        assertEquals(2, next.round());
+        assertEquals(List.of(3, 4), next.boards().stream().sorted().toList());
         assertEquals(2, statistics.getPrepareStatementCount(), "Fetch one meeting with SQL pagination, then its boards");
         statistics.clear();
-        var byBoard = nodes.findNode(player, fixture.tournamentId(), 1).orElseThrow();
+        var byBoard = nodes.findNode(player, fixture.tournamentId(), 3).orElseThrow();
         assertEquals(next.id(), byBoard.id());
-        assertEquals(List.of(1, 2), byBoard.boards().stream().sorted().toList());
-        assertEquals(fixture.ns(), byBoard.ns());
-        assertEquals(fixture.ew(), byBoard.ew());
+        assertEquals(List.of(3, 4), byBoard.boards().stream().sorted().toList());
+        assertEquals(fixture.ew(), byBoard.ns());
+        assertEquals(fixture.ns(), byBoard.ew());
         assertEquals(2, statistics.getPrepareStatementCount());
     }
 
@@ -181,16 +186,46 @@ class DetachedTournamentReadTests {
 
         statistics.clear();
         var tournamentEntries = entries.findByTournamentId(fixture.tournamentId());
-        assertEquals(Set.copyOf(fixture.entryIds()), tournamentEntries.stream().map(BoardEntryDto::id).collect(Collectors.toSet()));
-        var standalone = tournamentEntries.stream().filter(entry -> entry.id().equals(fixture.entryIds().getLast())).findFirst().orElseThrow();
-        assertNull(standalone.ns());
-        assertNull(standalone.ew());
-        assertEquals(fixture.ns().secondPlayer(), standalone.writer());
+        assertEquals(Set.of(fixture.entryIds().get(0), fixture.entryIds().get(2)),
+                tournamentEntries.stream().map(BoardEntryDto::id).collect(Collectors.toSet()));
+        assertTrue(tournamentEntries.stream().allMatch(entry -> entry.ns() != null && entry.ew() != null));
         assertEquals(1, statistics.getPrepareStatementCount(), "Fetch tournament entries and their full graph in one query");
 
         statistics.clear();
-        assertEquals(fixture.entryIds().getFirst(), entries.getEntryId(fixture.ns().firstPlayer().id(), firstBoard).orElseThrow());
+        assertEquals(fixture.entryIds().getLast(), entries.getEntryId(fixture.ns().secondPlayer().id(), fixture.boardIds().getLast()).orElseThrow());
         assertEquals(1, statistics.getPrepareStatementCount());
+    }
+
+    @Test
+    void allParticipantsAreReadInBulkWithoutTransactionOrPerPlayerQueries() {
+        assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+        var result = tournaments.getAllPlayers(fixture.director());
+        assertEquals(Set.of(fixture.ns(), fixture.ew()), Set.copyOf(result.pairs()));
+        assertTrue(result.playersWithOutPair().isEmpty());
+        assertTrue(statistics.getPrepareStatementCount() <= 6,
+                "Current tournament, membership IDs and profiles must use bounded bulk queries");
+    }
+
+    @Test
+    void participantQueryCountStaysBoundedForManyPairsAndWaitingPlayers() {
+        UUID owner = new TransactionTemplate(transactions).execute(status -> {
+            UUID td = users.register(new UserDto(null, null, "Судья", "Большой турнир", 1d));
+            tournaments.createTournament(td, 4, "MP", "Many participants", 2);
+            var players = IntStream.rangeClosed(1, 27)
+                    .mapToObj(i -> users.register(new UserDto(null, null, "Игрок " + i, "Большой турнир", 3d))).toList();
+            for (int i = 0; i < 24; i += 2) {
+                tournaments.addPair(td, players.get(i), players.get(i + 1));
+            }
+            players.subList(24, 27).forEach(id -> tournaments.addPlayer(td, id));
+            return td;
+        });
+        statistics.clear();
+        var participants = tournaments.getAllPlayers(owner);
+        assertEquals(12, participants.pairs().size());
+        assertEquals(3, participants.playersWithOutPair().size());
+        assertTrue(participants.pairs().stream().allMatch(pair -> pair.firstPlayer().name() != null && pair.secondPlayer().name() != null));
+        assertTrue(statistics.getPrepareStatementCount() <= 7,
+                "Listing 27 participants must use bulk profile queries, not one query per player");
     }
 
     private record Fixture(UUID owner, UUID director, UUID tournamentId, PairDto ns, PairDto ew,

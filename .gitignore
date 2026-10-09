@@ -19,6 +19,7 @@ target/
 *.iml
 *.ipr
 *.env
+prod/.env
 
 ### NetBeans ###
 /nbproject/private/
