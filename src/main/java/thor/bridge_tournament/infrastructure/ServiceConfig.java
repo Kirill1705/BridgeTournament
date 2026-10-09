@@ -33,10 +33,11 @@ public class ServiceConfig {
     }
 
     @Bean
-    public TournamentResultService tournamentResultService(BoardEntryRepository boardEntryRepository, CurrentTournamentManager manager) {
+    public TournamentResultService tournamentResultService(BoardEntryRepository boardEntryRepository, BoardRepository boardRepository, CurrentTournamentManager manager) {
         return new TournamentResultServiceImpl(
                 manager,
-                boardEntryRepository
+                boardEntryRepository,
+                boardRepository
         );
     }
 

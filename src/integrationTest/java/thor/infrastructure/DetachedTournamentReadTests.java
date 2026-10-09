@@ -186,7 +186,7 @@ class DetachedTournamentReadTests {
         assertNull(standalone.ns());
         assertNull(standalone.ew());
         assertEquals(fixture.ns().secondPlayer(), standalone.writer());
-        assertEquals(2, statistics.getPrepareStatementCount(), "Fetch entry IDs, then their full graph in one query");
+        assertEquals(1, statistics.getPrepareStatementCount(), "Fetch tournament entries and their full graph in one query");
 
         statistics.clear();
         assertEquals(fixture.entryIds().getFirst(), entries.getEntryId(fixture.ns().firstPlayer().id(), firstBoard).orElseThrow());

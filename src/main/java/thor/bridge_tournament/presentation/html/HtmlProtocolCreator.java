@@ -4,8 +4,10 @@ import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.springframework.stereotype.Component;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
+import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -13,6 +15,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
+import java.util.Comparator;
 
 @Component
 public class HtmlProtocolCreator {
@@ -21,21 +25,76 @@ public class HtmlProtocolCreator {
     public File create(Map<BoardEntryDto, Double> protocol, String countType) {
         BoardEntryDto example = protocol.entrySet().stream().findFirst().get().getKey();
         int boardId = example.board().id();
+        Document document = createDocument("Protocol for board " + boardId);
+        createBoardProtocol(document, example.board(), protocol, countType);
+        return writeDocument(document);
+    }
+
+    public File create(List<TournamentProtocolDto> protocols) {
+        Document document = createDocument("Протоколы турнира");
+        var ordered = protocols.stream().sorted(Comparator.comparingInt((TournamentProtocolDto protocol) -> protocol.board().number())
+                .thenComparing(protocol -> protocol.board().id())).toList();
+        for (var protocol : ordered) {
+            createBoardProtocol(document, protocol.board(), protocol.protocol(), protocol.countType());
+        }
+        if (ordered.isEmpty()) {
+            document.body().appendElement("p").text("В турнире пока нет сдач.");
+        }
+        return writeDocument(document);
+    }
+
+    private Document createDocument(String title) {
         Document document = Document.createShell("");
         document.outputSettings().prettyPrint();
-        document.title("Protocol for board " + boardId);
+        document.title(title);
         document.head().appendElement("meta").attr("charset", "UTF-8");
-        Element style = createStyles(document);
+        document.head().appendElement("meta").attr("name", "viewport").attr("content", "width=device-width, initial-scale=1");
+        createStyles(document);
+        return document;
+    }
+
+    private void createBoardProtocol(Document document, BoardDto board, Map<BoardEntryDto, Double> protocol, String countType) {
         Element boardElement = document.body().appendElement("div").addClass("board-card");
-        Element table = boardElement.appendElement("table");
+        Element information = boardElement.appendElement("aside").addClass("board-info");
+        information.appendElement("h2").text("Сдача " + board.number());
+        Element metadata = information.appendElement("dl");
+        addMetadata(metadata, "ID в системе", board.id() != null ? board.id().toString() : "—");
+        addMetadata(metadata, "Сдающий", board.dealer().toUpperCase(Locale.ROOT));
+        addMetadata(metadata, "Зональность", switch (board.vulnerable().toUpperCase(Locale.ROOT)) {
+            case "-", "NO_ONE" -> "Никто";
+            case "NS" -> "NS";
+            case "EW" -> "EW";
+            case "ALL" -> "Все (NS / EW)";
+            default -> board.vulnerable();
+        });
+        addMetadata(metadata, "Подсчёт", countType.equalsIgnoreCase("MP") ? "MP (%)" : countType);
+        Element tableContainer = boardElement.appendElement("div").addClass("protocol-table");
+        if (protocol.isEmpty()) {
+            tableContainer.appendElement("p").addClass("empty-protocol").text("Результаты этой сдачи ещё не введены.");
+            return;
+        }
+        Element table = tableContainer.appendElement("table");
         Element headers = table.appendElement("tr");
-        List<String> headerNames = List.of("Contract", "Declarer", "Lead", "Result", "Points", countType, "NS", "EW", "Author");
+        List<String> headerNames = List.of("Contract", "Declarer", "Lead", "Result", "Points",
+                countType.equalsIgnoreCase("MP") ? "MP (%)" : countType, "NS", "EW", "Author");
         for (String header: headerNames) {
             headers.appendElement("th").text(header);
         }
-        for (Map.Entry<BoardEntryDto, Double> entry: protocol.entrySet()) {
+        var rows = protocol.entrySet().stream().sorted(Comparator
+                .comparing((Map.Entry<BoardEntryDto, Double> entry) -> convertPair(entry.getKey().ns()), String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(entry -> convertPair(entry.getKey().ew()), String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(entry -> entry.getKey().id())).toList();
+        for (Map.Entry<BoardEntryDto, Double> entry: rows) {
             createRow(entry.getKey(), table, entry.getValue());
         }
+    }
+
+    private void addMetadata(Element metadata, String label, String value) {
+        metadata.appendElement("dt").text(label);
+        metadata.appendElement("dd").text(value);
+    }
+
+    private File writeDocument(Document document) {
         try {
             File file = File.createTempFile("bridge-protocol-", ".html");
             try (FileWriter writer = new FileWriter(file, StandardCharsets.UTF_8)) {
@@ -68,7 +127,7 @@ public class HtmlProtocolCreator {
         row.appendElement("td").text(replaceSuit(boardEntry.lead() != null ? boardEntry.lead() : ""));
         row.appendElement("td").text(convertResult(boardEntry.result()));
         row.appendElement("td").text(String.valueOf(boardEntry.points()));
-        row.appendElement("td").text(String.valueOf(duplicatePoints));
+        row.appendElement("td").text(String.format(Locale.ROOT, "%.2f", duplicatePoints));
         row.appendElement("td").text(convertPair(boardEntry.ns()));
         row.appendElement("td").text(convertPair(boardEntry.ew()));
         row.appendElement("td").text(formatUser(boardEntry.writer()));
@@ -102,8 +161,15 @@ public class HtmlProtocolCreator {
     private Element createStyles(Document document) {
         Element style = document.head().appendElement("style");
         style.text(
-                "body { font-family: Arial, sans-serif; font-size: 13px; color: #333; background: #f9f9f9; }" +
-                        ".board-card { background: white; border: 1px solid #ccc; width: 850px; margin: 20px auto; padding: 15px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }" +
+                "* { box-sizing: border-box; }" +
+                        "body { font-family: Arial, sans-serif; font-size: 13px; color: #333; background: #f9f9f9; margin: 0; padding: 16px; }" +
+                        ".board-card { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 18px; align-items: start; background: white; border: 1px solid #ccc; max-width: 1400px; margin: 0 auto 20px; padding: 15px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }" +
+                        ".board-info { background: #f5f7fa; border: 1px solid #dde2e8; padding: 14px; border-radius: 4px; }" +
+                        ".board-info h2 { margin: 0 0 16px; font-size: 20px; }" +
+                        ".board-info dl { margin: 0; } .board-info dt { margin-top: 12px; color: #666; font-size: 11px; }" +
+                        ".board-info dd { margin: 4px 0 0; font-weight: bold; font-size: 14px; }" +
+                        ".protocol-table { min-width: 0; overflow-x: auto; } .empty-protocol { color: #666; padding: 12px 0; }" +
+                        "@media (max-width: 700px) { body { padding: 8px; } .board-card { grid-template-columns: 1fr; gap: 12px; padding: 12px; } .board-info dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; } .board-info dt, .board-info dd { margin: 0; } }" +
                         ".top-section { display: flex; justify-content: space-between; margin-bottom: 15px; font-weight: bold; }" +
                         ".hands-grid { display: grid; grid-template-columns: 80px 100px 80px; grid-template-rows: auto auto auto; align-items: center; justify-content: center; }" +
                         ".hand-n { grid-column: 2; grid-row: 1; text-align: left; }" +
@@ -112,7 +178,7 @@ public class HtmlProtocolCreator {
                         ".hand-e { grid-column: 3; grid-row: 2; text-align: left; }" +
                         ".hand-s { grid-column: 2; grid-row: 3; text-align: left; }" +
                         ".spade { color: black; } .heart { color: red; } .diamond { color: #ff8c00; } .club { color: green; }" +
-                        "table { width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 12px; }" +
+                        "table { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 700px; }" +
                         "th, td { border: 1px solid #ddd; padding: 6px; text-align: left; }" +
                         "th { background-color: #e6e6e6; font-weight: bold; }" +
                         "tr:nth-child(even) { background-color: #fcfcfc; }"

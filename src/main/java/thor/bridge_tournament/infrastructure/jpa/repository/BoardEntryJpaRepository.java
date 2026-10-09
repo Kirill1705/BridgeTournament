@@ -32,6 +32,16 @@ public interface BoardEntryJpaRepository extends JpaRepository<BoardEntryEntity,
             """, nativeQuery = true)
     List<UUID> findIdsByTournamentId(UUID tournamentId);
 
+    @EntityGraph(attributePaths = {"board", "writer", "ns.firstPlayer", "ns.secondPlayer", "ew.firstPlayer", "ew.secondPlayer"})
+    @Query("""
+            SELECT be FROM BoardEntryEntity be WHERE be.id IN (
+                SELECT tne.id.boardEntryId FROM TournamentNodeEntryEntity tne
+                JOIN TournamentNodeEntity tn ON tn.id = tne.id.nodeId
+                WHERE tn.tournamentId = :tournamentId
+            ) AND be.removed = false
+            """)
+    List<BoardEntryEntity> findByTournamentId(UUID tournamentId);
+
     @Override
     @EntityGraph(attributePaths = {"board", "writer", "ns.firstPlayer", "ns.secondPlayer", "ew.firstPlayer", "ew.secondPlayer"})
     List<BoardEntryEntity> findAllById(Iterable<UUID> ids);

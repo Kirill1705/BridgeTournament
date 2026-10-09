@@ -12,6 +12,7 @@ import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
+import thor.bridge_tournament.core.port.output.repository.BoardRepository;
 import thor.bridge_tournament.core.service.TournamentResultServiceImpl;
 
 import java.util.List;
@@ -26,7 +27,7 @@ class TournamentResultServiceTests {
     private final UUID tournamentId = UUID.randomUUID();
     private final CurrentTournamentManager current = mock(CurrentTournamentManager.class);
     private final BoardEntryRepository entries = mock(BoardEntryRepository.class);
-    private final TournamentResultServiceImpl service = new TournamentResultServiceImpl(current, entries);
+    private final TournamentResultServiceImpl service = new TournamentResultServiceImpl(current, entries, mock(BoardRepository.class));
 
     @ParameterizedTest
     @ValueSource(strings = {"IMP", "MP"})
