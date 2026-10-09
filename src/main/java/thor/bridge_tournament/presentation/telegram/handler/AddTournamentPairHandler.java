@@ -35,6 +35,6 @@ public class AddTournamentPairHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Записаться парой по username судьи и партнёра";
+        return "Записаться парой по @username или фамилиям судьи и партнёра";
     }
 }

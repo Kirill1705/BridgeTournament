@@ -11,6 +11,7 @@ import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
+import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 import thor.bridge_tournament.presentation.telegram.session.state.SessionState;
 import thor.bridge_tournament.presentation.telegram.session.state.entry.data.AddEntryData;
 
@@ -57,6 +58,10 @@ public abstract class AbstractAddEntrySession extends AbstractSessionWithState<A
 
     @Override
     protected void finishInteractiveChain(long chatId, TelegramClient client) throws TelegramApiException {
+        if (getData().isCancelled()) {
+            TournamentMessages.send(client, chatId, "Действие отменено.");
+            return;
+        }
         if (savedResult == null) {
             var data = getData();
             savedResult = saveEntry(new RawBoardEntry(data.getContractString(), data.getDeclarer(),

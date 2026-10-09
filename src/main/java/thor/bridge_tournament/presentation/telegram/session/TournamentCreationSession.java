@@ -1,5 +1,6 @@
 package thor.bridge_tournament.presentation.telegram.session;
 
+import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
@@ -19,6 +20,19 @@ public class TournamentCreationSession extends AbstractSessionWithState<Tourname
         super(new TournamentCreationCountTypeState(), update, client, new TournamentCreationData());
         this.tournamentService = tournamentService;
         this.userId = userId;
+    }
+
+    @Override
+    public boolean handleMessage(Update update, TelegramClient client) {
+        if (update.hasCallbackQuery() && getData().getCountType() != null) {
+            try {
+                client.execute(AnswerCallbackQuery.builder().callbackQueryId(update.getCallbackQuery().getId()).build());
+            } catch (TelegramApiException e) {
+                throw new RuntimeException(e);
+            }
+            return false;
+        }
+        return super.handleMessage(update, client);
     }
 
     @Override

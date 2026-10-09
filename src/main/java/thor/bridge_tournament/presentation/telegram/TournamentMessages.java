@@ -14,6 +14,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 public final class TournamentMessages {
@@ -35,6 +36,12 @@ public final class TournamentMessages {
     public static List<UserDto> sortedUsers(List<UserDto> users) {
         return users.stream().sorted(Comparator.comparing(TournamentMessages::user, String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(UserDto::id)).toList();
+    }
+
+    public static List<UserDto> allPlayers(TournamentPlayers participants) {
+        return sortedUsers(Stream.concat(participants.playersWithOutPair().stream(), participants.pairs().stream()
+                        .flatMap(pair -> Stream.of(pair.firstPlayer(), pair.secondPlayer())))
+                .collect(Collectors.toMap(UserDto::id, Function.identity(), (first, second) -> first)).values().stream().toList());
     }
 
     public static String shorten(String text, int length) {

@@ -21,4 +21,6 @@ public interface UserRepository {
     List<UserDto> filterByIds(Collection<UUID> uuids);
 
     List<UserDto> findByUsername(IdentityProvider provider, String username);
+
+    List<UserDto> findBySurname(String surname);
 }

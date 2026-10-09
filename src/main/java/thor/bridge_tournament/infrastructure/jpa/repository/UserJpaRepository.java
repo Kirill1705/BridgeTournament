@@ -15,6 +15,9 @@ public interface UserJpaRepository extends JpaRepository<UserEntity, UUID> {
             """, nativeQuery = true)
     List<UserEntity> findByProviderAndUsername(String provider, String username);
 
+    @Query("SELECT u FROM UserEntity u WHERE lower(trim(u.surname)) = lower(trim(:surname))")
+    List<UserEntity> findBySurname(String surname);
+
     @Query(value = """
             SELECT u.* FROM users u
             WHERE u.registration_provider = :provider

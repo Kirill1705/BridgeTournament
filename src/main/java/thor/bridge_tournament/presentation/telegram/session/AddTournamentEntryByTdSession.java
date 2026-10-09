@@ -6,7 +6,6 @@ import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
 import thor.bridge_tournament.core.port.input.TournamentService;
-import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 import thor.bridge_tournament.presentation.telegram.session.state.entry.AddTournamentEntryByTdPlayersState;
 import thor.bridge_tournament.presentation.telegram.session.state.entry.data.AddEntryData;
@@ -17,8 +16,8 @@ public class AddTournamentEntryByTdSession extends AbstractAddEntrySession {
     private final TournamentBoardEntryService service;
 
     public AddTournamentEntryByTdSession(Update update, TelegramClient client, TournamentBoardEntryService service,
-                                         TournamentService tournaments, UserService users, HtmlProtocolCreator creator, UUID tdId) {
-        super(update, client, creator, tdId, new AddTournamentEntryByTdPlayersState(tournaments, users, tdId), createData());
+                                         TournamentService tournaments, HtmlProtocolCreator creator, UUID tdId) {
+        super(update, client, creator, tdId, new AddTournamentEntryByTdPlayersState(tournaments, tdId), createData());
         this.service = service;
     }
 

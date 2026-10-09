@@ -9,9 +9,6 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.input.MovementService;
 import thor.bridge_tournament.core.port.input.TournamentService;
-import thor.bridge_tournament.core.port.input.UserService;
-import thor.bridge_tournament.presentation.telegram.TelegramUtils;
-import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 import thor.bridge_tournament.presentation.telegram.session.GetMovementCardByTdSession;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
@@ -25,7 +22,6 @@ public class GetMovementCardByTdHandler implements CommandHandler {
     private final String name = "movementcardbytd";
     private final MovementService movements;
     private final TournamentService tournaments;
-    private final UserService users;
 
     @Override
     public boolean canHandle(String command) {
@@ -37,13 +33,13 @@ public class GetMovementCardByTdHandler implements CommandHandler {
         if (tournaments.getTds(userId).stream().noneMatch(td -> td.id().equals(userId))) {
             throw new DomainValidationException("Эта команда доступна только судье текущего турнира");
         }
-        TournamentMessages.send(client, TelegramUtils.getChatId(update),
-                "Введите username игрока вашего турнира, чтобы получить карточку движения его пары. Можно с @ или без него. Отмена: /cancel.");
-        return Optional.of(new GetMovementCardByTdSession(movements, tournaments, users, userId, update));
+        var session = new GetMovementCardByTdSession(movements, tournaments, userId, update);
+        session.sendInfo(client);
+        return Optional.of(session);
     }
 
     @Override
     public String getDescription() {
-        return "Судье показать карточку движения игрока по username";
+        return "Судье выбрать игрока и показать карточку движения его пары";
     }
 }

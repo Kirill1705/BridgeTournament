@@ -47,6 +47,8 @@ public class AddEntryData {
     private UserDto firstPairPlayer;
     @Setter
     private UserDto secondPairPlayer;
+    @Setter
+    private boolean cancelled;
 
     public String toFormattedString() {
         String meeting = firstPairPlayer == null || secondPairPlayer == null ? ""

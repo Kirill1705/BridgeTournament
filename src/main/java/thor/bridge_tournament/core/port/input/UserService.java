@@ -12,4 +12,7 @@ public interface UserService {
     List<UserDto> getAllPlayers();
 
     List<UserDto> findByUsername(IdentityProvider provider, String username);
+
+    /** Finds all users with this exact surname, ignoring case and surrounding spaces. */
+    List<UserDto> findBySurname(String surname);
 }

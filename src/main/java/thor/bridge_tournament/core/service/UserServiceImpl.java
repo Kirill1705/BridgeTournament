@@ -33,4 +33,12 @@ public class UserServiceImpl implements UserService {
     public List<UserDto> findByUsername(IdentityProvider provider, String username) {
         return userRepository.findByUsername(provider, username);
     }
+
+    @Override
+    public List<UserDto> findBySurname(String surname) {
+        if (surname == null || surname.isBlank()) {
+            return List.of();
+        }
+        return userRepository.findBySurname(surname.strip());
+    }
 }

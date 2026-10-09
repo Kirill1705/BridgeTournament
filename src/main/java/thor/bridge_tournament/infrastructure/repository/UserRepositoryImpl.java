@@ -74,4 +74,9 @@ public class UserRepositoryImpl implements UserRepository {
     public List<UserDto> findByUsername(IdentityProvider provider, String username) {
         return repository.findByProviderAndUsername(provider.name(), username).stream().map(mapper::toDto).toList();
     }
+
+    @Override
+    public List<UserDto> findBySurname(String surname) {
+        return repository.findBySurname(surname).stream().map(mapper::toDto).toList();
+    }
 }

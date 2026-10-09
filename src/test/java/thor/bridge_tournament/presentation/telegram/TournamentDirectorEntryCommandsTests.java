@@ -9,7 +9,6 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
-import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
@@ -19,7 +18,6 @@ import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
 import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
-import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 import thor.bridge_tournament.presentation.telegram.handler.AddTournamentEntryByTdHandler;
 import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
@@ -34,6 +32,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.callback;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.message;
+import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.selectionButton;
+import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.selectionButtons;
 
 class TournamentDirectorEntryCommandsTests {
     private final UserDto td = user("director");
@@ -42,7 +42,6 @@ class TournamentDirectorEntryCommandsTests {
     private final UserDto second = user("second");
     private final TournamentService tournaments = mock(TournamentService.class);
     private final TournamentBoardEntryService entries = mock(TournamentBoardEntryService.class);
-    private final UserService users = mock(UserService.class);
     private final UserIdentityService identities = mock(UserIdentityService.class);
     private final HtmlProtocolCreator protocols = mock(HtmlProtocolCreator.class);
     private final TelegramClient client = mock(TelegramClient.class);
@@ -53,9 +52,6 @@ class TournamentDirectorEntryCommandsTests {
         when(tournaments.getTds(td.id())).thenReturn(List.of(td));
         when(tournaments.getAllPlayers(td.id())).thenReturn(new TournamentPlayers(List.of(), List.of(
                 new PairDto(UUID.randomUUID(), first, partner), new PairDto(UUID.randomUUID(), second, user("other")))));
-        for (var user : List.of(first, partner, second)) {
-            when(users.findByUsername(IdentityProvider.TELEGRAM, user.username())).thenReturn(List.of(user));
-        }
         when(identities.resolveOrRegister(any(), isNull())).thenReturn(td.id());
         when(client.execute(any(SendMessage.class))).thenAnswer(invocation -> {
             var sent = message("input").getMessage();
@@ -72,8 +68,8 @@ class TournamentDirectorEntryCommandsTests {
     void commandResolvesDirectorAndBothRepresentativesThenUsesSharedEntryWizard() throws Exception {
         var dispatcher = new MainCommandHandler(List.of(handler()), identities);
         var session = dispatcher.handle(message("/addtournamententrybytd"), client, "addtournamententrybytd").orElseThrow();
-        assertFalse(session.handleMessage(message("@first"), client));
-        assertFalse(session.handleMessage(message("second"), client));
+        assertFalse(session.handleMessage(select(first), client));
+        assertFalse(session.handleMessage(select(second), client));
         assertFalse(session.handleMessage(message("1"), client));
         verifyNoInteractions(entries);
         for (String input : List.of("4", "SPADES", "N", "CLUBS", "K", "=")) {
@@ -88,16 +84,20 @@ class TournamentDirectorEntryCommandsTests {
     }
 
     @Test
-    void unknownUnpairedAndSamePairPlayersAreRejectedAndCanBeCorrected() throws Exception {
+    void unpairedAndSamePairPlayersAreNotOfferedAndForgedButtonsAreIgnored() throws Exception {
         var unpaired = user("unpaired");
-        when(users.findByUsername(IdentityProvider.TELEGRAM, "unpaired")).thenReturn(List.of(unpaired));
+        var pairs = tournaments.getAllPlayers(td.id()).pairs();
+        when(tournaments.getAllPlayers(td.id())).thenReturn(new TournamentPlayers(List.of(unpaired), pairs));
         var session = handler().handle(message("/addtournamententrybytd"), client, td.id()).orElseThrow();
         assertFalse(session.handleMessage(message("missing"), client));
-        assertFalse(session.handleMessage(message("unpaired"), client));
-        assertFalse(session.handleMessage(message("first"), client));
-        assertFalse(session.handleMessage(message("partner"), client));
+        var firstChoice = select(first);
+        assertFalse(session.handleMessage(button(firstChoice.getCallbackQuery().getData().replace(first.id().toString(), unpaired.id().toString())), client));
+        assertFalse(session.handleMessage(firstChoice, client));
+        assertTrue(selectionButtons(client).stream().noneMatch(button -> button.getCallbackData().endsWith(partner.id().toString())
+                || button.getCallbackData().endsWith(first.id().toString())));
+        assertFalse(session.handleMessage(firstChoice, client));
         verifyNoInteractions(entries);
-        assertFalse(session.handleMessage(message("second"), client));
+        assertFalse(session.handleMessage(select(second), client));
         assertFalse(session.handleMessage(message("1"), client));
         assertFalse(session.handleMessage(button("pass"), client));
         assertTrue(session.handleMessage(button("ok"), client));
@@ -107,9 +107,9 @@ class TournamentDirectorEntryCommandsTests {
     @Test
     void onlyDirectorWhoStartedTheSessionCanConfirmTheResult() throws Exception {
         var session = handler().handle(message("/addtournamententrybytd"), client, td.id()).orElseThrow();
-        for (String input : List.of("first", "second", "1")) {
-            assertFalse(session.handleMessage(message(input), client));
-        }
+        assertFalse(session.handleMessage(select(first), client));
+        assertFalse(session.handleMessage(select(second), client));
+        assertFalse(session.handleMessage(message("1"), client));
         assertFalse(session.handleMessage(button("pass"), client));
         var foreign = button("ok");
         foreign.getCallbackQuery().setFrom(new User(5_000_000_002L, "Other director", false));
@@ -122,11 +122,23 @@ class TournamentDirectorEntryCommandsTests {
     void playerWithoutDirectorTournamentCannotStartTheCommand() {
         when(tournaments.getTds(first.id())).thenThrow(new TournamentNotFoundException(first.id()));
         assertThrows(TournamentNotFoundException.class, () -> handler().handle(message("/addtournamententrybytd"), client, first.id()));
-        verifyNoInteractions(users, entries, client);
+        verifyNoInteractions(entries, client);
+    }
+
+    @Test
+    void cancellingPlayerSelectionDoesNotSaveEmptyEntry() throws Exception {
+        var session = handler().handle(message("/addtournamententrybytd"), client, td.id()).orElseThrow();
+        assertFalse(session.handleMessage(select(first), client));
+        assertTrue(session.handleMessage(button(selectionButton(client, ":cancel")), client));
+        verifyNoInteractions(entries, protocols);
     }
 
     private AddTournamentEntryByTdHandler handler() {
-        return new AddTournamentEntryByTdHandler(entries, tournaments, users, protocols);
+        return new AddTournamentEntryByTdHandler(entries, tournaments, protocols);
+    }
+
+    private Update select(UserDto user) {
+        return button(selectionButton(client, ":user:" + user.id()));
     }
 
     private Update button(String input) {

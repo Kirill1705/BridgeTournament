@@ -12,11 +12,10 @@ import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 import thor.bridge_tournament.presentation.telegram.session.state.tournament.TournamentUserSelectionData;
 import thor.bridge_tournament.presentation.telegram.session.state.tournament.TournamentUserSelectionData.Action;
-import thor.bridge_tournament.presentation.telegram.session.state.tournament.TournamentUserSelectionState;
+import thor.bridge_tournament.presentation.telegram.session.state.tournament.TournamentDirectorSelectionState;
 import thor.bridge_tournament.presentation.telegram.session.state.tournament.TournamentRegistrationState;
 import thor.bridge_tournament.presentation.telegram.session.state.tournament.TournamentPairManagementState;
 
-import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -24,19 +23,33 @@ import java.util.stream.Collectors;
 
 public class TournamentUserSelectionSession extends AbstractSessionWithState<TournamentUserSelectionData> {
     private final TournamentService tournaments;
+    private final UserService users;
     private final UUID userId;
+    private final long telegramUserId;
+    private final long chatId;
     private boolean applied;
     private List<UserDto> removedUsers = List.of();
 
     private TournamentUserSelectionSession(TournamentService tournaments, UserService users, UUID userId, Update update,
                                            TelegramClient client, TournamentUserSelectionData data) {
         super(switch (data.getAction()) {
-            case DIRECTOR -> new TournamentUserSelectionState();
+            case DIRECTOR -> new TournamentDirectorSelectionState(tournaments, users, userId);
             case PLAYER, PAIR -> new TournamentRegistrationState(tournaments, users);
             case DIRECTOR_PAIR, REMOVE_PLAYER -> new TournamentPairManagementState(tournaments, users, userId);
         }, update, client, data);
         this.tournaments = tournaments;
+        this.users = users;
         this.userId = userId;
+        this.telegramUserId = TelegramUtils.getUser(update).getId();
+        this.chatId = TelegramUtils.getChatId(update);
+    }
+
+    @Override
+    public boolean handleMessage(Update update, TelegramClient client) {
+        if (TelegramUtils.getUser(update).getId() != telegramUserId || TelegramUtils.getChatId(update) != chatId) {
+            return false;
+        }
+        return super.handleMessage(update, client);
     }
 
     public static Optional<UserSession> open(TournamentService tournaments, UserService users, UUID userId,
@@ -47,28 +60,15 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
             data.getSelected().add(initiator);
             return Optional.of(new TournamentUserSelectionSession(tournaments, users, userId, update, client, data));
         }
-        if (action == Action.DIRECTOR_PAIR || action == Action.REMOVE_PLAYER) {
-            try {
-                tournaments.getTds(userId);
-            } catch (TournamentNotFoundException e) {
-                TournamentMessages.send(client, TelegramUtils.getChatId(update),
-                        "Эта команда доступна создателю или судье своего текущего турнира.");
-                return Optional.empty();
-            }
-            return Optional.of(new TournamentUserSelectionSession(tournaments, users, userId, update, client,
-                    new TournamentUserSelectionData(action, List.of())));
-        }
-        var excluded = new HashSet<UUID>();
-        tournaments.getTds(userId).stream().map(UserDto::id).forEach(excluded::add);
-        var candidates = TournamentMessages.sortedUsers(users.getAllPlayers().stream()
-                .filter(user -> !excluded.contains(user.id())).toList());
-        var data = new TournamentUserSelectionData(action, candidates);
-        if (candidates.size() < data.requiredUsers()) {
+        try {
+            tournaments.getTds(userId);
+        } catch (TournamentNotFoundException e) {
             TournamentMessages.send(client, TelegramUtils.getChatId(update),
-                    "Нет пользователей, которых можно добавить. Профиль можно заполнить через /register.");
+                    "Эта команда доступна создателю или судье своего текущего турнира.");
             return Optional.empty();
         }
-        return Optional.of(new TournamentUserSelectionSession(tournaments, users, userId, update, client, data));
+        return Optional.of(new TournamentUserSelectionSession(tournaments, users, userId, update, client,
+                new TournamentUserSelectionData(action, List.of())));
     }
 
     @Override
@@ -89,8 +89,12 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
                     case REMOVE_PLAYER -> removedUsers = tournaments.removePlayer(userId, first.id());
                 }
             } catch (DomainValidationException e) {
-                if (data.getAction() == Action.DIRECTOR_PAIR || data.getAction() == Action.REMOVE_PLAYER) {
+                if (data.getAction() == Action.DIRECTOR) {
                     data.getSelected().clear();
+                    updateState(new TournamentDirectorSelectionState(tournaments, users, userId));
+                } else if (data.getAction() == Action.DIRECTOR_PAIR || data.getAction() == Action.REMOVE_PLAYER) {
+                    data.getSelected().clear();
+                    updateState(new TournamentPairManagementState(tournaments, users, userId));
                 }
                 throw e;
             }

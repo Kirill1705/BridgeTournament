@@ -11,6 +11,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.chat.Chat;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
@@ -207,7 +208,6 @@ class TournamentTests {
         assertEquals(ownTournament, current.getByTd(initiator).getUuid());
         assertEquals(List.of(initiator), tournaments.getAllPlayers(owner).playersWithOutPair().stream().map(UserDto::id).toList());
 
-        tournaments.addPlayer(owner, partner);
         var pairSession = new AddTournamentPairHandler(tournaments, users)
                 .handle(message("/addpair"), client, initiator).orElseThrow();
         assertFalse(pairSession.handleMessage(message("director"), client));
@@ -229,6 +229,7 @@ class TournamentTests {
     private Update message(String text) {
         var message = new Message();
         message.setChat(new Chat(100L, "private"));
+        message.setFrom(new User(5_000_000_001L, "Initiator", false));
         message.setText(text);
         var update = new Update();
         update.setMessage(message);

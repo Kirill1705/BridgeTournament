@@ -90,10 +90,10 @@ class TournamentCommandsTests {
     }
 
     @Test
-    void pairIncludesInitiatorAndResolvesDirectorAndPartnerByUsername() throws Exception {
+    void pairIncludesInitiatorAndResolvesExternalPartnerByUsername() throws Exception {
         var partner = new UserDto(bob.id(), "partner", bob.name(), bob.surname(), bob.sportCategory());
         when(users.getAllPlayers()).thenReturn(List.of(owner, alice, partner));
-        when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(alice, partner), List.of()));
+        when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(), List.of()));
         var session = new AddTournamentPairHandler(tournaments, users)
                 .handle(message("/addpair"), client, alice.id()).orElseThrow();
         verifyNoInteractions(tournaments);
@@ -101,6 +101,7 @@ class TournamentCommandsTests {
         assertFalse(session.handleMessage(message("owner"), client));
         assertTrue(lastMessage().getText().contains("Первым игроком пары будете вы"));
         assertFalse(session.handleMessage(message("@same_username"), client));
+        assertTrue(lastMessage().getText().contains("Введите username партнёра"));
         assertTrue(sentMessages().stream().anyMatch(message -> message.getText().contains("самим собой")));
         verify(tournaments, never()).addPair(any(), any(), any());
         assertTrue(session.handleMessage(message("@PARTNER"), client));
@@ -211,7 +212,7 @@ class TournamentCommandsTests {
         var partner = new UserDto(UUID.randomUUID(), "partner", "Партнёр", null, 2.0);
         var occupied = new UserDto(UUID.randomUUID(), "occupied", "Другой игрок", null, 2.0);
         when(users.getAllPlayers()).thenReturn(List.of(owner, alice, bob, partner, occupied));
-        when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(alice, partner),
+        when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(alice),
                 List.of(new PairDto(UUID.randomUUID(), occupied, bob))));
         var session = new AddTournamentPairHandler(tournaments, users)
                 .handle(message("/addpair"), client, alice.id()).orElseThrow();
@@ -228,13 +229,79 @@ class TournamentCommandsTests {
     void pairRechecksInitiatorParticipationAfterDirectorStep() throws Exception {
         var partner = new UserDto(bob.id(), "partner", bob.name(), bob.surname(), bob.sportCategory());
         when(users.getAllPlayers()).thenReturn(List.of(owner, alice, partner));
+        when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(alice, partner), List.of()));
         var session = new AddTournamentPairHandler(tournaments, users)
                 .handle(message("/addpair"), client, alice.id()).orElseThrow();
         assertFalse(session.handleMessage(message("owner"), client));
-        when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(),
+        when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(partner),
                 List.of(new PairDto(UUID.randomUUID(), alice, owner))));
         assertFalse(session.handleMessage(message("partner"), client));
         verify(tournaments, never()).addPair(any(), any(), any());
+    }
+
+    @Test
+    void directorAddsExternalPlayersByUsernameWithoutPriorTournamentRegistration() throws Exception {
+        var first = new UserDto(alice.id(), "outside_first", alice.name(), alice.surname(), alice.sportCategory());
+        var second = new UserDto(bob.id(), "outside_second", bob.name(), bob.surname(), bob.sportCategory());
+        when(users.getAllPlayers()).thenReturn(List.of(owner, first, second));
+        when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(), List.of()));
+        var session = new AddTournamentPairByDirectorHandler(tournaments, users)
+                .handle(message("/addtournamentpair"), client, ownerId).orElseThrow();
+        assertTrue(lastMessage().getText().contains("Введите username первого игрока"));
+        assertFalse(session.handleMessage(message("@unknown"), client));
+        assertFalse(session.handleMessage(message("@OUTSIDE_FIRST"), client));
+        assertTrue(lastMessage().getText().contains("Введите username второго игрока"));
+        assertFalse(session.handleMessage(message("outside_first"), client));
+        verify(tournaments, never()).addPair(any(), any(), any());
+        assertTrue(session.handleMessage(message("outside_second"), client));
+        verify(tournaments).addPair(ownerId, first.id(), second.id());
+        verify(users).findByUsername(IdentityProvider.TELEGRAM, "OUTSIDE_FIRST");
+    }
+
+    @Test
+    void directorRemovalSelectsPairedPlayerWithoutUsernameAndDisplaysRemovedPair() throws Exception {
+        var noUsername = new UserDto(alice.id(), null, alice.name(), alice.surname(), alice.sportCategory());
+        when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(owner),
+                List.of(new PairDto(UUID.randomUUID(), noUsername, bob))));
+        when(tournaments.removePlayer(ownerId, noUsername.id())).thenReturn(List.of(noUsername, bob));
+        var session = new RemoveTournamentPlayerHandler(tournaments, users)
+                .handle(message("/removeplayer"), client, ownerId).orElseThrow();
+        assertTrue(session.handleMessage(callback(userButton(noUsername)), client));
+        verify(tournaments).removePlayer(ownerId, noUsername.id());
+        assertTrue(lastMessage().getText().contains("удалена пара"));
+        assertTrue(lastMessage().getText().contains("Анна Иванова — Борис Петров"));
+        verifyNoInteractions(users);
+    }
+
+    @Test
+    void staleRemovedPlayerAndAnotherUsersClicksCannotDeleteTournamentParticipants() throws Exception {
+        when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(alice, bob), List.of()));
+        var session = new RemoveTournamentPlayerHandler(tournaments, users)
+                .handle(message("/removeplayer"), client, ownerId).orElseThrow();
+        String first = userButton(alice);
+        var foreign = callback(first);
+        foreign.getCallbackQuery().setFrom(new User(5_000_000_002L, "Another user", false));
+        assertFalse(session.handleMessage(foreign, client));
+        when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(bob), List.of()));
+        assertFalse(session.handleMessage(callback(first), client));
+        verify(tournaments, never()).removePlayer(any(), any());
+        assertTrue(buttons().stream().noneMatch(button -> button.getCallbackData().endsWith(alice.id().toString())));
+    }
+
+    @Test
+    void cancellingDirectorPairAfterFirstUsernameDoesNotAddAnyone() throws Exception {
+        var identities = mock(thor.bridge_tournament.core.port.input.UserIdentityService.class);
+        when(identities.resolveOrRegister(any(), isNull())).thenReturn(ownerId);
+        var dispatcher = new MainCommandHandler(List.of(new AddTournamentPairByDirectorHandler(tournaments, users),
+                new CancelCommandHandler()), identities);
+        try (var clients = mockConstruction(org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient.class)) {
+            var bot = new TelegramBotMainClass("test-token", dispatcher, new thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler());
+            bot.consume(message("/addtournamentpair"));
+            bot.consume(message("@owner"));
+            bot.consume(message("/cancel"));
+            bot.consume(message("@same_username"));
+            verify(tournaments, never()).addPair(any(), any(), any());
+        }
     }
 
     @Test
@@ -323,8 +390,7 @@ class TournamentCommandsTests {
     }
 
     private List<InlineKeyboardButton> buttons() {
-        var keyboard = (InlineKeyboardMarkup) lastMessage().getReplyMarkup();
-        return keyboard.getKeyboard().stream().flatMap(List::stream).toList();
+        return selectionButtons(client);
     }
 
     private String userButton(UserDto user) {
@@ -332,7 +398,18 @@ class TournamentCommandsTests {
     }
 
     private String buttonEnding(String suffix) {
-        return buttons().stream().map(InlineKeyboardButton::getCallbackData)
+        return selectionButton(client, suffix);
+    }
+
+    static List<InlineKeyboardButton> selectionButtons(TelegramClient client) {
+        var message = mockingDetails(client).getInvocations().stream().map(invocation -> invocation.getArgument(0))
+                .filter(SendMessage.class::isInstance).map(SendMessage.class::cast)
+                .filter(sent -> sent.getReplyMarkup() instanceof InlineKeyboardMarkup).toList().getLast();
+        return ((InlineKeyboardMarkup) message.getReplyMarkup()).getKeyboard().stream().flatMap(List::stream).toList();
+    }
+
+    static String selectionButton(TelegramClient client, String suffix) {
+        return selectionButtons(client).stream().map(InlineKeyboardButton::getCallbackData)
                 .filter(data -> data.endsWith(suffix)).findFirst().orElseThrow();
     }
 
