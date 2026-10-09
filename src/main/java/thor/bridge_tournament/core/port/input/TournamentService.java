@@ -24,4 +24,8 @@ public interface TournamentService {
     void startTournament(UUID ownerId);
 
     void addBoardToTournament(int boardId, UUID tdId);
+
+    void setPreliminaryResultsStatus(UUID tdId);
+
+    void finishTournament(UUID tdId);
 }

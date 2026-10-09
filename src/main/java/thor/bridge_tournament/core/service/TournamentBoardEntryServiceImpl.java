@@ -31,9 +31,7 @@ public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryServ
     public PairBoardResult addTournamentBoardEntryForPlayer(UUID userId, int boardNumber, RawBoardEntry entry) {
         return transactionalManager.executeTransactional(() -> {
             Tournament tournament = currentTournamentManager.getByPlayerId(userId);
-            if (!tournament.isStarted()) {
-                throw new DomainValidationException("Турнир ещё не начался");
-            }
+            tournament.checkEntryAllowed();
             BoardDto board = boardEntryManager.getBoardRepository().findByTournament(tournament.getUuid(), boardNumber)
                     .orElseThrow(() -> new BoardNotFoundException(boardNumber));
             TournamentNode node = tournamentNodeRepository.findNode(userId, tournament.getUuid(), boardNumber)
@@ -55,9 +53,7 @@ public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryServ
             if (!tournament.getTds().contains(tdId)) {
                 throw new DomainValidationException("Вводить результаты за другие пары может только судья турнира");
             }
-            if (!tournament.isStarted()) {
-                throw new DomainValidationException("Турнир ещё не начался");
-            }
+            tournament.checkEntryAllowed();
             BoardDto board = boardEntryManager.getBoardRepository().findByTournament(tournament.getUuid(), boardNumber)
                     .orElseThrow(() -> new BoardNotFoundException(boardNumber));
             TournamentNode node = tournamentNodeRepository.findNode(firstPairPlayerId, tournament.getUuid(), boardNumber)

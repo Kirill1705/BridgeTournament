@@ -73,9 +73,7 @@ public class TournamentServiceImpl implements TournamentService {
             if (!tournament.getTds().contains(ownerId)) {
                 throw new DomainValidationException("Добавлять пары может только судья турнира");
             }
-            if (tournament.isStarted()) {
-                throw new DomainValidationException("Нельзя добавлять пары после начала турнира");
-            }
+            tournament.checkCreated();
             if (initiatorId.equals(partnerId)) {
                 throw new DomainValidationException("В паре должны быть два разных игрока");
             }
@@ -97,9 +95,7 @@ public class TournamentServiceImpl implements TournamentService {
             if (!tournament.getTds().contains(tdId)) {
                 throw new DomainValidationException("Удалять участников может только судья турнира");
             }
-            if (tournament.isStarted()) {
-                throw new DomainValidationException("Нельзя удалять участников после начала турнира");
-            }
+            tournament.checkCreated();
             var repository = currentTournamentManager.getTournamentRepository();
             var pair = pairRepository.filterByIds(repository.getAllPairs(tournament.getUuid())).stream()
                     .filter(candidate -> candidate.firstPlayer().id().equals(playerId)
@@ -138,6 +134,8 @@ public class TournamentServiceImpl implements TournamentService {
     @Override
     public void startTournament(UUID ownerId) {
         Tournament tournament = currentTournamentManager.getByTd(ownerId);
+        tournament.checkDirector(ownerId);
+        tournament.start();
         List<UserDto> playersWithOutPair = new ArrayList<>(currentTournamentManager.getUserRepository().filterByIds(currentTournamentManager.getTournamentRepository().getPlayersWithoutPair(tournament.getUuid())));
         if (playersWithOutPair.size() % 2 != 0) {
             confirmationSender.oddNumberOfPlayers(playersWithOutPair.removeLast().id(), tournament.getName());
@@ -163,7 +161,6 @@ public class TournamentServiceImpl implements TournamentService {
         );
         transactionalManager.executeTransactional(() -> {
             tournamentGamesRepository.addNodes(tournamentNodes);
-            tournament.start();
             currentTournamentManager.getTournamentRepository().save(TournamentMapper.toDto(tournament));
             for (PairDto pair : pairs) {
                 activatePair(tournament.getUuid(), pair.firstPlayer(), pair.secondPlayer());
@@ -193,6 +190,26 @@ public class TournamentServiceImpl implements TournamentService {
     public void addBoardToTournament(int boardId, UUID tdId) {
         Tournament tournament = currentTournamentManager.getByTd(tdId);
         boardRepository.addBoardToTournament(boardId, tournament.getUuid());
+    }
+
+    @Override
+    public void setPreliminaryResultsStatus(UUID tdId) {
+        transactionalManager.executeTransactional(() -> {
+            Tournament tournament = currentTournamentManager.getByTd(tdId);
+            tournament.checkDirector(tdId);
+            tournament.setPreliminaryResultsStatus();
+            currentTournamentManager.getTournamentRepository().save(TournamentMapper.toDto(tournament));
+        });
+    }
+
+    @Override
+    public void finishTournament(UUID tdId) {
+        transactionalManager.executeTransactional(() -> {
+            Tournament tournament = currentTournamentManager.getByTd(tdId);
+            tournament.checkDirector(tdId);
+            tournament.finish();
+            currentTournamentManager.getTournamentRepository().save(TournamentMapper.toDto(tournament));
+        });
     }
 
     private void addPairToTournament(UUID tournamentId, UserDto firstPlayer, UserDto secondPlayer) {

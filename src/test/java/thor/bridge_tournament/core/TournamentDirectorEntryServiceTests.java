@@ -8,6 +8,7 @@ import thor.bridge_tournament.core.domain.BoardEntryManager;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
+import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
@@ -161,7 +162,8 @@ class TournamentDirectorEntryServiceTests {
     }
 
     private Tournament tournament(String countType, boolean started, Set<UUID> directors) {
-        return new Tournament(td.id(), 8, 4, "Test", tournamentId, directors, CountType.fromStandardName(countType), started);
+        return new Tournament(td.id(), 8, 4, "Test", tournamentId, directors, CountType.fromStandardName(countType),
+                started ? TournamentStatus.STARTED : TournamentStatus.CREATED);
     }
 
     private UserDto user() { return new UserDto(UUID.randomUUID(), "user", null, null, 5d); }

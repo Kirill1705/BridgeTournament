@@ -18,13 +18,17 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
+import thor.bridge_tournament.core.domain.tournament.CountType;
+import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementNextRoundInfo;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.PairTournamentResultDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.TournamentResultsDto;
 import thor.bridge_tournament.core.port.input.MovementService;
 import thor.bridge_tournament.core.port.input.BoardEntryService;
 import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
@@ -251,10 +255,14 @@ class TournamentBoardEntryCommandsTests {
         var results = mock(TournamentResultService.class);
         var pair = new PairDto(UUID.randomUUID(), new UserDto(UUID.randomUUID(), "first", null, null, 5d),
                 new UserDto(UUID.randomUUID(), "second", null, null, 5d));
-        when(results.getRanks(playerId)).thenReturn(List.of(new PairTournamentResultDto(1, pair, 50d, countType)));
-        var dispatcher = new MainCommandHandler(List.of(new GetTournamentResultsHandler(results)), identities);
+        var tournament = new TournamentDto(UUID.randomUUID(), playerId, List.of(playerId),
+                CountType.fromStandardName(countType).name(), 8, 4, "Tournament", TournamentStatus.PRELIMINARY_RESULTS);
+        var report = new TournamentResultsDto(tournament, List.of(new PairTournamentResultDto(1, pair, 50d, countType)));
+        when(results.getResults(playerId)).thenReturn(report);
+        when(protocols.create(report)).thenAnswer(invocation -> Files.createTempFile(tempDir, "results-", ".html").toFile());
+        var dispatcher = new MainCommandHandler(List.of(new GetTournamentResultsHandler(results, protocols)), identities);
         assertTrue(dispatcher.handle(message("/tournamentresults"), client, "tournamentresults").isEmpty());
-        verify(results).getRanks(playerId);
+        verify(results).getResults(playerId);
         var text = mockingDetails(client).getInvocations().stream().map(invocation -> invocation.getArgument(0))
                 .filter(SendMessage.class::isInstance).map(SendMessage.class::cast).map(SendMessage::getText)
                 .reduce("", (first, second) -> first + second);

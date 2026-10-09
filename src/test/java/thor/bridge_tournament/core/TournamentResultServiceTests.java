@@ -6,6 +6,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
+import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
@@ -50,7 +51,8 @@ class TournamentResultServiceTests {
     @Test
     void directorWithoutPlayerRegistrationCanReadEmptyTournamentResults() {
         when(current.getByPlayerId(playerId)).thenThrow(new TournamentNotFoundException(playerId));
-        when(current.getByTd(playerId)).thenReturn(tournament("IMP"));
+        when(current.getByTd(playerId)).thenReturn(new Tournament(playerId, 8, 4, "Tournament", tournamentId,
+                Set.of(playerId), CountType.MEDIAN_IMPS, TournamentStatus.STARTED));
         when(entries.findByTournamentId(tournamentId)).thenReturn(List.of());
         assertTrue(service.getRanks(playerId).isEmpty());
         verify(current).getByTd(playerId);
@@ -77,7 +79,7 @@ class TournamentResultServiceTests {
 
     private Tournament tournament(String countType) {
         return new Tournament(UUID.randomUUID(), 8, 4, "Tournament", tournamentId, Set.of(),
-                CountType.fromStandardName(countType), true);
+                CountType.fromStandardName(countType), TournamentStatus.PRELIMINARY_RESULTS);
     }
 
     private PairDto pair() {

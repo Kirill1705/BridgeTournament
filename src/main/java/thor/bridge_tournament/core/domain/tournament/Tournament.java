@@ -24,7 +24,7 @@ public class Tournament {
 
     private CountType countType;
 
-    private boolean started = false;
+    private TournamentStatus status = TournamentStatus.CREATED;
 
     public Tournament(UUID ownerId, int boards, Integer rounds, CountType countType, String name) {
         this.rounds = rounds;
@@ -38,18 +38,64 @@ public class Tournament {
     }
 
     public void start() {
-        checkStarted();
-        started = true;
+        changeStatus(TournamentStatus.STARTED);
+    }
+
+    public void setPreliminaryResultsStatus() {
+        changeStatus(TournamentStatus.PRELIMINARY_RESULTS);
+    }
+
+    public void finish() {
+        changeStatus(TournamentStatus.FINISHED);
+    }
+
+    private void changeStatus(TournamentStatus target) {
+        boolean allowed = switch (status) {
+            case CREATED -> target == TournamentStatus.STARTED;
+            case STARTED -> target == TournamentStatus.PRELIMINARY_RESULTS;
+            case PRELIMINARY_RESULTS -> target == TournamentStatus.FINISHED;
+            case FINISHED -> false;
+        };
+        if (!allowed) {
+            throw new DomainValidationException("Нельзя изменить состояние турнира с " + status + " на " + target
+                    + ". Допустим только следующий этап: CREATED → STARTED → PRELIMINARY_RESULTS → FINISHED.");
+        }
+        status = target;
     }
 
     public void addTd(UUID tdId) {
-        checkStarted();
+        checkCreated();
         tds.add(tdId);
     }
 
-    private void checkStarted() {
-        if (started) {
-            throw new RuntimeException("This tournament was started and you cant edit it");
+    public void checkCreated() {
+        if (status != TournamentStatus.CREATED) {
+            throw new DomainValidationException("Изменять участников и параметры турнира можно только в состоянии CREATED. Сейчас: " + status);
+        }
+    }
+
+    public void checkHasStarted() {
+        if (status == TournamentStatus.CREATED) {
+            throw new DomainValidationException("Турнир ещё не начался");
+        }
+    }
+
+    public void checkEntryAllowed() {
+        checkHasStarted();
+        if (status == TournamentStatus.FINISHED) {
+            throw new DomainValidationException("Турнир завершён. Вводить или изменять результаты больше нельзя, в том числе судье.");
+        }
+    }
+
+    public void checkResultsAvailable(UUID userId) {
+        if (!tds.contains(userId) && (status == TournamentStatus.CREATED || status == TournamentStatus.STARTED)) {
+            throw new DomainValidationException("Результаты и протоколы будут доступны игрокам после публикации предварительных результатов.");
+        }
+    }
+
+    public void checkDirector(UUID userId) {
+        if (!tds.contains(userId)) {
+            throw new DomainValidationException("Изменять состояние турнира может только его создатель или судья.");
         }
     }
 

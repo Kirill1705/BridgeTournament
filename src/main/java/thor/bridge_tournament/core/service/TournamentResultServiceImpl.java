@@ -7,8 +7,10 @@ import thor.bridge_tournament.core.domain.tournament.PairWithResult;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.mapping.BoardEntryMapper;
+import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.port.dto.tournament_result.PairTournamentResultDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.TournamentResultsDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.input.TournamentResultService;
@@ -30,6 +32,11 @@ public class TournamentResultServiceImpl implements TournamentResultService {
 
     @Override
     public List<PairTournamentResultDto> getRanks(UUID userId) {
+        return getResults(userId).ranks();
+    }
+
+    @Override
+    public TournamentResultsDto getResults(UUID userId) {
         Tournament tournament = getCurrentTournament(userId);
         List<BoardEntry> entries = boardEntryRepository.findByTournamentId(tournament.getUuid()).stream()
                 .map(BoardEntryMapper::fromDto)
@@ -52,7 +59,7 @@ public class TournamentResultServiceImpl implements TournamentResultService {
             ));
             previousPoints = pair.result();
         }
-        return extendedResults;
+        return new TournamentResultsDto(TournamentMapper.toDto(tournament), extendedResults);
     }
 
     @Override
@@ -74,10 +81,13 @@ public class TournamentResultServiceImpl implements TournamentResultService {
     }
 
     private Tournament getCurrentTournament(UUID userId) {
+        Tournament tournament;
         try {
-            return currentTournamentManager.getByPlayerId(userId);
+            tournament = currentTournamentManager.getByPlayerId(userId);
         } catch (TournamentNotFoundException e) {
-            return currentTournamentManager.getByTd(userId);
+            tournament = currentTournamentManager.getByTd(userId);
         }
+        tournament.checkResultsAvailable(userId);
+        return tournament;
     }
 }

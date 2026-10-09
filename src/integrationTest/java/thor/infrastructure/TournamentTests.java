@@ -16,6 +16,7 @@ import org.telegram.telegrambots.meta.api.objects.chat.Chat;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
+import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.domain.movement.MovementBodyNode;
@@ -69,7 +70,7 @@ class TournamentTests {
         tournaments.startTournament(user("owner"));
         entityManager.flush();
         entityManager.clear();
-        assertTrue(current.getByTd(user("owner")).isStarted());
+        assertEquals(TournamentStatus.STARTED, current.getByTd(user("owner")).getStatus());
         assertEquals(IntStream.rangeClosed(1, 8).boxed().toList(), boardRepository.getBoardsForTournament(tournamentId)
                 .stream().map(board -> board.number()).sorted().toList());
         assertEquals(4, movements.getMovementCard(user("p1a")).size());
@@ -116,7 +117,7 @@ class TournamentTests {
         }
         movements.addMovement(new MovementDto("howell", 1, 2, List.of(new MovementBodyNode(1, 2, 1, 1, 0))));
         tournaments.startTournament(user("owner"));
-        assertTrue(current.getByTd(user("owner")).isStarted());
+        assertEquals(TournamentStatus.STARTED, current.getByTd(user("owner")).getStatus());
         assertEquals(2, tournaments.getAllPlayers(user("owner")).pairs().size());
     }
 

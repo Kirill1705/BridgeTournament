@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 
 import java.util.List;
 import java.util.UUID;
@@ -34,8 +35,9 @@ public class TournamentEntity extends BaseEntity {
     @Column(name = "name")
     private String name;
 
-    @Column(name = "started")
-    private boolean started;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false)
+    private TournamentStatus status = TournamentStatus.CREATED;
 
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(

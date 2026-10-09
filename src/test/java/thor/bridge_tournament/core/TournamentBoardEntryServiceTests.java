@@ -9,6 +9,7 @@ import thor.bridge_tournament.core.domain.BoardEntryManager;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
+import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
@@ -137,7 +138,7 @@ class TournamentBoardEntryServiceTests {
     void cannotSaveBeforeTournamentStarts() {
         var tournament = tournament("IMP");
         tournament = new Tournament(ownerId, 8, 4, "Tournament", tournamentId, tournament.getTds(),
-                tournament.getCountType(), false);
+                tournament.getCountType(), TournamentStatus.CREATED);
         when(current.getByPlayerId(player.id())).thenReturn(tournament);
         assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw));
         verify(entries, never()).save(any());
@@ -157,7 +158,7 @@ class TournamentBoardEntryServiceTests {
 
     private Tournament tournament(String countType) {
         return new Tournament(ownerId, 8, 4, "Tournament", tournamentId, java.util.Set.of(ownerId),
-                CountType.fromStandardName(countType), true);
+                CountType.fromStandardName(countType), TournamentStatus.STARTED);
     }
 
     private BoardEntryDto savedEntry() {

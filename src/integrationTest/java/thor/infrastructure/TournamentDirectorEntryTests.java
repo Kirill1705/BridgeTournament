@@ -12,6 +12,7 @@ import org.springframework.test.context.ContextConfiguration;
 import thor.bridge_tournament.BridgeTournamentApplication;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
+import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
@@ -68,7 +69,7 @@ class TournamentDirectorEntryTests {
         int boardId = boards.addBoard(1);
         tournaments.addBoardToTournament(boardId, td);
         var tournament = tournamentRepository.getById(tournamentId);
-        tournamentRepository.save(new TournamentDto(tournamentId, td, tournament.tds(), tournament.countType(), 2, 1, tournament.name(), true));
+        tournamentRepository.save(new TournamentDto(tournamentId, td, tournament.tds(), tournament.countType(), 2, 1, tournament.name(), TournamentStatus.STARTED));
         var original = new RawBoardEntry("4S", "N", "CK", 0);
         UUID standaloneId = standalone.addBoardEntryImps(td, boardId, original, 0d).entryId();
         var playerEntry = service.addTournamentBoardEntryForPlayer(ns.firstPlayer().id(), 1, original);

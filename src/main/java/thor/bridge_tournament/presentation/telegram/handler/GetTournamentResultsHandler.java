@@ -4,9 +4,12 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.objects.InputFile;
+import org.telegram.telegrambots.meta.api.methods.send.SendDocument;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.input.TournamentResultService;
+import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
@@ -20,6 +23,7 @@ public class GetTournamentResultsHandler implements CommandHandler {
     @Getter
     private final String name = "tournamentresults";
     private final TournamentResultService service;
+    private final HtmlProtocolCreator creator;
 
     @Override
     public boolean canHandle(String command) {
@@ -28,12 +32,23 @@ public class GetTournamentResultsHandler implements CommandHandler {
 
     @Override
     public Optional<UserSession> handle(Update update, TelegramClient client, UUID userId) throws TelegramApiException {
-        TournamentMessages.results(client, TelegramUtils.getChatId(update), service.getRanks(userId));
+        long chatId = TelegramUtils.getChatId(update);
+        var results = service.getResults(userId);
+        TournamentMessages.results(client, chatId, results.ranks());
+        var file = creator.create(results);
+        try {
+            client.execute(SendDocument.builder().chatId(chatId).caption("Результаты текущего турнира")
+                    .document(new InputFile(file, "tournament-results.html")).build());
+        } finally {
+            if (!file.delete()) {
+                file.deleteOnExit();
+            }
+        }
         return Optional.empty();
     }
 
     @Override
     public String getDescription() {
-        return "Показать места и очки пар текущего турнира";
+        return "Показать места и очки пар и получить HTML с итогами турнира";
     }
 }

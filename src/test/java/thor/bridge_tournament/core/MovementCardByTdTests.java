@@ -6,6 +6,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
+import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
@@ -74,7 +75,7 @@ class MovementCardByTdTests {
     }
 
     private Tournament tournament(Set<UUID> directors, UUID id) {
-        return new Tournament(tdId, 4, 2, "Tournament", id, directors, CountType.MEDIAN_IMPS, true);
+        return new Tournament(tdId, 4, 2, "Tournament", id, directors, CountType.MEDIAN_IMPS, TournamentStatus.STARTED);
     }
 
     private UserDto user() { return new UserDto(UUID.randomUUID(), null, null, null, 5d); }

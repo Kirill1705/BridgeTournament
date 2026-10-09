@@ -11,3 +11,5 @@ databaseChangeLog:
       file: db/changelog/changeset/005-user-provider-uniqueness.sql
   - include:
       file: db/changelog/changeset/006-tournament-entry-authors.sql
+  - include:
+      file: db/changelog/changeset/007-tournament-status.sql

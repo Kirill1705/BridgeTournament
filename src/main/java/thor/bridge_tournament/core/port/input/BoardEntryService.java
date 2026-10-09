@@ -9,4 +9,6 @@ public interface BoardEntryService {
     PairBoardResult addBoardEntryImps(UUID userId, int boardId, RawBoardEntry entry, Double throwAwayPercent);
 
     PairBoardResult addBoardEntryMp(UUID userId, int boardId, RawBoardEntry entry);
+
+
 }

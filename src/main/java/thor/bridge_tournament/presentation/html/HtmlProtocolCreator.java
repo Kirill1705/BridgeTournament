@@ -8,6 +8,8 @@ import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.TournamentResultsDto;
+import thor.bridge_tournament.core.domain.tournament.CountType;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -41,6 +43,48 @@ public class HtmlProtocolCreator {
             document.body().appendElement("p").text("В турнире пока нет сдач.");
         }
         return writeDocument(document);
+    }
+
+    public File create(TournamentResultsDto results) {
+        var tournament = results.tournament();
+        String countType = CountType.valueOf(tournament.countType()).getFormatStandardName();
+        String title = tournament.name() == null || tournament.name().isBlank() ? "Турнир" : tournament.name();
+        Document document = createDocument("Результаты турнира: " + title);
+        Element card = document.body().appendElement("div").addClass("board-card");
+        Element information = card.appendElement("aside").addClass("board-info");
+        information.appendElement("h2").text(title);
+        Element metadata = information.appendElement("dl");
+        addMetadata(metadata, "Состояние", tournament.status().getDisplayName());
+        addMetadata(metadata, "Подсчёт", countType.equals("MP") ? "MP (%)" : countType);
+        addMetadata(metadata, "Сдач", String.valueOf(tournament.boards()));
+        addMetadata(metadata, "Туры", tournament.rounds() == null ? "По регламенту" : tournament.rounds().toString());
+        Element tableContainer = card.appendElement("div").addClass("protocol-table");
+        if (results.ranks().isEmpty()) {
+            tableContainer.appendElement("p").addClass("empty-protocol").text("Результаты ещё не введены.");
+        } else {
+            Element table = tableContainer.appendElement("table").addClass("results-table");
+            Element header = table.appendElement("tr");
+            for (String name : List.of("Место", "Пара", countType.equals("MP") ? "MP (%)" : countType)) {
+                header.appendElement("th").text(name);
+            }
+            for (var rank : results.ranks()) {
+                Element row = table.appendElement("tr");
+                row.appendElement("td").text(String.valueOf(rank.rank()));
+                row.appendElement("td").text(formatResultUser(rank.pair().firstPlayer()) + " — " + formatResultUser(rank.pair().secondPlayer()));
+                row.appendElement("td").text(String.format(Locale.ROOT, "%.2f", rank.points()));
+            }
+        }
+        return writeDocument(document);
+    }
+
+    private String formatResultUser(UserDto user) {
+        String fullName = ((user.name() == null ? "" : user.name()) + " " +
+                (user.surname() == null ? "" : user.surname())).strip();
+        String username = user.username() == null ? "" : user.username().strip().replaceFirst("^@+", "");
+        if (username.isEmpty()) {
+            return fullName.isEmpty() ? "Пользователь без имени" : fullName;
+        }
+        return fullName.isEmpty() ? "@" + username : fullName + " (@" + username + ")";
     }
 
     private Document createDocument(String title) {
@@ -165,7 +209,7 @@ public class HtmlProtocolCreator {
                         "body { font-family: Arial, sans-serif; font-size: 13px; color: #333; background: #f9f9f9; margin: 0; padding: 16px; }" +
                         ".board-card { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 18px; align-items: start; background: white; border: 1px solid #ccc; max-width: 1400px; margin: 0 auto 20px; padding: 15px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }" +
                         ".board-info { background: #f5f7fa; border: 1px solid #dde2e8; padding: 14px; border-radius: 4px; }" +
-                        ".board-info h2 { margin: 0 0 16px; font-size: 20px; }" +
+                        ".board-info h2 { margin: 0 0 16px; font-size: 20px; overflow-wrap: anywhere; }" +
                         ".board-info dl { margin: 0; } .board-info dt { margin-top: 12px; color: #666; font-size: 11px; }" +
                         ".board-info dd { margin: 4px 0 0; font-weight: bold; font-size: 14px; }" +
                         ".protocol-table { min-width: 0; overflow-x: auto; } .empty-protocol { color: #666; padding: 12px 0; }" +
@@ -179,6 +223,7 @@ public class HtmlProtocolCreator {
                         ".hand-s { grid-column: 2; grid-row: 3; text-align: left; }" +
                         ".spade { color: black; } .heart { color: red; } .diamond { color: #ff8c00; } .club { color: green; }" +
                         "table { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 700px; }" +
+                        ".results-table { min-width: 0; }" +
                         "th, td { border: 1px solid #ddd; padding: 6px; text-align: left; }" +
                         "th { background-color: #e6e6e6; font-weight: bold; }" +
                         "tr:nth-child(even) { background-color: #fcfcfc; }"

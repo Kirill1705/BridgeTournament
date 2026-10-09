@@ -72,9 +72,7 @@ public class MovementServiceImpl implements MovementService {
     @Override
     public PairMovementNextRoundInfo getMovementNextRound(UUID userId) {
         Tournament tournament = currentTournamentManager.getByPlayerId(userId);
-        if (!tournament.isStarted()) {
-            throw new DomainValidationException("Турнир ещё не начался");
-        }
+        tournament.checkHasStarted();
         TournamentNode node = tournamentGamesRepository.findNextNodeForPlayer(userId, tournament.getUuid())
                 .orElseThrow(() -> new DomainValidationException("Для вас нет незаписанных сдач в расписании турнира"));
         PairDto opponents = getOpponents(node, userId);
