@@ -32,6 +32,6 @@ public class StartTournamentHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Начать текущий турнир и сформировать расписание";
+        return "Начать текущий турнир; при включённом движении сформировать расписание";
     }
 }

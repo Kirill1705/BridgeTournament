@@ -34,6 +34,7 @@ import thor.bridge_tournament.core.port.output.repository.*;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.presentation.telegram.handler.AddTournamentPairHandler;
 import thor.bridge_tournament.presentation.telegram.handler.AddTournamentPlayerHandler;
+import thor.bridge_tournament.presentation.telegram.handler.AddTournamentPairByDirectorHandler;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 
@@ -72,9 +73,83 @@ class TournamentTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"IMP", "MP"})
+    void nonMovingTournamentStartsWithoutScheduleAndAcceptsLateSinglesPairsAndDirectorRegistration(String countType) throws Exception {
+        UUID td = identities.resolveOrRegister(new ExternalIdentity(IdentityProvider.TELEGRAM, UUID.randomUUID().toString()), "free_td_" + countType);
+        UUID waiting = user("waiting"), single = user("single"), initiator = user("initiator");
+        UUID partner = identities.resolveOrRegister(new ExternalIdentity(IdentityProvider.TELEGRAM, UUID.randomUUID().toString()), "partner_" + countType);
+        UUID extraFirst = identities.resolveOrRegister(new ExternalIdentity(IdentityProvider.TELEGRAM, UUID.randomUUID().toString()), "extra1_" + countType);
+        UUID extraSecond = identities.resolveOrRegister(new ExternalIdentity(IdentityProvider.TELEGRAM, UUID.randomUUID().toString()), "extra2_" + countType);
+        tournaments.createTournament(td, null, countType, "Свободная игра", null, false);
+        UUID tournamentId = current.getByTd(td).getUuid();
+        tournaments.addPlayer(td, waiting);
+        tournaments.startTournament(td);
+        entityManager.flush();
+        entityManager.clear();
+        var tournament = current.getByTd(td);
+        assertFalse(tournament.isWithMovement());
+        assertNull(tournament.getBoards());
+        assertNull(tournament.getRounds());
+        assertEquals(TournamentStatus.STARTED, tournament.getStatus());
+        assertEquals(List.of(waiting), tournaments.getAllPlayers(td).playersWithOutPair().stream().map(UserDto::id).toList());
+        assertTrue(boardRepository.getBoardsForTournament(tournamentId).isEmpty());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM tournament_nodes WHERE tournament_id = ?", Integer.class, tournamentId));
+        var client = mock(TelegramClient.class);
+        var singleSession = new AddTournamentPlayerHandler(tournaments, users)
+                .handle(message("/joinwithoutpartner"), client, single).orElseThrow();
+        assertTrue(singleSession.handleMessage(message("@free_td_" + countType), client));
+        var pairSession = new AddTournamentPairHandler(tournaments, users)
+                .handle(message("/join"), client, initiator).orElseThrow();
+        assertFalse(pairSession.handleMessage(message("@free_td_" + countType), client));
+        assertTrue(pairSession.handleMessage(message("@partner_" + countType), client));
+        var directorSession = new AddTournamentPairByDirectorHandler(tournaments, users)
+                .handle(message("/addtournamentpair"), client, td).orElseThrow();
+        assertFalse(directorSession.handleMessage(message("@extra1_" + countType), client));
+        assertTrue(directorSession.handleMessage(message("@extra2_" + countType), client));
+        entityManager.flush();
+        entityManager.clear();
+        var participants = tournaments.getAllPlayers(td);
+        assertEquals(java.util.Set.of(waiting, single), participants.playersWithOutPair().stream().map(UserDto::id).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(2, participants.pairs().size());
+        for (UUID player : List.of(waiting, single, initiator, partner, extraFirst, extraSecond)) {
+            assertEquals(tournamentId, current.getByPlayerId(player).getUuid());
+        }
+        assertThrows(DomainValidationException.class, () -> movements.getMovementCard(initiator));
+        assertThrows(DomainValidationException.class, () -> movements.getMovementNextRound(initiator));
+        assertThrows(DomainValidationException.class, () -> movements.getMovementCardByTd(td, initiator));
+        assertThrows(DomainValidationException.class, () -> tournaments.removePlayer(td, waiting));
+        tournaments.setPreliminaryResultsStatus(td);
+        assertThrows(DomainValidationException.class, () -> tournaments.addPlayer(td, user("lateSingle")));
+        assertThrows(DomainValidationException.class, () -> tournaments.addPair(td, user("lateFirst"), user("lateSecond")));
+        tournaments.finishTournament(td);
+        assertThrows(DomainValidationException.class, () -> tournaments.addPlayer(td, user("afterFinish")));
+    }
+
+    @Test
+    void movementModeMigrationPreservesLegacyModeAndAllowsNullCountsForNewNonMovingTournaments() {
+        UUID td = user("legacyOwner");
+        tournaments.createTournament(td, 8, "IMP", "Legacy", 4, true);
+        UUID tournamentId = current.getByTd(td).getUuid();
+        entityManager.flush();
+        jdbc.execute("ALTER TABLE tournaments DROP COLUMN with_movement CASCADE");
+        jdbc.execute("ALTER TABLE tournaments ALTER COLUMN boards SET NOT NULL");
+        new ResourceDatabasePopulator(new ClassPathResource("db/changelog/changeset/008-tournament-movement-mode.sql")).execute(dataSource);
+        entityManager.clear();
+        assertTrue(current.getByTd(td).isWithMovement());
+        assertEquals(8, current.getByTd(td).getBoards());
+        assertEquals(tournamentId, current.getByTd(td).getUuid());
+        UUID newId = UUID.randomUUID();
+        jdbc.update("INSERT INTO tournaments(id, created_at, updated_at, owner_id) VALUES (?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?)", newId, td);
+        assertEquals(false, jdbc.queryForObject("SELECT with_movement FROM tournaments WHERE id = ?", Boolean.class, newId));
+        assertNull(jdbc.queryForObject("SELECT boards FROM tournaments WHERE id = ?", Integer.class, newId));
+        assertNull(jdbc.queryForObject("SELECT rounds FROM tournaments WHERE id = ?", Integer.class, newId));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("UPDATE tournaments SET with_movement = TRUE WHERE id = ?", newId));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"IMP", "MP"})
     void completeLifecyclePersistsStatusesAndClosesEntriesForPlayersAndDirectors(String countType) {
         UUID td = user("owner"), player = user("north");
-        tournaments.createTournament(td, 2, countType, "Lifecycle", 1);
+        tournaments.createTournament(td, 2, countType, "Lifecycle", 1, true);
         tournaments.addPair(td, player, user("south"));
         tournaments.addPair(td, user("east"), user("west"));
         movements.addMovement(new MovementDto("howell", 1, 2, List.of(new MovementBodyNode(1, 2, 1, 1, 0))));
@@ -89,9 +164,11 @@ class TournamentTests {
         entityManager.clear();
         assertThrows(DomainValidationException.class, () -> tournaments.startTournament(td));
         assertEquals(1, movements.getMovementCard(player).size(), "Repeated start must not duplicate meetings");
+        assertThrows(DomainValidationException.class, () -> tournaments.addPlayer(td, user("lateMovingPlayer")));
+        assertThrows(DomainValidationException.class, () -> tournaments.addPair(td, user("lateMovingFirst"), user("lateMovingSecond")));
         assertThrows(DomainValidationException.class, () -> results.getProtocols(player));
         var raw = new RawBoardEntry("4S", "N", "CK", 0);
-        var saved = entries.addTournamentBoardEntryForPlayer(player, 1, raw);
+        var saved = entries.addTournamentBoardEntryForPlayer(player, 1, raw, null);
         tournaments.setPreliminaryResultsStatus(td);
         entityManager.flush();
         entityManager.clear();
@@ -99,7 +176,7 @@ class TournamentTests {
         assertEquals(2, results.getProtocols(player).size());
         assertThrows(DomainValidationException.class, () -> tournaments.setPreliminaryResultsStatus(td));
         // Publication must keep correction open until FINISHED.
-        assertEquals(saved.entryId(), entries.addTournamentBoardEntryForPlayer(player, 1, raw).entryId());
+        assertEquals(saved.entryId(), entries.addTournamentBoardEntryForPlayer(player, 1, raw, null).entryId());
         tournaments.finishTournament(td);
         entityManager.flush();
         entityManager.clear();
@@ -107,8 +184,8 @@ class TournamentTests {
         assertEquals(2, results.getResults(player).ranks().size());
         assertEquals(2, results.getProtocols(td).size());
         var meeting = nodes.findNode(player, tournamentId, 1).orElseThrow();
-        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(player, 1, raw));
-        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(player, 2, raw));
+        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(player, 1, raw, null));
+        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(player, 2, raw, null));
         assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryByTd(td, 1,
                 new RawBoardEntry("pass", null, null, 0), meeting.ns().firstPlayer().id(), meeting.ew().firstPlayer().id()));
         assertThrows(DomainValidationException.class, () -> tournaments.finishTournament(td));
@@ -119,12 +196,12 @@ class TournamentTests {
     @Test
     void removingPairClearsOnlyItsTournamentMembershipAndPreservesOtherCurrentTournament() {
         UUID td = user("owner"), first = user("first"), second = user("second"), waiting = user("waiting");
-        tournaments.createTournament(td, 2, "IMP", "Removal", 1);
+        tournaments.createTournament(td, 2, "IMP", "Removal", 1, true);
         UUID tournamentId = current.getByTd(td).getUuid();
         tournaments.addPair(td, first, second);
         tournaments.addPlayer(td, waiting);
         UUID otherTd = user("otherOwner");
-        tournaments.createTournament(otherTd, 2, "IMP", "Other", 1);
+        tournaments.createTournament(otherTd, 2, "IMP", "Other", 1, true);
         UUID otherId = current.getByTd(otherTd).getUuid();
         tournaments.addPlayer(otherTd, second);
         assertEquals(java.util.Set.of(first, second), tournaments.removePlayer(td, first).stream()
@@ -141,8 +218,8 @@ class TournamentTests {
     @Test
     void statusMigrationPreservesLegacyStartedFlagAndDefaultsNewTournamentToCreated() {
         UUID first = user("createdOwner"), second = user("startedOwner");
-        tournaments.createTournament(first, 2, "IMP", "Created", 1);
-        tournaments.createTournament(second, 2, "MP", "Started", 1);
+        tournaments.createTournament(first, 2, "IMP", "Created", 1, true);
+        tournaments.createTournament(second, 2, "MP", "Started", 1, true);
         UUID firstId = current.getByTd(first).getUuid(), secondId = current.getByTd(second).getUuid();
         entityManager.flush();
         jdbc.execute("ALTER TABLE tournaments DROP COLUMN status CASCADE");
@@ -163,7 +240,7 @@ class TournamentTests {
 
     @Test
     void startsTournamentAndAdvancesOnlyAfterAllBoardsOfTheMeetingAreRecorded() throws Exception {
-        tournaments.createTournament(user("owner"), 8, "IMP", "Test", 4);
+        tournaments.createTournament(user("owner"), 8, "IMP", "Test", 4, true);
         var tournamentId = current.getByTd(user("owner")).getUuid();
         for (int i = 1; i <= 6; i++) {
             tournaments.addPair(user("owner"), user("p" + i + "a"), user("p" + i + "b"));
@@ -189,23 +266,23 @@ class TournamentTests {
             String otherPlayer = "p" + i + "a";
             var otherNode = nodes.findNode(user(otherPlayer), tournamentId, firstBoard).orElseThrow();
             if (!otherNode.id().equals(firstNode.id())) {
-                entries.addTournamentBoardEntryForPlayer(user(otherPlayer), firstBoard, new RawBoardEntry("4S", "N", "cK", 1));
+                entries.addTournamentBoardEntryForPlayer(user(otherPlayer), firstBoard, new RawBoardEntry("4S", "N", "cK", 1), null);
                 break;
             }
         }
         assertEquals(first.dealsNotPlayed(), nodes.getDealsNotPlayed(firstNode.id()));
-        entries.addTournamentBoardEntryForPlayer(user("p1a"), firstBoard, new RawBoardEntry("4S", "N", "cK", 0));
+        entries.addTournamentBoardEntryForPlayer(user("p1a"), firstBoard, new RawBoardEntry("4S", "N", "cK", 0), null);
         var partial = movements.getMovementNextRound(user("p1a"));
         assertEquals(1, partial.movementEntry().round());
         assertEquals(List.of(secondBoard), partial.dealsNotPlayed());
-        entries.addTournamentBoardEntryForPlayer(user("p1a"), secondBoard, new RawBoardEntry("3NT", "N", "cK", 0));
+        entries.addTournamentBoardEntryForPlayer(user("p1a"), secondBoard, new RawBoardEntry("3NT", "N", "cK", 0), null);
         assertEquals(2, movements.getMovementNextRound(user("p1a")).movementEntry().round());
         assertTrue(nodes.getDealsNotPlayed(firstNode.id()).isEmpty());
         for (int round = 2; round <= 4; round++) {
             var next = movements.getMovementNextRound(user("p1a"));
             assertEquals(round, next.movementEntry().round());
             for (int board : next.dealsNotPlayed()) {
-                entries.addTournamentBoardEntryForPlayer(user("p1a"), board, new RawBoardEntry("pass", null, null, 0));
+                entries.addTournamentBoardEntryForPlayer(user("p1a"), board, new RawBoardEntry("pass", null, null, 0), null);
             }
         }
         assertTrue(nodes.findNextNodeForPlayer(playerId, tournamentId).isEmpty());
@@ -213,7 +290,7 @@ class TournamentTests {
 
     @Test
     void startsWithAnOddNumberOfUnpairedPlayers() {
-        tournaments.createTournament(user("owner"), 2, "IMP", "Odd players", 1);
+        tournaments.createTournament(user("owner"), 2, "IMP", "Odd players", 1, true);
         for (int i = 1; i <= 5; i++) {
             tournaments.addPlayer(user("owner"), user("p" + i));
             assertEquals(current.getByTd(user("owner")).getUuid(), current.getByPlayerId(user("p" + i)).getUuid());
@@ -226,13 +303,13 @@ class TournamentTests {
 
     @Test
     void switchingPlayerTournamentPreservesDirectorTournamentAndViceVersa() {
-        tournaments.createTournament(user("owner"), 2, "IMP", "First", 1);
+        tournaments.createTournament(user("owner"), 2, "IMP", "First", 1, true);
         UUID first = current.getByTd(user("owner")).getUuid();
         tournaments.addPair(user("owner"), user("owner"), user("partner"));
         assertEquals(first, current.getByTd(user("owner")).getUuid());
         assertEquals(first, current.getByPlayerId(user("owner")).getUuid());
         assertEquals(first, current.getByPlayerId(user("partner")).getUuid());
-        tournaments.createTournament(user("owner"), 2, "IMP", "Second", 1);
+        tournaments.createTournament(user("owner"), 2, "IMP", "Second", 1, true);
         UUID second = current.getByTd(user("owner")).getUuid();
         assertNotEquals(first, second);
         assertEquals(first, current.getByPlayerId(user("owner")).getUuid());
@@ -249,7 +326,7 @@ class TournamentTests {
     void returnsDirectorProfilesAndActivatesTournamentForNewDirector() {
         UUID owner = users.register(new UserDto(null, "owner", "Анна", "Орлова", 1.0));
         UUID director = users.register(new UserDto(null, null, "Борис", "Иванов", 2.0));
-        tournaments.createTournament(owner, 2, "IMP", "Directors", 1);
+        tournaments.createTournament(owner, 2, "IMP", "Directors", 1, true);
         UUID tournamentId = current.getByTd(owner).getUuid();
 
         tournaments.addTournamentDirector(owner, director);
@@ -267,11 +344,11 @@ class TournamentTests {
     @Test
     void pairingRegisteredPlayersRemovesOnlyThemFromWaitingListAndDoesNotPairThemAgain() {
         UUID owner = user("owner");
-        tournaments.createTournament(owner, 2, "IMP", "Pairs", 1);
+        tournaments.createTournament(owner, 2, "IMP", "Pairs", 1, true);
         var playerIds = IntStream.rangeClosed(1, 4).mapToObj(i -> user("p" + i)).toList();
         playerIds.forEach(playerId -> tournaments.addPlayer(owner, playerId));
         UUID otherOwner = user("otherOwner");
-        tournaments.createTournament(otherOwner, 2, "IMP", "Other", 1);
+        tournaments.createTournament(otherOwner, 2, "IMP", "Other", 1, true);
         tournaments.addPlayer(otherOwner, playerIds.getFirst());
 
         tournaments.addPair(owner, playerIds.get(0), playerIds.get(1));
@@ -298,22 +375,22 @@ class TournamentTests {
         UUID director = identities.resolveOrRegister(new ExternalIdentity(IdentityProvider.TELEGRAM, "900000001"), "director");
         UUID initiator = user("initiator");
         UUID partner = identities.resolveOrRegister(new ExternalIdentity(IdentityProvider.TELEGRAM, "900000002"), "partner");
-        tournaments.createTournament(owner, 2, "IMP", "Target tournament", 1);
+        tournaments.createTournament(owner, 2, "IMP", "Target tournament", 1, true);
         tournaments.addTournamentDirector(owner, director);
         UUID targetTournament = current.getByTd(director).getUuid();
-        tournaments.createTournament(initiator, 2, "IMP", "Initiator's own tournament", 1);
+        tournaments.createTournament(initiator, 2, "IMP", "Initiator's own tournament", 1, true);
         UUID ownTournament = current.getByTd(initiator).getUuid();
         var client = mock(TelegramClient.class);
 
         var singleSession = new AddTournamentPlayerHandler(tournaments, users)
-                .handle(message("/addplayer"), client, initiator).orElseThrow();
+                .handle(message("/joinwithoutpartner"), client, initiator).orElseThrow();
         assertTrue(singleSession.handleMessage(message("@DIRECTOR"), client));
         assertEquals(targetTournament, current.getByPlayerId(initiator).getUuid());
         assertEquals(ownTournament, current.getByTd(initiator).getUuid());
         assertEquals(List.of(initiator), tournaments.getAllPlayers(owner).playersWithOutPair().stream().map(UserDto::id).toList());
 
         var pairSession = new AddTournamentPairHandler(tournaments, users)
-                .handle(message("/addpair"), client, initiator).orElseThrow();
+                .handle(message("/join"), client, initiator).orElseThrow();
         assertFalse(pairSession.handleMessage(message("@director"), client));
         assertTrue(pairSession.handleMessage(message("@partner"), client));
         entityManager.flush();

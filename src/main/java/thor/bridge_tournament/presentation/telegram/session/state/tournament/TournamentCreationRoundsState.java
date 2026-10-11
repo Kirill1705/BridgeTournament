@@ -5,6 +5,7 @@ import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.session.SessionWithState;
 import thor.bridge_tournament.presentation.telegram.session.state.SessionState;
 
@@ -21,9 +22,21 @@ public class TournamentCreationRoundsState implements SessionState<TournamentCre
     }
 
     @Override
-    public boolean handle(Update update, TelegramClient client, SessionWithState<TournamentCreationData> session) {
-        String text = update.getMessage().getText().trim();
-        session.getData().setRounds(Integer.parseInt(text));
-        return true;
+    public boolean handle(Update update, TelegramClient client, SessionWithState<TournamentCreationData> session) throws TelegramApiException {
+        if (!update.hasMessage() || !update.getMessage().hasText()) {
+            return false;
+        }
+        try {
+            int rounds = Integer.parseInt(update.getMessage().getText().strip());
+            if (rounds <= 0) {
+                throw new NumberFormatException();
+            }
+            session.getData().setRounds(rounds);
+            return true;
+        } catch (NumberFormatException e) {
+            client.execute(SendMessage.builder().chatId(TelegramUtils.getChatId(update))
+                    .text("Количество туров должно быть положительным целым числом. Введите снова.").build());
+            return false;
+        }
     }
 }

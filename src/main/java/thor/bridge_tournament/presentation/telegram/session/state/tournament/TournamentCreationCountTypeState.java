@@ -58,7 +58,8 @@ public class TournamentCreationCountTypeState implements SessionState<Tournament
             return false;
         }
         session.getData().setCountType(text);
-        session.updateState(new TournamentCreationBoardsState());
+        session.updateState(session.getData().isWithMovement()
+                ? new TournamentCreationBoardsState() : new TournamentCreationNameState());
         return false;
     }
 }

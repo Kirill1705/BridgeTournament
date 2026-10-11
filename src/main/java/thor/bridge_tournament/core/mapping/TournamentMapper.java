@@ -16,7 +16,8 @@ public class TournamentMapper {
                 tournament.getBoards(),
                 tournament.getRounds(),
                 tournament.getName(),
-                tournament.getStatus()
+                tournament.getStatus(),
+                tournament.isWithMovement()
         );
     }
 
@@ -29,7 +30,8 @@ public class TournamentMapper {
                 dto.id(),
                 new HashSet<>(dto.tds()),
                 CountType.valueOf(dto.countType().toUpperCase()),
-                dto.status()
+                dto.status(),
+                dto.withMovement()
         );
     }
 }

@@ -54,7 +54,7 @@ class TournamentDirectorEntryTests {
     @ValueSource(strings = {"IMP", "MP"})
     void directorCanCorrectPlayerAndWriteSameBoardElsewhereWithoutCollisions(String countType) {
         UUID td = users.register(new UserDto(null, "director", null, null, 5d));
-        tournaments.createTournament(td, 2, countType, "Director entries", 1);
+        tournaments.createTournament(td, 2, countType, "Director entries", 1, true);
         UUID tournamentId = current.getByTd(td).getUuid();
         var players = IntStream.rangeClosed(1, 8)
                 .mapToObj(i -> users.register(new UserDto(null, "p" + i, null, null, 5d))).toList();
@@ -69,10 +69,10 @@ class TournamentDirectorEntryTests {
         int boardId = boards.addBoard(1);
         tournaments.addBoardToTournament(boardId, td);
         var tournament = tournamentRepository.getById(tournamentId);
-        tournamentRepository.save(new TournamentDto(tournamentId, td, tournament.tds(), tournament.countType(), 2, 1, tournament.name(), TournamentStatus.STARTED));
+        tournamentRepository.save(new TournamentDto(tournamentId, td, tournament.tds(), tournament.countType(), 2, 1, tournament.name(), TournamentStatus.STARTED, true));
         var original = new RawBoardEntry("4S", "N", "CK", 0);
         UUID standaloneId = standalone.addBoardEntryImps(td, boardId, original, 0d).entryId();
-        var playerEntry = service.addTournamentBoardEntryForPlayer(ns.firstPlayer().id(), 1, original);
+        var playerEntry = service.addTournamentBoardEntryForPlayer(ns.firstPlayer().id(), 1, original, null);
         var corrected = service.addTournamentBoardEntryByTd(td, 1, new RawBoardEntry("3NT", "W", "H2", 1),
                 ew.secondPlayer().id(), ns.secondPlayer().id());
         var other = service.addTournamentBoardEntryByTd(td, 1, new RawBoardEntry("pass", null, null, 0),
@@ -93,7 +93,7 @@ class TournamentDirectorEntryTests {
         assertEquals(ns, stored.ns());
         assertEquals(ew, stored.ew());
         assertTrue(nodes.getDealsNotPlayed(node.id()).isEmpty());
-        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(ns.firstPlayer().id(), 1, original));
+        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(ns.firstPlayer().id(), 1, original, null));
         assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryByTd(td, 1, original,
                 ns.firstPlayer().id(), otherEw.firstPlayer().id()));
     }

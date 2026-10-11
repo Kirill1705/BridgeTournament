@@ -1,13 +1,14 @@
 package thor.bridge_tournament.core.port.input;
 
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryContextDto;
 import thor.bridge_tournament.core.port.dto.UserDto;
 
 import java.util.List;
 import java.util.UUID;
 
 public interface TournamentService {
-    void createTournament(UUID ownerId, int boards, String countType, String name, Integer rounds);
+    void createTournament(UUID ownerId, Integer boards, String countType, String name, Integer rounds, boolean withMovement);
 
     void addTournamentDirector(UUID ownerId, UUID tdId);
 
@@ -20,6 +21,8 @@ public interface TournamentService {
     List<UserDto> getTds(UUID tdId);
 
     TournamentPlayers getAllPlayers(UUID tdId);
+
+    TournamentEntryContextDto getBoardEntryContext(UUID playerId);
 
     void startTournament(UUID ownerId);
 

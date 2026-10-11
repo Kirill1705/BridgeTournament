@@ -12,7 +12,7 @@ import java.util.*;
 public class Tournament {
     private final UUID ownerId;
 
-    private final int boards;
+    private final Integer boards;
 
     private final Integer rounds;
 
@@ -26,14 +26,25 @@ public class Tournament {
 
     private TournamentStatus status = TournamentStatus.CREATED;
 
-    public Tournament(UUID ownerId, int boards, Integer rounds, CountType countType, String name) {
+    private final boolean withMovement;
+
+    public Tournament(UUID ownerId, Integer boards, Integer rounds, CountType countType, String name) {
+        this(ownerId, boards, rounds, countType, name, false);
+    }
+
+    public Tournament(UUID ownerId, Integer boards, Integer rounds, CountType countType, String name, boolean withMovement) {
         this.rounds = rounds;
-        if (boards <= 0)
+        if (withMovement && boards == null)
+            throw new DomainValidationException("Для турнира с движением необходимо количество сдач");
+        if (boards != null && boards <= 0)
             throw new DomainValidationException("boards quantity must be greater then zero");
+        if (rounds != null && rounds <= 0)
+            throw new DomainValidationException("Количество туров должно быть положительным");
         this.ownerId = ownerId;
         this.boards = boards;
         this.countType = countType;
         this.name = name;
+        this.withMovement = withMovement;
         tds.add(ownerId);
     }
 
@@ -80,6 +91,18 @@ public class Tournament {
         }
     }
 
+    public void checkPlayersCanBeAdded() {
+        if (status != TournamentStatus.CREATED && !(status == TournamentStatus.STARTED && !withMovement)) {
+            throw new DomainValidationException("Добавлять участников можно в CREATED, а в турнир без движения — также в STARTED. Сейчас: " + status);
+        }
+    }
+
+    public void checkWithMovement() {
+        if (!withMovement) {
+            throw new DomainValidationException("Этот турнир проводится без движения. Расписание, карточка движения и следующий тур недоступны.");
+        }
+    }
+
     public void checkEntryAllowed() {
         checkHasStarted();
         if (status == TournamentStatus.FINISHED) {
@@ -100,6 +123,7 @@ public class Tournament {
     }
 
     public List<Integer> getPossibleRoundsQuantity() {
+        checkWithMovement();
         List<Integer> result = new ArrayList<>();
         if (rounds != null) {
             result.add(rounds);
@@ -120,6 +144,7 @@ public class Tournament {
     }
 
     public List<Board> generateBoards(Set<Integer> usedBoardNumbers) {
+        checkWithMovement();
         List<Board> boardList = new ArrayList<>();
         for (int i = 1; i <= boards; i++) {
             if (!usedBoardNumbers.contains(i)) {

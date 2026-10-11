@@ -19,7 +19,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AddTournamentPlayerHandler implements CommandHandler {
     @Getter
-    private final String name = "addplayer";
+    private final String name = "joinwithoutpartner";
     private final TournamentService tournaments;
     private final UserService users;
 

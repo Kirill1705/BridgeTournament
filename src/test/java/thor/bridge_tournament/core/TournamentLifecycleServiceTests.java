@@ -1,6 +1,7 @@
 package thor.bridge_tournament.core;
 
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
@@ -35,6 +36,23 @@ class TournamentLifecycleServiceTests {
                 public <T> T executeTransactional(Supplier<T> action) { return action.get(); }
                 public void executeTransactional(Runnable action) { action.run(); }
             }, movements, boards, nodes, pairs);
+
+    @Test
+    void startWithoutMovementOnlySavesStartedStateAndNeverPairsPlayersOrLoadsSchedule() {
+        var tournament = new Tournament(director, null, null, "Свободная игра", tournamentId, Set.of(director), CountType.MP, TournamentStatus.CREATED, false);
+        when(current.getByTd(director)).thenReturn(tournament);
+        when(current.getTournamentRepository()).thenReturn(repository);
+        service.startTournament(director);
+        var saved = org.mockito.ArgumentCaptor.forClass(TournamentDto.class);
+        verify(repository).save(saved.capture());
+        assertEquals(TournamentStatus.STARTED, saved.getValue().status());
+        assertFalse(saved.getValue().withMovement());
+        assertNull(saved.getValue().boards());
+        assertNull(saved.getValue().rounds());
+        verifyNoInteractions(pairs, nodes, boards, movements);
+        verify(current, never()).getUserRepository();
+        verify(repository, never()).removePlayersWithOutPairs(any());
+    }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
@@ -74,6 +92,6 @@ class TournamentLifecycleServiceTests {
     }
 
     private Tournament tournament(TournamentStatus status, Set<UUID> directors) {
-        return new Tournament(director, 8, 4, "Club", tournamentId, directors, CountType.MP, status);
+        return new Tournament(director, 8, 4, "Club", tournamentId, directors, CountType.MP, status, true);
     }
 }

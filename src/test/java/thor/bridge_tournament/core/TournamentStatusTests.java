@@ -19,8 +19,36 @@ class TournamentStatusTests {
     private final UUID player = UUID.randomUUID();
 
     @Test
+    void defaultTournamentHasNoMovementAndAllowsAbsentCounts() {
+        var tournament = new Tournament(director, null, null, CountType.MP, "Свободная игра");
+        assertFalse(tournament.isWithMovement());
+        assertNull(tournament.getBoards());
+        assertNull(tournament.getRounds());
+        assertThrows(DomainValidationException.class, tournament::getPossibleRoundsQuantity);
+        assertThrows(DomainValidationException.class, () -> tournament.generateBoards(Set.of()));
+        assertThrows(DomainValidationException.class, () -> new Tournament(director, null, null, CountType.MP, "Moving", true));
+    }
+
+    @ParameterizedTest
+    @EnumSource(TournamentStatus.class)
+    void additionalPlayersAreAllowedOnlyBeforeStartOrDuringNonMovingPlay(TournamentStatus status) {
+        var moving = tournament(status);
+        var nonMoving = new Tournament(director, null, null, "Свободная игра", UUID.randomUUID(), Set.of(director), CountType.MP, status, false);
+        if (status == TournamentStatus.CREATED) {
+            assertDoesNotThrow(moving::checkPlayersCanBeAdded);
+            assertDoesNotThrow(nonMoving::checkPlayersCanBeAdded);
+        } else if (status == TournamentStatus.STARTED) {
+            assertThrows(DomainValidationException.class, moving::checkPlayersCanBeAdded);
+            assertDoesNotThrow(nonMoving::checkPlayersCanBeAdded);
+        } else {
+            assertThrows(DomainValidationException.class, moving::checkPlayersCanBeAdded);
+            assertThrows(DomainValidationException.class, nonMoving::checkPlayersCanBeAdded);
+        }
+    }
+
+    @Test
     void newTournamentBelongsToCreatorAndFollowsAllStages() {
-        var tournament = new Tournament(director, 8, 4, CountType.MP, "Club");
+        var tournament = new Tournament(director, 8, 4, CountType.MP, "Club", true);
         assertEquals(TournamentStatus.CREATED, tournament.getStatus());
         assertDoesNotThrow(() -> tournament.checkDirector(director));
         tournament.start();
@@ -83,6 +111,6 @@ class TournamentStatusTests {
     }
 
     private Tournament tournament(TournamentStatus status) {
-        return new Tournament(director, 8, 4, "Club", UUID.randomUUID(), Set.of(director), CountType.MP, status);
+        return new Tournament(director, 8, 4, "Club", UUID.randomUUID(), Set.of(director), CountType.MP, status, true);
     }
 }

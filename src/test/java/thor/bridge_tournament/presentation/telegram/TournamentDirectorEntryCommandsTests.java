@@ -78,7 +78,7 @@ class TournamentDirectorEntryCommandsTests {
         verifyNoInteractions(entries);
         assertTrue(session.handleMessage(button("ok"), client));
         verify(entries).addTournamentBoardEntryByTd(td.id(), 1, new RawBoardEntry("4S", "N", "CK", 0), first.id(), second.id());
-        verify(entries, never()).addTournamentBoardEntryForPlayer(any(), anyInt(), any());
+        verify(entries, never()).addTournamentBoardEntryForPlayer(any(), anyInt(), any(), isNull());
         verify(protocols).create(Map.of(), "MP");
         verify(client).execute(any(SendDocument.class));
     }

@@ -3,6 +3,7 @@ package thor.bridge_tournament.core;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
@@ -33,6 +34,19 @@ class MovementCardByTdTests {
     private final TournamentNodeRepository nodes = mock(TournamentNodeRepository.class);
     private final MovementServiceImpl service = new MovementServiceImpl(current, nodes,
             mock(TransactionalManager.class), mock(MovementRepository.class));
+
+    @ParameterizedTest
+    @EnumSource(TournamentStatus.class)
+    void everyMovementReadRejectsTournamentWithoutMovementBeforeReadingSchedule(TournamentStatus status) {
+        UUID player = ns.firstPlayer().id();
+        var tournament = new Tournament(tdId, null, null, "Свободная игра", tournamentId, Set.of(tdId), CountType.MP, status, false);
+        when(current.getByPlayerId(player)).thenReturn(tournament);
+        when(current.getByTd(tdId)).thenReturn(tournament);
+        assertThrows(DomainValidationException.class, () -> service.getMovementCard(player));
+        assertThrows(DomainValidationException.class, () -> service.getMovementCardByTd(tdId, player));
+        assertThrows(DomainValidationException.class, () -> service.getMovementNextRound(player));
+        verifyNoInteractions(nodes);
+    }
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
@@ -75,7 +89,7 @@ class MovementCardByTdTests {
     }
 
     private Tournament tournament(Set<UUID> directors, UUID id) {
-        return new Tournament(tdId, 4, 2, "Tournament", id, directors, CountType.MEDIAN_IMPS, TournamentStatus.STARTED);
+        return new Tournament(tdId, 4, 2, "Tournament", id, directors, CountType.MEDIAN_IMPS, TournamentStatus.STARTED, true);
     }
 
     private UserDto user() { return new UserDto(UUID.randomUUID(), null, null, null, 5d); }

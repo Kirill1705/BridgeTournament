@@ -55,7 +55,7 @@ class TournamentBoardEntryServiceTests {
                 public <T> T executeTransactional(Supplier<T> action) { return action.get(); }
                 @Override
                 public void executeTransactional(Runnable action) { action.run(); }
-            }, new BoardEntryManager(current, entries, boards));
+            }, new BoardEntryManager(current, entries, boards), mock(thor.bridge_tournament.core.port.output.repository.PairRepository.class));
 
     @BeforeEach
     void defaults() {
@@ -75,7 +75,7 @@ class TournamentBoardEntryServiceTests {
     @ValueSource(strings = {"IMP", "MP"})
     void savesWithInitiatorAsWriterAndMeetingPairsWithoutSubstitutingDirectorOrPartner(String countType) {
         when(current.getByPlayerId(player.id())).thenReturn(tournament(countType));
-        var result = service.addTournamentBoardEntryForPlayer(player.id(), 7, raw);
+        var result = service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, null);
 
         var saved = ArgumentCaptor.forClass(BoardEntryDto.class);
         verify(entries).save(saved.capture());
@@ -95,7 +95,7 @@ class TournamentBoardEntryServiceTests {
         when(current.getByPlayerId(ownerId)).thenThrow(new TournamentNotFoundException(ownerId));
         when(current.getByTd(ownerId)).thenReturn(tournament("IMP"));
 
-        assertThrows(TournamentNotFoundException.class, () -> service.addTournamentBoardEntryForPlayer(ownerId, 7, raw));
+        assertThrows(TournamentNotFoundException.class, () -> service.addTournamentBoardEntryForPlayer(ownerId, 7, raw, null));
         verify(current, never()).getByTd(any());
         verify(entries, never()).save(any());
         verify(nodes, never()).addEntry(any(), any());
@@ -104,7 +104,7 @@ class TournamentBoardEntryServiceTests {
     @Test
     void cannotEnterABoardOutsideInitiatorsPairSchedule() {
         when(nodes.findNode(player.id(), tournamentId, 7)).thenReturn(Optional.empty());
-        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw));
+        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, null));
         verify(entries, never()).save(any());
         verify(nodes, never()).addEntry(any(), any());
     }
@@ -112,7 +112,7 @@ class TournamentBoardEntryServiceTests {
     @Test
     void cannotOverwriteAnotherPlayersResultInTheMeeting() {
         when(entries.findByMeeting(node.id(), board.id())).thenReturn(Optional.of(otherPlayersEntry()));
-        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw));
+        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, null));
         verify(entries, never()).save(any());
         verify(nodes, never()).addEntry(any(), any());
     }
@@ -121,14 +121,14 @@ class TournamentBoardEntryServiceTests {
     void standaloneEntryWithSameAuthorAndBoardDoesNotAuthorizeEditingOthersTournamentResult() {
         when(entries.getEntryId(player.id(), board.id())).thenReturn(Optional.of(entryId));
         when(entries.findByMeeting(node.id(), board.id())).thenReturn(Optional.of(otherPlayersEntry()));
-        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw));
+        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, null));
         verify(entries, never()).save(any());
     }
 
     @Test
     void authorCanUpdateTheirOwnResultInTheSameMeeting() {
         when(entries.findByMeeting(node.id(), board.id())).thenReturn(Optional.of(savedEntry()));
-        assertEquals(entryId, service.addTournamentBoardEntryForPlayer(player.id(), 7, raw).entryId());
+        assertEquals(entryId, service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, null).entryId());
         var saved = ArgumentCaptor.forClass(BoardEntryDto.class);
         verify(entries).save(saved.capture());
         assertEquals(entryId, saved.getValue().id());
@@ -139,19 +139,40 @@ class TournamentBoardEntryServiceTests {
     void cannotSaveBeforeTournamentStarts() {
         var tournament = tournament("IMP");
         tournament = new Tournament(ownerId, 8, 4, "Tournament", tournamentId, tournament.getTds(),
-                tournament.getCountType(), TournamentStatus.CREATED);
+                tournament.getCountType(), TournamentStatus.CREATED, true);
         when(current.getByPlayerId(player.id())).thenReturn(tournament);
-        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw));
+        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, null));
         verify(entries, never()).save(any());
+    }
+
+    @Test
+    void movingTournamentDoesNotAcceptAnExplicitOpponent() {
+        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, ns.firstPlayer().id()));
+        verifyNoInteractions(nodes, boards, entries);
+    }
+
+    @Test
+    void freeEntryRechecksFinishedStatusAfterTakingTournamentLock() {
+        var opened = new Tournament(ownerId, null, null, "Free", tournamentId, java.util.Set.of(ownerId),
+                thor.bridge_tournament.core.domain.tournament.CountType.MP, TournamentStatus.STARTED, false);
+        var closed = new Tournament(ownerId, null, null, "Free", tournamentId, java.util.Set.of(ownerId),
+                thor.bridge_tournament.core.domain.tournament.CountType.MP, TournamentStatus.FINISHED, false);
+        var repository = mock(thor.bridge_tournament.core.port.output.repository.TournamentRepository.class);
+        when(current.getByPlayerId(player.id())).thenReturn(opened);
+        when(current.getTournamentRepository()).thenReturn(repository);
+        when(repository.getByIdForUpdate(tournamentId)).thenReturn(thor.bridge_tournament.core.mapping.TournamentMapper.toDto(closed));
+        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw,
+                ns.firstPlayer().id(), thor.bridge_tournament.core.domain.board.PairSide.NS));
+        verifyNoInteractions(nodes, boards, entries);
     }
 
     @Test
     void finishedTournamentRejectsBothNewEntryAndAuthorsCorrectionBeforeReadingMeeting() {
         when(current.getByPlayerId(player.id())).thenReturn(new Tournament(ownerId, 8, 4, "Tournament", tournamentId,
-                java.util.Set.of(ownerId), CountType.MEDIAN_IMPS, TournamentStatus.FINISHED));
-        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw));
+                java.util.Set.of(ownerId), CountType.MEDIAN_IMPS, TournamentStatus.FINISHED, true));
+        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, null));
         when(entries.findByMeeting(node.id(), board.id())).thenReturn(Optional.of(savedEntry()));
-        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw));
+        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, null));
         verifyNoInteractions(nodes, boards, entries);
     }
 
@@ -159,9 +180,9 @@ class TournamentBoardEntryServiceTests {
     @EnumSource(value = TournamentStatus.class, names = {"STARTED", "PRELIMINARY_RESULTS"})
     void authorCanStillEnterAndCorrectResultsWhileTournamentIsOpen(TournamentStatus status) {
         when(current.getByPlayerId(player.id())).thenReturn(new Tournament(ownerId, 8, 4, "Tournament", tournamentId,
-                java.util.Set.of(ownerId), CountType.MEDIAN_IMPS, status));
+                java.util.Set.of(ownerId), CountType.MEDIAN_IMPS, status, true));
         when(entries.findByMeeting(node.id(), board.id())).thenReturn(Optional.of(savedEntry()));
-        assertEquals(entryId, service.addTournamentBoardEntryForPlayer(player.id(), 7, raw).entryId());
+        assertEquals(entryId, service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, null).entryId());
         verify(entries).save(any());
     }
 
@@ -171,7 +192,7 @@ class TournamentBoardEntryServiceTests {
         when(current.getByPlayerId(player.id())).thenReturn(tournament(countType));
         var unrelated = new BoardEntryDto(UUID.randomUUID(), board, ns, ew, ns.firstPlayer(), "7NT", "N", null, 0, 0);
         when(entries.findByBoardId(board.id())).thenReturn(List.of(savedEntry(), unrelated));
-        var result = service.addTournamentBoardEntryForPlayer(player.id(), 7, raw);
+        var result = service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, null);
         assertEquals(1, result.protocol().size());
         assertEquals(entryId, result.protocol().keySet().iterator().next().id());
         assertEquals(countType.equals("MP") ? 50d : 0d, result.duplicatePoints());
@@ -179,7 +200,7 @@ class TournamentBoardEntryServiceTests {
 
     private Tournament tournament(String countType) {
         return new Tournament(ownerId, 8, 4, "Tournament", tournamentId, java.util.Set.of(ownerId),
-                CountType.fromStandardName(countType), TournamentStatus.STARTED);
+                CountType.fromStandardName(countType), TournamentStatus.STARTED, true);
     }
 
     private BoardEntryDto savedEntry() {

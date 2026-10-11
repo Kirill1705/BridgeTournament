@@ -26,7 +26,8 @@ public class AddTournamentEntryByTdPlayersState implements SessionState<AddEntry
     @Override
     public void sendInfo(TelegramClient client, long chatId, AddEntryData data) throws TelegramApiException {
         String prompt = data.getFirstPairPlayer() == null
-                ? "Судейский ввод или перезапись результата. Выберите любого игрока первой пары."
+                ? "Судейский ввод или перезапись результата. Выберите любого игрока первой пары.\n"
+                + "Для новой встречи в турнире без движения первая выбранная пара — NS, вторая — EW; у существующей встречи стороны сохраняются."
                 : "Первая пара выбрана по игроку " + TournamentMessages.user(data.getFirstPairPlayer())
                 + ".\nВыберите любого игрока пары оппонентов.";
         var participants = participantsForReply == null ? tournaments.getAllPlayers(tdId) : participantsForReply;

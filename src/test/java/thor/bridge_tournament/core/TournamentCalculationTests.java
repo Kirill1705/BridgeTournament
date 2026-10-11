@@ -19,7 +19,7 @@ class TournamentCalculationTests {
 
     @Test
     void generatesPositiveBoardNumbersAndSkipsExistingBoards() {
-        Tournament tournament = new Tournament(UUID.randomUUID(), 4, 2, CountType.MEDIAN_IMPS, "Test");
+        Tournament tournament = new Tournament(UUID.randomUUID(), 4, 2, CountType.MEDIAN_IMPS, "Test", true);
         assertEquals(List.of(1, 2, 3, 4), tournament.generateBoards(Set.of()).stream().map(Board::getNumber).toList());
         assertEquals(List.of(2, 4), tournament.generateBoards(Set.of(1, 3)).stream().map(Board::getNumber).toList());
         assertTrue(tournament.generateBoards(Set.of(1, 2, 3, 4)).isEmpty());

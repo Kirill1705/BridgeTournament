@@ -25,14 +25,14 @@ public class StartTournamentSession implements UserSession {
         this.userId = userId;
         var players = tournaments.getAllPlayers(userId);
         String warning = players.playersWithOutPair().size() % 2 == 0 ? ""
-                : "\n⚠ Игроков без пары нечётное количество: один из них не попадёт в расписание.";
+                : "\n⚠ При игре с движением и нечётном количестве игроков без пары один из них не попадёт в расписание.";
         var keyboard = InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(
                 InlineKeyboardButton.builder().text("Начать турнир").callbackData(token + "start").build(),
                 InlineKeyboardButton.builder().text("Отмена").callbackData(token + "cancel").build())).build();
         client.execute(SendMessage.builder().chatId(TelegramUtils.getChatId(update))
                 .text("Начать текущий турнир?\nГотовых пар: " + players.pairs().size()
                         + ". Игроков без пары: " + players.playersWithOutPair().size()
-                        + ".\nИгроки без пары будут объединены автоматически." + warning)
+                        + ".\nВ турнире с движением игроки без пары будут объединены автоматически; без движения состав участников сохранится." + warning)
                 .replyMarkup(keyboard).build());
     }
 
@@ -57,7 +57,7 @@ public class StartTournamentSession implements UserSession {
             }
             tournaments.startTournament(userId);
             completed = true;
-            TournamentMessages.send(client, TelegramUtils.getChatId(update), "Турнир начат. Пары и расписание сформированы.");
+            TournamentMessages.send(client, TelegramUtils.getChatId(update), "Турнир начат.");
             return true;
         } catch (TelegramApiException e) {
             throw new RuntimeException(e);

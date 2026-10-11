@@ -9,6 +9,8 @@ import java.util.UUID;
 public interface TournamentNodeRepository {
     void addNodes(List<TournamentNode> nodes);
 
+    TournamentNode saveNode(TournamentNode node);
+
     List<TournamentNode> getAllMovementsForPlayer(UUID playerId, UUID tournamentId);
 
     Optional<TournamentNode> findNextNodeForPlayer(UUID playerId, UUID tournamentId);

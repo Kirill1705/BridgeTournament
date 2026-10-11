@@ -133,7 +133,7 @@ class TournamentResultServiceTests {
     void directorWithoutPlayerRegistrationCanReadEmptyTournamentResults() {
         when(current.getByPlayerId(playerId)).thenThrow(new TournamentNotFoundException(playerId));
         when(current.getByTd(playerId)).thenReturn(new Tournament(playerId, 8, 4, "Tournament", tournamentId,
-                Set.of(playerId), CountType.MEDIAN_IMPS, TournamentStatus.STARTED));
+                Set.of(playerId), CountType.MEDIAN_IMPS, TournamentStatus.STARTED, true));
         when(entries.findByTournamentId(tournamentId)).thenReturn(List.of());
         assertTrue(service.getRanks(playerId).isEmpty());
         verify(current).getByTd(playerId);
@@ -164,7 +164,7 @@ class TournamentResultServiceTests {
 
     private Tournament tournament(String countType, TournamentStatus status, Set<UUID> directors) {
         return new Tournament(UUID.randomUUID(), 8, 4, "Tournament", tournamentId, directors,
-                CountType.fromStandardName(countType), status);
+                CountType.fromStandardName(countType), status, true);
     }
 
     private PairDto pair() {

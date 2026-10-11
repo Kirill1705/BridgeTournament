@@ -1,11 +1,13 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: postgres
-    env_file:
-      - .env
+    restart: ${DOCKER_RESTART_POLICY:-no}
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in the selected env file}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in the selected env file}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the selected env file}
     ports:
-      - "5433:5432"
+      - "${POSTGRES_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -19,15 +21,18 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: app
+    restart: ${DOCKER_RESTART_POLICY:-no}
     depends_on:
       postgres:
         condition: service_healthy
-    env_file:
-      - .env
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in the selected env file}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in the selected env file}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the selected env file}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN in the selected env file}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-BridgeTournamentBot}
 
 networks:
   default:
@@ -37,3 +42,4 @@ networks:
 
 volumes:
   pgdata:
+    name: ${POSTGRES_VOLUME:-${COMPOSE_PROJECT_NAME}_pgdata}

@@ -62,6 +62,10 @@ class TournamentCommandsTests {
     @ValueSource(strings = {"IMP", "MP"})
     void creationWizardUsesInlineCountButtonsAndRejectsStaleCallbacks(String countType) throws Exception {
         var session = new TournamentCreationHandler(tournaments).handle(message("/create"), client, ownerId).orElseThrow();
+        String movement = buttonEnding(":movement:true");
+        assertFalse(session.handleMessage(callback("outdated:movement:true"), client));
+        assertFalse(session.handleMessage(callback(movement), client));
+        assertFalse(session.handleMessage(callback(movement), client));
         String selection = buttonEnding(":count:" + countType);
         assertFalse(session.handleMessage(callback("outdated:count:" + countType), client));
         assertTrue(lastMessage().getReplyMarkup() instanceof InlineKeyboardMarkup);
@@ -69,9 +73,40 @@ class TournamentCommandsTests {
         assertFalse(session.handleMessage(callback(selection), client));
         assertFalse(session.handleMessage(message("8"), client));
         assertFalse(session.handleMessage(message("Клубный турнир"), client));
-        verify(tournaments, never()).createTournament(any(), anyInt(), anyString(), anyString(), any());
+        verify(tournaments, never()).createTournament(any(), anyInt(), anyString(), anyString(), any(), anyBoolean());
         assertTrue(session.handleMessage(message("4"), client));
-        verify(tournaments).createTournament(ownerId, 8, countType, "Клубный турнир", 4);
+        verify(tournaments).createTournament(ownerId, 8, countType, "Клубный турнир", 4, true);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"IMP", "MP"})
+    void creationWithoutMovementSkipsBoardAndRoundQuestions(String countType) throws Exception {
+        var session = new TournamentCreationHandler(tournaments).handle(message("/create"), client, ownerId).orElseThrow();
+        assertTrue(buttons().stream().map(InlineKeyboardButton::getText).toList().containsAll(List.of("С движением", "Без движения")));
+        assertFalse(session.handleMessage(callback(buttonEnding(":movement:false")), client));
+        assertFalse(session.handleMessage(callback(buttonEnding(":count:" + countType)), client));
+        assertTrue(lastMessage().getText().contains("название"));
+        assertTrue(session.handleMessage(message("Свободная игра"), client));
+        verify(tournaments).createTournament(ownerId, null, countType, "Свободная игра", null, false);
+        assertTrue(sentMessages().stream().noneMatch(sent -> sent.getText().contains("Введите количество")));
+    }
+
+    @Test
+    void movementCreationRejectsNonPositiveCountsAndAllowsRetry() throws Exception {
+        var session = new TournamentCreationHandler(tournaments).handle(message("/create"), client, ownerId).orElseThrow();
+        assertFalse(session.handleMessage(callback(buttonEnding(":movement:true")), client));
+        assertFalse(session.handleMessage(message("IMP"), client));
+        for (String invalid : List.of("0", "-1", "abc")) {
+            assertFalse(session.handleMessage(message(invalid), client));
+        }
+        assertFalse(session.handleMessage(message("8"), client));
+        assertFalse(session.handleMessage(message("Club"), client));
+        for (String invalid : List.of("0", "-1", "abc")) {
+            assertFalse(session.handleMessage(message(invalid), client));
+        }
+        verify(tournaments, never()).createTournament(any(), any(), anyString(), anyString(), any(), anyBoolean());
+        assertTrue(session.handleMessage(message("4"), client));
+        verify(tournaments).createTournament(ownerId, 8, "IMP", "Club", 4, true);
     }
 
     @Test
@@ -94,7 +129,7 @@ class TournamentCommandsTests {
         when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(
                 List.of(owner), List.of(new PairDto(UUID.randomUUID(), alice, bob))));
         var session = new AddTournamentPlayerHandler(tournaments, users)
-                .handle(message("/addplayer"), client, newcomer.id()).orElseThrow();
+                .handle(message("/joinwithoutpartner"), client, newcomer.id()).orElseThrow();
         verifyNoInteractions(tournaments);
         assertTrue(lastMessage().getText().contains("создателя или судью"));
         assertTrue(session.handleMessage(message("  @OwNeR  "), client));
@@ -108,7 +143,7 @@ class TournamentCommandsTests {
         when(users.getAllPlayers()).thenReturn(List.of(owner, alice, partner));
         when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(), List.of()));
         var session = new AddTournamentPairHandler(tournaments, users)
-                .handle(message("/addpair"), client, alice.id()).orElseThrow();
+                .handle(message("/join"), client, alice.id()).orElseThrow();
         verifyNoInteractions(tournaments);
         assertFalse(session.handleMessage(callback("old:user:" + bob.id()), client));
         assertFalse(session.handleMessage(message("@owner"), client));
@@ -159,7 +194,7 @@ class TournamentCommandsTests {
     @Test
     void retryingTelegramReplyDoesNotRepeatSuccessfulMutation() throws Exception {
         var session = new AddTournamentPlayerHandler(tournaments, users)
-                .handle(message("/addplayer"), client, alice.id()).orElseThrow();
+                .handle(message("/joinwithoutpartner"), client, alice.id()).orElseThrow();
         var selection = message("@owner");
         when(client.execute(any(SendMessage.class))).thenThrow(new TelegramApiException("Reply failed")).thenReturn(new Message());
         assertFalse(session.handleMessage(selection, client));
@@ -170,7 +205,7 @@ class TournamentCommandsTests {
     @Test
     void unknownOrAmbiguousDirectorUsernameDoesNotRegisterAnyone() throws Exception {
         var session = new AddTournamentPlayerHandler(tournaments, users)
-                .handle(message("/addplayer"), client, alice.id()).orElseThrow();
+                .handle(message("/joinwithoutpartner"), client, alice.id()).orElseThrow();
         assertFalse(session.handleMessage(message("@missing"), client));
         assertFalse(session.handleMessage(message("@"), client));
         assertFalse(session.handleMessage(message("@same_username"), client));
@@ -187,7 +222,7 @@ class TournamentCommandsTests {
         when(users.getAllPlayers()).thenReturn(List.of(owner, alice, withoutTournament));
         when(tournaments.getAllPlayers(withoutTournament.id())).thenThrow(new TournamentNotFoundException(withoutTournament.id()));
         var session = new AddTournamentPlayerHandler(tournaments, users)
-                .handle(message("/addplayer"), client, alice.id()).orElseThrow();
+                .handle(message("/joinwithoutpartner"), client, alice.id()).orElseThrow();
         assertFalse(session.handleMessage(message("@no_tournament"), client));
         assertTrue(sentMessages().stream().anyMatch(message -> message.getText().contains("нет текущего турнира в роли судьи")));
         verify(tournaments, never()).addPlayer(any(), any());
@@ -201,7 +236,7 @@ class TournamentCommandsTests {
         when(users.getAllPlayers()).thenReturn(List.of(owner, legacy, alice));
         doReturn(List.of(owner)).when(users).findByUsername(IdentityProvider.TELEGRAM, "owner");
         var session = new AddTournamentPlayerHandler(tournaments, users)
-                .handle(message("/addplayer"), client, alice.id()).orElseThrow();
+                .handle(message("/joinwithoutpartner"), client, alice.id()).orElseThrow();
         assertTrue(session.handleMessage(message("@owner"), client));
         verify(users).findByUsername(IdentityProvider.TELEGRAM, "owner");
         verify(tournaments).addPlayer(ownerId, alice.id());
@@ -212,13 +247,13 @@ class TournamentCommandsTests {
     void alreadyRegisteredInitiatorCannotBeAddedAgain() throws Exception {
         when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(alice), List.of()));
         var session = new AddTournamentPlayerHandler(tournaments, users)
-                .handle(message("/addplayer"), client, alice.id()).orElseThrow();
+                .handle(message("/joinwithoutpartner"), client, alice.id()).orElseThrow();
         assertFalse(session.handleMessage(message("@owner"), client));
         assertTrue(sentMessages().stream().anyMatch(message -> message.getText().contains("уже записаны")));
         when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(), List.of(new PairDto(UUID.randomUUID(), alice, bob))));
         assertFalse(session.handleMessage(message("@owner"), client));
         var pairSession = new AddTournamentPairHandler(tournaments, users)
-                .handle(message("/addpair"), client, alice.id()).orElseThrow();
+                .handle(message("/join"), client, alice.id()).orElseThrow();
         assertFalse(pairSession.handleMessage(message("@owner"), client));
         verify(tournaments, never()).addPlayer(any(), any());
         verify(tournaments, never()).addPair(any(), any(), any());
@@ -232,7 +267,7 @@ class TournamentCommandsTests {
         when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(alice),
                 List.of(new PairDto(UUID.randomUUID(), occupied, bob))));
         var session = new AddTournamentPairHandler(tournaments, users)
-                .handle(message("/addpair"), client, alice.id()).orElseThrow();
+                .handle(message("/join"), client, alice.id()).orElseThrow();
         assertFalse(session.handleMessage(message("@owner"), client));
         for (String username : List.of("@unknown", "@same_username", "@occupied")) {
             assertFalse(session.handleMessage(message(username), client));
@@ -248,7 +283,7 @@ class TournamentCommandsTests {
         when(users.getAllPlayers()).thenReturn(List.of(owner, alice, partner));
         when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(alice, partner), List.of()));
         var session = new AddTournamentPairHandler(tournaments, users)
-                .handle(message("/addpair"), client, alice.id()).orElseThrow();
+                .handle(message("/join"), client, alice.id()).orElseThrow();
         assertFalse(session.handleMessage(message("@owner"), client));
         when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(partner),
                 List.of(new PairDto(UUID.randomUUID(), alice, owner))));
@@ -326,7 +361,8 @@ class TournamentCommandsTests {
         when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(alice), List.of()));
         var session = new StartTournamentHandler(tournaments)
                 .handle(message("/starttournament"), client, ownerId).orElseThrow();
-        assertTrue(lastMessage().getText().contains("нечётное"));
+        assertTrue(lastMessage().getText().contains("При игре с движением"));
+        assertTrue(lastMessage().getText().contains("не попадёт в расписание"));
         String confirm = buttonEnding(":start");
         assertFalse(session.handleMessage(callback("old:start"), client));
         verify(tournaments, never()).startTournament(any());
@@ -420,7 +456,7 @@ class TournamentCommandsTests {
     @Test
     void pairRegistrationRequiresSurnameSelectionForDirectorAndExternalPartner() throws Exception {
         var session = new AddTournamentPairHandler(tournaments, users)
-                .handle(message("/addpair"), client, alice.id()).orElseThrow();
+                .handle(message("/join"), client, alice.id()).orElseThrow();
         assertFalse(session.handleMessage(message("Орлов"), client));
         String directorButton = userButton(owner);
         assertFalse(session.handleMessage(callback(directorButton), client));

@@ -29,6 +29,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSingleThreadUpdateConsumer {
+    private static final List<String> MENU_COMMANDS = List.of(
+            "addentry", "addtournamententry", "join", "joinwithoutpartner", "movementcard", "nextround");
+
     private final String botToken;
     private final TelegramClient telegramClient;
 
@@ -100,7 +103,9 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
     private record SessionKey(long chatId, long telegramUserId) {}
 
     private void initBotCommands() {
-        List<BotCommand> commands = handler.getHandlers().stream()
+        List<BotCommand> commands = MENU_COMMANDS.stream()
+                .flatMap(name -> handler.getHandlers().stream()
+                        .filter(commandHandler -> commandHandler.getName().equals(name)))
                 .map(commandHandler -> new BotCommand(commandHandler.getName(), commandHandler.getDescription()))
                 .toList();
         try {

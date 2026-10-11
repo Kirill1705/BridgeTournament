@@ -71,7 +71,7 @@ public class TournamentRegistrationState implements SessionState<TournamentUserS
             return false;
         }
         if (data.getAction() == Action.PLAYER && participants.playersWithOutPair().stream().anyMatch(user -> user.id().equals(initiatorId))) {
-            TournamentMessages.send(client, chatId, "Вы уже записаны в этот турнир без пары. Чтобы записаться с партнёром, используйте /addpair.");
+            TournamentMessages.send(client, chatId, "Вы уже записаны в этот турнир без пары. Чтобы записаться с партнёром, используйте /join.");
             return false;
         }
         if (selectingDirector) {

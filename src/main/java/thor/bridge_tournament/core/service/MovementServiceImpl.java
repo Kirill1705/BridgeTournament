@@ -58,6 +58,7 @@ public class MovementServiceImpl implements MovementService {
     }
 
     private List<PairMovementEntryDto> getMovementCard(UUID userId, Tournament tournament) {
+        tournament.checkWithMovement();
         List<TournamentNode> nodes = tournamentGamesRepository.getAllMovementsForPlayer(userId, tournament.getUuid());
         return nodes.stream()
                 .map(node -> new PairMovementEntryDto(
@@ -72,6 +73,7 @@ public class MovementServiceImpl implements MovementService {
     @Override
     public PairMovementNextRoundInfo getMovementNextRound(UUID userId) {
         Tournament tournament = currentTournamentManager.getByPlayerId(userId);
+        tournament.checkWithMovement();
         tournament.checkHasStarted();
         TournamentNode node = tournamentGamesRepository.findNextNodeForPlayer(userId, tournament.getUuid())
                 .orElseThrow(() -> new DomainValidationException("Для вас нет незаписанных сдач в расписании турнира"));

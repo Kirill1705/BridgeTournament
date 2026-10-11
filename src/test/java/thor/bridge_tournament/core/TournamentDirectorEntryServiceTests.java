@@ -54,7 +54,7 @@ class TournamentDirectorEntryServiceTests {
             new TransactionalManager() {
                 public <T> T executeTransactional(Supplier<T> action) { return action.get(); }
                 public void executeTransactional(Runnable action) { action.run(); }
-            }, new BoardEntryManager(current, entries, boards));
+            }, new BoardEntryManager(current, entries, boards), mock(thor.bridge_tournament.core.port.output.repository.PairRepository.class));
 
     @BeforeEach
     void defaults() {
@@ -102,7 +102,7 @@ class TournamentDirectorEntryServiceTests {
 
     @Test
     void replacesPlayersEntryKeepingItsIdAndMakesDirectorTheAuthor() {
-        var playerResult = service.addTournamentBoardEntryForPlayer(ns.firstPlayer().id(), 7, raw);
+        var playerResult = service.addTournamentBoardEntryForPlayer(ns.firstPlayer().id(), 7, raw, null);
         var correction = new RawBoardEntry("3NT", "W", "H2", 1);
         var result = service.addTournamentBoardEntryByTd(td.id(), 7, correction, ns.firstPlayer().id(), ew.firstPlayer().id());
         assertEquals(playerResult.entryId(), result.entryId());
@@ -110,7 +110,7 @@ class TournamentDirectorEntryServiceTests {
         assertEquals(1, meetingEntries.size());
         assertEquals(td, records.get(result.entryId()).writer());
         assertEquals("3NT", records.get(result.entryId()).contract());
-        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(ns.firstPlayer().id(), 7, raw));
+        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(ns.firstPlayer().id(), 7, raw, null));
         assertEquals("3NT", records.get(result.entryId()).contract());
     }
 
@@ -167,7 +167,7 @@ class TournamentDirectorEntryServiceTests {
         var before = Map.copyOf(records);
         clearInvocations(entries, nodes, boards);
         when(current.getByTd(td.id())).thenReturn(new Tournament(td.id(), 8, 4, "Test", tournamentId, Set.of(td.id()),
-                CountType.MEDIAN_IMPS, TournamentStatus.FINISHED));
+                CountType.MEDIAN_IMPS, TournamentStatus.FINISHED, true));
         assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryByTd(td.id(), 7,
                 new RawBoardEntry("pass", null, null, 0), ns.firstPlayer().id(), ew.firstPlayer().id()));
         assertEquals(before, records);
@@ -177,7 +177,7 @@ class TournamentDirectorEntryServiceTests {
 
     private Tournament tournament(String countType, boolean started, Set<UUID> directors) {
         return new Tournament(td.id(), 8, 4, "Test", tournamentId, directors, CountType.fromStandardName(countType),
-                started ? TournamentStatus.STARTED : TournamentStatus.CREATED);
+                started ? TournamentStatus.STARTED : TournamentStatus.CREATED, true);
     }
 
     private UserDto user() { return new UserDto(UUID.randomUUID(), "user", null, null, 5d); }

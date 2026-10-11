@@ -65,12 +65,13 @@ public class ServiceConfig {
     }
 
     @Bean
-    public TournamentBoardEntryService tournamentBoardEntryService(CurrentTournamentManager currentTournamentManager, TournamentNodeRepository tournamentNodeRepository, TransactionalManager transactionalManager, BoardEntryManager boardEntryManager) {
+    public TournamentBoardEntryService tournamentBoardEntryService(CurrentTournamentManager currentTournamentManager, TournamentNodeRepository tournamentNodeRepository, TransactionalManager transactionalManager, BoardEntryManager boardEntryManager, PairRepository pairRepository) {
         return new TournamentBoardEntryServiceImpl(
                 currentTournamentManager,
                 tournamentNodeRepository,
                 transactionalManager,
-                boardEntryManager
+                boardEntryManager,
+                pairRepository
         );
     }
 

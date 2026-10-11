@@ -43,7 +43,7 @@ class TournamentReportsCommandsTests {
     @CsvSource({"tournamentresults,false", "tournamentresults,true", "tournamentprotocols,false", "tournamentprotocols,true"})
     void reportUsesAuthorsUuidReadsOnceAndDeletesTemporaryFileEvenWhenDeliveryFails(String command, boolean failDelivery) throws Exception {
         var report = new TournamentResultsDto(new TournamentDto(UUID.randomUUID(), author, List.of(author), "MP", 8, 4,
-                "Club", TournamentStatus.PRELIMINARY_RESULTS), List.of());
+                "Club", TournamentStatus.PRELIMINARY_RESULTS, true), List.of());
         var protocols = List.of(new TournamentProtocolDto(new BoardDto(1, 1, "N", "NO_ONE"), Map.of(), "IMP"));
         var file = Files.createTempFile(directory, "report-", ".html").toFile();
         when(results.getResults(author)).thenReturn(report);

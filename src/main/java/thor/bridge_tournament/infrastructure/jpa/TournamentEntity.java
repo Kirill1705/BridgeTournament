@@ -27,7 +27,7 @@ public class TournamentEntity extends BaseEntity {
     private String countType;
 
     @Column(name = "boards")
-    private int boards;
+    private Integer boards;
 
     @Column(name = "rounds")
     private Integer rounds;
@@ -38,6 +38,9 @@ public class TournamentEntity extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false)
     private TournamentStatus status = TournamentStatus.CREATED;
+
+    @Column(name = "with_movement", nullable = false, updatable = false)
+    private boolean withMovement = false;
 
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(

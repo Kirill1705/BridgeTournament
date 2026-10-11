@@ -55,9 +55,11 @@ public class HtmlProtocolCreator {
         information.appendElement("h2").text(title);
         Element metadata = information.appendElement("dl");
         addMetadata(metadata, "Состояние", tournament.status().getDisplayName());
+        addMetadata(metadata, "Движение", tournament.withMovement() ? "С движением" : "Без движения");
         addMetadata(metadata, "Подсчёт", countType.equals("MP") ? "MP (%)" : countType);
-        addMetadata(metadata, "Сдач", String.valueOf(tournament.boards()));
-        addMetadata(metadata, "Туры", tournament.rounds() == null ? "По регламенту" : tournament.rounds().toString());
+        addMetadata(metadata, "Сдач", tournament.boards() == null ? "Не задано" : tournament.boards().toString());
+        addMetadata(metadata, "Туры", tournament.rounds() == null
+                ? (tournament.withMovement() ? "По регламенту" : "Не задано") : tournament.rounds().toString());
         Element tableContainer = card.appendElement("div").addClass("protocol-table");
         if (results.ranks().isEmpty()) {
             tableContainer.appendElement("p").addClass("empty-protocol").text("Результаты ещё не введены.");
@@ -70,21 +72,11 @@ public class HtmlProtocolCreator {
             for (var rank : results.ranks()) {
                 Element row = table.appendElement("tr");
                 row.appendElement("td").text(String.valueOf(rank.rank()));
-                row.appendElement("td").text(formatResultUser(rank.pair().firstPlayer()) + " — " + formatResultUser(rank.pair().secondPlayer()));
+                row.appendElement("td").text(formatUser(rank.pair().firstPlayer()) + " — " + formatUser(rank.pair().secondPlayer()));
                 row.appendElement("td").text(String.format(Locale.ROOT, "%.2f", rank.points()));
             }
         }
         return writeDocument(document);
-    }
-
-    private String formatResultUser(UserDto user) {
-        String fullName = ((user.name() == null ? "" : user.name()) + " " +
-                (user.surname() == null ? "" : user.surname())).strip();
-        String username = user.username() == null ? "" : user.username().strip().replaceFirst("^@+", "");
-        if (username.isEmpty()) {
-            return fullName.isEmpty() ? "Пользователь без имени" : fullName;
-        }
-        return fullName.isEmpty() ? "@" + username : fullName + " (@" + username + ")";
     }
 
     private Document createDocument(String title) {
@@ -194,12 +186,13 @@ public class HtmlProtocolCreator {
     }
 
     private String formatUser(UserDto user) {
-        if (user.username() != null && !user.username().isBlank()) {
-            return user.username();
+        String fullName = ((user.surname() == null ? "" : user.surname().strip()) + " " +
+                (user.name() == null ? "" : user.name().strip())).strip();
+        String username = user.username() == null ? "" : user.username().strip().replaceFirst("^@+", "");
+        if (username.isEmpty()) {
+            return fullName.isEmpty() ? "Пользователь без имени" : fullName;
         }
-        String name = ((user.name() == null ? "" : user.name()) + " " +
-                (user.surname() == null ? "" : user.surname())).trim();
-        return name.isEmpty() ? user.id().toString() : name;
+        return fullName.isEmpty() ? "@" + username : fullName + " (@" + username + ")";
     }
 
     private Element createStyles(Document document) {

@@ -7,6 +7,10 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.input.MovementService;
 import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
+import thor.bridge_tournament.core.port.input.TournamentService;
+import thor.bridge_tournament.presentation.telegram.TournamentMessages;
+import thor.bridge_tournament.presentation.telegram.TelegramUtils;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 import thor.bridge_tournament.presentation.telegram.session.AddTournamentEntrySession;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
@@ -22,6 +26,7 @@ public class AddTournamentEntryHandler implements CommandHandler {
     private final TournamentBoardEntryService service;
     private final MovementService movements;
     private final HtmlProtocolCreator creator;
+    private final TournamentService tournaments;
 
     @Override
     public boolean canHandle(String command) {
@@ -29,8 +34,13 @@ public class AddTournamentEntryHandler implements CommandHandler {
     }
 
     @Override
-    public Optional<UserSession> handle(Update update, TelegramClient client, UUID userId) {
-        return Optional.of(new AddTournamentEntrySession(update, client, service, movements, creator, userId));
+    public Optional<UserSession> handle(Update update, TelegramClient client, UUID userId) throws TelegramApiException {
+        var context = tournaments.getBoardEntryContext(userId);
+        if (!context.withMovement() && context.opponents().isEmpty()) {
+            TournamentMessages.send(client, TelegramUtils.getChatId(update), "В турнире пока нет другой пары для ввода результата.");
+            return Optional.empty();
+        }
+        return Optional.of(new AddTournamentEntrySession(update, client, service, movements, creator, userId, context));
     }
 
     @Override

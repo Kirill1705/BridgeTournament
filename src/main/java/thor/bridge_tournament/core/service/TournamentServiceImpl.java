@@ -18,6 +18,7 @@ import thor.bridge_tournament.core.port.dto.movement.MovementDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryContextDto;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.output.ConfirmationSender;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
@@ -40,8 +41,8 @@ public class TournamentServiceImpl implements TournamentService {
     private final PairRepository pairRepository;
 
     @Override
-    public void createTournament(UUID ownerId, int boards, String countType, String name, Integer rounds) {
-        Tournament tournament = new Tournament(ownerId, boards, rounds, CountType.fromStandardName(countType), name);
+    public void createTournament(UUID ownerId, Integer boards, String countType, String name, Integer rounds, boolean withMovement) {
+        Tournament tournament = new Tournament(ownerId, boards, rounds, CountType.fromStandardName(countType), name, withMovement);
         TournamentDto tournamentDto = TournamentMapper.toDto(tournament);
         UUID uuid = currentTournamentManager.getTournamentRepository().save(tournamentDto);
         currentTournamentManager.getCurrentTournamentRepository().switchTd(uuid, ownerId);
@@ -60,6 +61,10 @@ public class TournamentServiceImpl implements TournamentService {
     @Override
     public void addPlayer(UUID ownerId, UUID playerId) {
         Tournament tournament = currentTournamentManager.getByTd(ownerId);
+        if (!tournament.getTds().contains(ownerId)) {
+            throw new DomainValidationException("Добавлять игроков может только судья турнира");
+        }
+        tournament.checkPlayersCanBeAdded();
         transactionalManager.executeTransactional(() -> {
             currentTournamentManager.getTournamentRepository().addPlayerWithoutPair(playerId, tournament.getUuid());
             currentTournamentManager.getCurrentTournamentRepository().switchPlayer(tournament.getUuid(), playerId);
@@ -73,7 +78,7 @@ public class TournamentServiceImpl implements TournamentService {
             if (!tournament.getTds().contains(ownerId)) {
                 throw new DomainValidationException("Добавлять пары может только судья турнира");
             }
-            tournament.checkCreated();
+            tournament.checkPlayersCanBeAdded();
             if (initiatorId.equals(partnerId)) {
                 throw new DomainValidationException("В паре должны быть два разных игрока");
             }
@@ -132,10 +137,30 @@ public class TournamentServiceImpl implements TournamentService {
     }
 
     @Override
+    public TournamentEntryContextDto getBoardEntryContext(UUID playerId) {
+        Tournament tournament = currentTournamentManager.getByPlayerId(playerId);
+        tournament.checkEntryAllowed();
+        if (tournament.isWithMovement()) {
+            return new TournamentEntryContextDto(true, List.of());
+        }
+        var pairs = pairRepository.filterByIds(currentTournamentManager.getTournamentRepository().getAllPairs(tournament.getUuid()));
+        var ownPair = pairs.stream().filter(pair -> pair.firstPlayer().id().equals(playerId)
+                || pair.secondPlayer().id().equals(playerId)).findFirst()
+                .orElseThrow(() -> new DomainValidationException("Для ввода результата необходимо состоять в паре турнира"));
+        return new TournamentEntryContextDto(false, pairs.stream().filter(pair -> !pair.id().equals(ownPair.id()))
+                .flatMap(pair -> java.util.stream.Stream.of(pair.firstPlayer(), pair.secondPlayer())).toList());
+    }
+
+    @Override
     public void startTournament(UUID ownerId) {
         Tournament tournament = currentTournamentManager.getByTd(ownerId);
         tournament.checkDirector(ownerId);
         tournament.start();
+        if (!tournament.isWithMovement()) {
+            transactionalManager.executeTransactional(() ->
+                    currentTournamentManager.getTournamentRepository().save(TournamentMapper.toDto(tournament)));
+            return;
+        }
         List<UserDto> playersWithOutPair = new ArrayList<>(currentTournamentManager.getUserRepository().filterByIds(currentTournamentManager.getTournamentRepository().getPlayersWithoutPair(tournament.getUuid())));
         if (playersWithOutPair.size() % 2 != 0) {
             confirmationSender.oddNumberOfPlayers(playersWithOutPair.removeLast().id(), tournament.getName());

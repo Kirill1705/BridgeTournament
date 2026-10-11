@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
 import org.telegram.telegrambots.meta.api.methods.send.SendDocument;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod;
@@ -20,6 +21,8 @@ import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
+import thor.bridge_tournament.core.domain.board.PairSide;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryContextDto;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
@@ -33,6 +36,7 @@ import thor.bridge_tournament.core.port.input.MovementService;
 import thor.bridge_tournament.core.port.input.BoardEntryService;
 import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
 import thor.bridge_tournament.core.port.input.TournamentResultService;
+import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 import thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler;
@@ -58,6 +62,7 @@ class TournamentBoardEntryCommandsTests {
     private final UUID playerId = UUID.randomUUID();
     private final TournamentBoardEntryService entries = mock(TournamentBoardEntryService.class);
     private final MovementService movements = mock(MovementService.class);
+    private final TournamentService tournaments = mock(TournamentService.class);
     private final HtmlProtocolCreator protocols = mock(HtmlProtocolCreator.class);
     private final UserIdentityService identities = mock(UserIdentityService.class);
     private final TelegramClient client = mock(TelegramClient.class);
@@ -69,18 +74,19 @@ class TournamentBoardEntryCommandsTests {
         stubMessages(client);
         when(identities.resolveOrRegister(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), null))
                 .thenReturn(playerId);
+        when(tournaments.getBoardEntryContext(playerId)).thenReturn(new TournamentEntryContextDto(true, List.of()));
         when(movements.getMovementNextRound(playerId)).thenReturn(new PairMovementNextRoundInfo(
                 new PairMovementEntryDto(2, null, 3, List.of(7, 8)), List.of(7, 8)));
         when(protocols.create(anyMap(), anyString())).thenAnswer(invocation ->
                 Files.createTempFile(tempDir, "protocol-", ".html").toFile());
-        when(entries.addTournamentBoardEntryForPlayer(eq(playerId), eq(7), any()))
+        when(entries.addTournamentBoardEntryForPlayer(eq(playerId), eq(7), any(), isNull()))
                 .thenReturn(new PairBoardResult(UUID.randomUUID(), "IMP", 450, 0, Map.of()));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"IMP", "MP"})
     void fullWizardKeepsCommandAuthorsUuidAndSavesOnlyAfterConfirmation(String countType) throws Exception {
-        when(entries.addTournamentBoardEntryForPlayer(eq(playerId), eq(7), any()))
+        when(entries.addTournamentBoardEntryForPlayer(eq(playerId), eq(7), any(), isNull()))
                 .thenReturn(new PairBoardResult(UUID.randomUUID(), countType, 450, 50, Map.of()));
         var dispatcher = dispatcher();
         var session = dispatcher.handle(message("/addtournamententry"), client, "addtournamententry").orElseThrow();
@@ -97,7 +103,7 @@ class TournamentBoardEntryCommandsTests {
         assertTrue(session.handleMessage(button("ok"), client));
 
         verify(identities).resolveOrRegister(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), null);
-        verify(entries).addTournamentBoardEntryForPlayer(playerId, 7, new RawBoardEntry("4S", "N", "CK", 1));
+        verify(entries).addTournamentBoardEntryForPlayer(playerId, 7, new RawBoardEntry("4S", "N", "CK", 1), null);
         verify(protocols).create(Map.of(), countType);
         verify(client).execute(any(SendDocument.class));
     }
@@ -111,6 +117,46 @@ class TournamentBoardEntryCommandsTests {
         assertFalse(session.handleMessage(message("7"), client));
         assertTrue(buttons().contains("SPADES"));
         verifyNoInteractions(entries);
+    }
+
+    @ParameterizedTest
+    @EnumSource(PairSide.class)
+    void freeTournamentWizardSelectsOwnSideAndOpponentThenUsesSharedContractWizard(PairSide side) throws Exception {
+        var opponent = new UserDto(UUID.randomUUID(), "opponent", "Игрок", "Оппонент", 5d);
+        when(tournaments.getBoardEntryContext(playerId)).thenReturn(new TournamentEntryContextDto(false, List.of(opponent)));
+        when(entries.addTournamentBoardEntryForPlayer(eq(playerId), eq(7), any(), eq(opponent.id()), eq(side)))
+                .thenReturn(new PairBoardResult(UUID.randomUUID(), "MP", 420, 50, Map.of()));
+        var session = startSession();
+        assertFalse(session.handleMessage(button("old:side:NS"), client));
+        assertFalse(session.handleMessage(button(TournamentCommandsTests.selectionButton(client, ":side:" + side)), client));
+        assertFalse(session.handleMessage(button(TournamentCommandsTests.selectionButton(client, ":user:" + opponent.id())), client));
+        assertFalse(session.handleMessage(message("7"), client));
+        assertTrue(lastEditorMessage().text().contains("Ваша пара: " + side));
+        verifyNoInteractions(entries, movements);
+        assertFalse(session.handleMessage(button("pass"), client));
+        assertTrue(session.handleMessage(button("ok"), client));
+        verify(entries).addTournamentBoardEntryForPlayer(playerId, 7, new RawBoardEntry("pass", null, null, 0), opponent.id(), side);
+        verify(tournaments, times(1)).getBoardEntryContext(playerId);
+    }
+
+    @Test
+    void freeSideAndOpponentSelectionCanBeCancelledWithoutSaving() throws Exception {
+        var opponent = new UserDto(UUID.randomUUID(), null, "Игрок", "Оппонент", 5d);
+        when(tournaments.getBoardEntryContext(playerId)).thenReturn(new TournamentEntryContextDto(false, List.of(opponent)));
+        var first = startSession();
+        assertTrue(first.handleMessage(button(TournamentCommandsTests.selectionButton(client, ":side:cancel")), client));
+        var second = startSession();
+        assertFalse(second.handleMessage(button(TournamentCommandsTests.selectionButton(client, ":side:NS")), client));
+        assertFalse(second.handleMessage(button("fake:user:" + opponent.id()), client));
+        assertTrue(second.handleMessage(button(TournamentCommandsTests.selectionButton(client, ":cancel")), client));
+        verifyNoInteractions(entries, movements);
+    }
+
+    @Test
+    void freeTournamentWithoutAnotherPairDoesNotStartEmptyDialog() throws Exception {
+        when(tournaments.getBoardEntryContext(playerId)).thenReturn(new TournamentEntryContextDto(false, List.of()));
+        assertTrue(dispatcher().handle(message("/addtournamententry"), client, "addtournamententry").isEmpty());
+        verifyNoInteractions(entries, movements);
     }
 
     @Test
@@ -172,7 +218,7 @@ class TournamentBoardEntryCommandsTests {
         assertTrue(buttons().contains("SPADES"));
         assertFalse(session.handleMessage(button("pass"), client));
         assertTrue(session.handleMessage(button("ok"), client));
-        verify(entries).addTournamentBoardEntryForPlayer(playerId, 7, new RawBoardEntry("pass", null, null, 0));
+        verify(entries).addTournamentBoardEntryForPlayer(playerId, 7, new RawBoardEntry("pass", null, null, 0), null);
     }
 
     @Test
@@ -185,7 +231,7 @@ class TournamentBoardEntryCommandsTests {
         assertFalse(session.handleMessage(button("pass"), client));
         verifyNoInteractions(entries);
         assertTrue(session.handleMessage(button("ok"), client));
-        verify(entries).addTournamentBoardEntryForPlayer(playerId, 7, new RawBoardEntry("pass", null, null, 0));
+        verify(entries).addTournamentBoardEntryForPlayer(playerId, 7, new RawBoardEntry("pass", null, null, 0), null);
     }
 
     @Test
@@ -203,7 +249,7 @@ class TournamentBoardEntryCommandsTests {
         assertFalse(session.handleMessage(foreign, client));
         verifyNoInteractions(entries);
         assertTrue(session.handleMessage(button("ok"), client));
-        verify(entries).addTournamentBoardEntryForPlayer(playerId, 7, new RawBoardEntry("4S", "N", "CK", 0));
+        verify(entries).addTournamentBoardEntryForPlayer(playerId, 7, new RawBoardEntry("4S", "N", "CK", 0), null);
     }
 
     @Test
@@ -232,7 +278,7 @@ class TournamentBoardEntryCommandsTests {
                 .thenReturn(message("protocol").getMessage());
         assertFalse(session.handleMessage(button("ok"), client));
         assertTrue(session.handleMessage(button("ok"), client));
-        verify(entries, times(1)).addTournamentBoardEntryForPlayer(playerId, 7, new RawBoardEntry("pass", null, null, 0));
+        verify(entries, times(1)).addTournamentBoardEntryForPlayer(playerId, 7, new RawBoardEntry("pass", null, null, 0), null);
     }
 
     @Test
@@ -247,7 +293,7 @@ class TournamentBoardEntryCommandsTests {
             verifyNoInteractions(entries);
             bot.consume(button("pass"));
             bot.consume(button("ok"));
-            verify(entries).addTournamentBoardEntryForPlayer(playerId, 7, new RawBoardEntry("pass", null, null, 0));
+            verify(entries).addTournamentBoardEntryForPlayer(playerId, 7, new RawBoardEntry("pass", null, null, 0), null);
             verify(clients.constructed().getFirst()).execute(any(SendDocument.class));
         }
     }
@@ -259,7 +305,7 @@ class TournamentBoardEntryCommandsTests {
         var pair = new PairDto(UUID.randomUUID(), new UserDto(UUID.randomUUID(), "first", null, null, 5d),
                 new UserDto(UUID.randomUUID(), "second", null, null, 5d));
         var tournament = new TournamentDto(UUID.randomUUID(), playerId, List.of(playerId),
-                CountType.fromStandardName(countType).name(), 8, 4, "Tournament", TournamentStatus.PRELIMINARY_RESULTS);
+                CountType.fromStandardName(countType).name(), 8, 4, "Tournament", TournamentStatus.PRELIMINARY_RESULTS, true);
         var report = new TournamentResultsDto(tournament, List.of(new PairTournamentResultDto(1, pair, 50d, countType)));
         when(results.getResults(playerId)).thenReturn(report);
         when(protocols.create(report)).thenAnswer(invocation -> Files.createTempFile(tempDir, "results-", ".html").toFile());
@@ -274,7 +320,7 @@ class TournamentBoardEntryCommandsTests {
     }
 
     private MainCommandHandler dispatcher() {
-        return new MainCommandHandler(List.of(new AddTournamentEntryHandler(entries, movements, protocols)), identities);
+        return new MainCommandHandler(List.of(new AddTournamentEntryHandler(entries, movements, protocols, tournaments)), identities);
     }
 
     private UserSession startSession() throws Exception {

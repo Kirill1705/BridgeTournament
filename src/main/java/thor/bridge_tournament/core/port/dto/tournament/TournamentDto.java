@@ -9,9 +9,10 @@ public record TournamentDto(
         UUID ownerId,
         List<UUID> tds,
         String countType,
-        int boards,
+        Integer boards,
         Integer rounds,
         String name,
-        TournamentStatus status
+        TournamentStatus status,
+        boolean withMovement
 ) {
 }

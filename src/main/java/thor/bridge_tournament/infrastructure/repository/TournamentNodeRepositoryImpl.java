@@ -26,6 +26,12 @@ public class TournamentNodeRepositoryImpl implements TournamentNodeRepository {
     }
 
     @Override
+    @Transactional
+    public TournamentNode saveNode(TournamentNode node) {
+        return mapper.toDto(repository.save(mapper.toJpa(node)));
+    }
+
+    @Override
     public List<TournamentNode> getAllMovementsForPlayer(UUID playerId, UUID tournamentId) {
         return repository.findByPlayersAndTournament(playerId, tournamentId).stream().map(mapper::toDto).toList();
     }

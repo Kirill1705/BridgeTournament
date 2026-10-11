@@ -10,6 +10,8 @@ public interface TournamentRepository {
 
     TournamentDto getById(UUID uuid);
 
+    TournamentDto getByIdForUpdate(UUID uuid);
+
     void addPlayerWithoutPair(UUID playerId, UUID tournamentId);
 
     void addPair(UUID pair, UUID tournamentId);

@@ -1,6 +1,8 @@
 package thor.bridge_tournament.infrastructure.repository;
 
 import lombok.AllArgsConstructor;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
@@ -16,6 +18,7 @@ import java.util.UUID;
 public class TournamentRepositoryImpl implements TournamentRepository {
     private final TournamentJpaRepository repository;
     private final TournamentMapper mapper;
+    private final EntityManager entityManager;
 
     @Override
     @Transactional
@@ -26,6 +29,14 @@ public class TournamentRepositoryImpl implements TournamentRepository {
     @Override
     public TournamentDto getById(UUID uuid) {
         return mapper.toDto(repository.findById(uuid).get());
+    }
+
+    @Override
+    @Transactional
+    public TournamentDto getByIdForUpdate(UUID uuid) {
+        var tournament = repository.findById(uuid).orElseThrow();
+        entityManager.refresh(tournament, LockModeType.PESSIMISTIC_WRITE);
+        return mapper.toDto(tournament);
     }
 
     @Override

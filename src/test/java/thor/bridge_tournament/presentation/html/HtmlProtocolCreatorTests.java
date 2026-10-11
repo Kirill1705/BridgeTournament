@@ -30,7 +30,7 @@ class HtmlProtocolCreatorTests {
     private final HtmlProtocolCreator creator = new HtmlProtocolCreator();
     private final List<File> files = new ArrayList<>();
     private final UserDto named = new UserDto(UUID.randomUUID(), null, "Анна", "Иванова", 2d);
-    private final UserDto username = new UserDto(UUID.randomUUID(), "@partner", null, null, 3d);
+    private final UserDto username = new UserDto(UUID.randomUUID(), "@partner", "Пётр", "Петров", 3d);
     private final PairDto pair = new PairDto(UUID.randomUUID(), named, username);
 
     @AfterEach
@@ -45,7 +45,7 @@ class HtmlProtocolCreatorTests {
     void allBoardsAppearInOrderWithMetadataAndEmptyProtocols(String countType) throws Exception {
         var played = new BoardDto(107, 7, "N", "ALL");
         var empty = new BoardDto(102, 2, "E", "NS");
-        var entry = new BoardEntryDto(UUID.randomUUID(), played, pair, null, named, "4S", "N", "CK", 1, 450);
+        var entry = new BoardEntryDto(UUID.randomUUID(), played, pair, null, username, "4S", "N", "CK", 1, 450);
         var document = read(creator.create(List.of(
                 new TournamentProtocolDto(played, Map.of(entry, 62.5), countType),
                 new TournamentProtocolDto(empty, Map.of(), countType))));
@@ -56,7 +56,7 @@ class HtmlProtocolCreatorTests {
         assertTrue(cards.getFirst().text().contains("ещё не введены"));
         assertEquals(List.of("107", "N", "Все (NS / EW)", countType.equals("MP") ? "MP (%)" : "IMP"),
                 cards.getLast().select("dd").eachText());
-        assertEquals(List.of("4♠", "N", "♣K", "+1", "450", "62.50", "Анна Иванова & @partner", "", "Анна Иванова"),
+        assertEquals(List.of("4♠", "N", "♣K", "+1", "450", "62.50", "Иванова Анна & Петров Пётр (@partner)", "", "Петров Пётр (@partner)"),
                 cards.getLast().select("td").stream().map(org.jsoup.nodes.Element::text).toList());
         assertEquals("UTF-8", document.selectFirst("meta[charset]").attr("charset"));
         assertNotNull(document.selectFirst("meta[name=viewport]"));
@@ -66,7 +66,8 @@ class HtmlProtocolCreatorTests {
     @Test
     void standalonePassProtocolSupportsAbsentPairsDeclarerAndLead() throws Exception {
         var board = new BoardDto(1, 1, "N", "NO_ONE");
-        var entry = new BoardEntryDto(UUID.randomUUID(), board, null, null, username, "pass", null, null, 0, 0);
+        var author = new UserDto(UUID.randomUUID(), "@partner", null, null, 3d);
+        var entry = new BoardEntryDto(UUID.randomUUID(), board, null, null, author, "pass", null, null, 0, 0);
         var document = read(creator.create(Map.of(entry, -1.25), "IMP"));
         assertEquals(List.of("PASS", "", "", "0", "0", "-1.25", "", "", "@partner"),
                 document.select("td").stream().map(org.jsoup.nodes.Element::text).toList());
@@ -79,25 +80,33 @@ class HtmlProtocolCreatorTests {
         var unsafe = new UserDto(UUID.randomUUID(), "evil", "<script>alert(1)</script>", "Игрок", 2d);
         var rankedPair = new PairDto(UUID.randomUUID(), unsafe, named);
         var tournament = new TournamentDto(UUID.randomUUID(), named.id(), List.of(named.id()),
-                CountType.fromStandardName(countType).name(), 16, 8, "<img src=x onerror=alert(1)>", TournamentStatus.FINISHED);
+                CountType.fromStandardName(countType).name(), 16, 8, "<img src=x onerror=alert(1)>", TournamentStatus.FINISHED, true);
         var document = read(creator.create(new TournamentResultsDto(tournament,
                 List.of(new PairTournamentResultDto(1, rankedPair, 62.5, countType)))));
         assertEquals(tournament.name(), document.selectFirst("h2").text());
-        assertEquals(List.of("Завершён", countType.equals("MP") ? "MP (%)" : "IMP", "16", "8"), document.select("dd").eachText());
+        assertEquals(List.of("Завершён", "С движением", countType.equals("MP") ? "MP (%)" : "IMP", "16", "8"), document.select("dd").eachText());
         assertEquals(List.of("Место", "Пара", countType.equals("MP") ? "MP (%)" : "IMP"), document.select("th").eachText());
-        assertEquals(List.of("1", "<script>alert(1)</script> Игрок (@evil) — Анна Иванова", "62.50"), document.select("td").eachText());
+        assertEquals(List.of("1", "Игрок <script>alert(1)</script> (@evil) — Иванова Анна", "62.50"), document.select("td").eachText());
         assertTrue(document.select("script, img").isEmpty(), "User text must not become executable HTML");
     }
 
     @Test
     void emptyReportsExplainMissingResultsAndUnknownRounds() throws Exception {
-        var tournament = new TournamentDto(UUID.randomUUID(), named.id(), List.of(named.id()), "MP", 8, null, " ", TournamentStatus.CREATED);
+        var tournament = new TournamentDto(UUID.randomUUID(), named.id(), List.of(named.id()), "MP", 8, null, " ", TournamentStatus.CREATED, true);
         var report = read(creator.create(new TournamentResultsDto(tournament, List.of())));
         assertEquals("Турнир", report.selectFirst("h2").text());
         assertTrue(report.text().contains("По регламенту"));
         assertTrue(report.text().contains("Результаты ещё не введены"));
         assertTrue(report.select("table").isEmpty());
         assertTrue(read(creator.create(List.of())).text().contains("В турнире пока нет сдач"));
+    }
+
+    @Test
+    void resultsWithoutMovementDisplayOptionalCountsWithoutLiteralNull() throws Exception {
+        var tournament = new TournamentDto(UUID.randomUUID(), named.id(), List.of(named.id()), "MP", null, null,
+                "Свободная игра", TournamentStatus.FINISHED, false);
+        var document = read(creator.create(new TournamentResultsDto(tournament, List.of())));
+        assertEquals(List.of("Завершён", "Без движения", "MP (%)", "Не задано", "Не задано"), document.select("dd").eachText());
     }
 
     @Test

@@ -78,7 +78,7 @@ class DetachedTournamentReadTests {
         fixture = new TransactionTemplate(transactions).execute(status -> {
             UUID owner = users.register(new UserDto(null, "owner", "Анна", "Орлова", 1.0));
             UUID director = users.register(new UserDto(null, null, "Борис", "Иванов", 2.0));
-            tournaments.createTournament(owner, 4, "IMP", "Detached reads", 2);
+            tournaments.createTournament(owner, 4, "IMP", "Detached reads", 2, true);
             tournaments.addTournamentDirector(owner, director);
             UUID tournamentId = current.getByTd(owner).getUuid();
             var players = IntStream.rangeClosed(1, 4)
@@ -210,7 +210,7 @@ class DetachedTournamentReadTests {
     void participantQueryCountStaysBoundedForManyPairsAndWaitingPlayers() {
         UUID owner = new TransactionTemplate(transactions).execute(status -> {
             UUID td = users.register(new UserDto(null, null, "Судья", "Большой турнир", 1d));
-            tournaments.createTournament(td, 4, "MP", "Many participants", 2);
+            tournaments.createTournament(td, 4, "MP", "Many participants", 2, true);
             var players = IntStream.rangeClosed(1, 27)
                     .mapToObj(i -> users.register(new UserDto(null, null, "Игрок " + i, "Большой турнир", 3d))).toList();
             for (int i = 0; i < 24; i += 2) {
