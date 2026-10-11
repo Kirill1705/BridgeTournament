@@ -29,6 +29,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSingleThreadUpdateConsumer {
+    private static final List<String> MENU_COMMANDS = List.of(
+            "addentry", "addtournamententry", "join", "joinwithoutpartner", "movementcard", "nextround");
+
     private final String botToken;
     private final TelegramClient telegramClient;
 
@@ -36,7 +39,7 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
 
     private final ExceptionHandler exceptionHandler;
 
-    private final Map<Long, UserSession> sessions = new ConcurrentHashMap<>();
+    private final Map<SessionKey, UserSession> sessions = new ConcurrentHashMap<>();
 
     public TelegramBotMainClass(@Value("${bot.token}") String botToken, MainCommandHandler handler, ExceptionHandler exceptionHandler) {
         this.handler = handler;
@@ -58,25 +61,34 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
 
     @Override
     public void consume(Update update) {
+        if (!update.hasMessage() && !update.hasCallbackQuery()) {
+            return;
+        }
         Optional<String> text = getText(update);
         long chatId = TelegramUtils.getChatId(update);
+        SessionKey sessionKey = new SessionKey(chatId, TelegramUtils.getUser(update).getId());
         if (text.isPresent() && text.get().startsWith("/")) {
+            String command = text.get().substring(1);
+            if (!handler.isAddressedToThisBot(command)) {
+                return;
+            }
             try {
-                Optional<UserSession> session = handler.handle(update, telegramClient, text.get().substring(1));
-                session.ifPresent(userSession -> sessions.put(chatId, userSession));
+                sessions.remove(sessionKey);
+                Optional<UserSession> session = handler.handle(update, telegramClient, command);
+                session.ifPresent(userSession -> sessions.put(sessionKey, userSession));
             } catch (CommandNotFoundException e) {
-                sendUnknownCommandMessage(update.getMessage().getChatId());
+                sendUnknownCommandMessage(chatId);
             }
             catch (Exception e) {
                 sendMessage(chatId, exceptionHandler.handle(e));
                 throw new RuntimeException(e);
             }
         }
-        else if (sessions.containsKey(chatId)) {
-            UserSession session = sessions.get(chatId);
+        else if (sessions.containsKey(sessionKey)) {
+            UserSession session = sessions.get(sessionKey);
             try {
                 if (session.handleMessage(update, telegramClient)) {
-                    sessions.remove(chatId);
+                    sessions.remove(sessionKey);
                 }
             } catch (Exception e) {
                 sendMessage(chatId, exceptionHandler.handle(e));
@@ -88,8 +100,12 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
         }
     }
 
+    private record SessionKey(long chatId, long telegramUserId) {}
+
     private void initBotCommands() {
-        List<BotCommand> commands = handler.getHandlers().stream()
+        List<BotCommand> commands = MENU_COMMANDS.stream()
+                .flatMap(name -> handler.getHandlers().stream()
+                        .filter(commandHandler -> commandHandler.getName().equals(name)))
                 .map(commandHandler -> new BotCommand(commandHandler.getName(), commandHandler.getDescription()))
                 .toList();
         try {

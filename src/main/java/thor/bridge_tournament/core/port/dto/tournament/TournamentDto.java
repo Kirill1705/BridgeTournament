@@ -1,5 +1,6 @@
 package thor.bridge_tournament.core.port.dto.tournament;
 
+import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import java.util.List;
 import java.util.UUID;
 
@@ -8,9 +9,10 @@ public record TournamentDto(
         UUID ownerId,
         List<UUID> tds,
         String countType,
-        int boards,
+        Integer boards,
         Integer rounds,
         String name,
-        boolean started
+        TournamentStatus status,
+        boolean withMovement
 ) {
 }

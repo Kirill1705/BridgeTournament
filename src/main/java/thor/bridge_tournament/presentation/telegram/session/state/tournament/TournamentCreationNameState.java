@@ -24,6 +24,9 @@ public class TournamentCreationNameState implements SessionState<TournamentCreat
     public boolean handle(Update update, TelegramClient client, SessionWithState<TournamentCreationData> session) {
         String text = update.getMessage().getText().trim();
         session.getData().setName(text);
+        if (!session.getData().isWithMovement()) {
+            return true;
+        }
         session.updateState(new TournamentCreationRoundsState());
         return false;
     }

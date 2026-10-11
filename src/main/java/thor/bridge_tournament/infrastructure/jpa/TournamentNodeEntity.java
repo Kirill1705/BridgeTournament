@@ -16,6 +16,7 @@ import java.util.UUID;
 public class TournamentNodeEntity {
     @Id
     @Column(name = "id")
+    @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
     @Column(name = "tournament_id")
@@ -24,18 +25,18 @@ public class TournamentNodeEntity {
     @Column(name = "round")
     private int round;
 
-    @Column(name = "table")
+    @Column(name = "\"table\"")
     private int table;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "ns")
     private PairEntity ns;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "ew")
     private PairEntity ew;
 
-    @ElementCollection
+    @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(
             name = "tournament_node_boards",
             joinColumns = @JoinColumn(name = "node_id")

@@ -33,11 +33,17 @@ public class ServiceConfig {
     }
 
     @Bean
-    public TournamentResultService tournamentResultService(BoardEntryRepository boardEntryRepository, CurrentTournamentManager manager) {
+    public TournamentResultService tournamentResultService(BoardEntryRepository boardEntryRepository, BoardRepository boardRepository, CurrentTournamentManager manager) {
         return new TournamentResultServiceImpl(
                 manager,
-                boardEntryRepository
+                boardEntryRepository,
+                boardRepository
         );
+    }
+
+    @Bean
+    public UserIdentityService userIdentityService(ExternalAccountRepository externalAccountRepository, UserRepository userRepository, TransactionalManager transactionalManager) {
+        return new UserIdentityServiceImpl(externalAccountRepository, userRepository, transactionalManager);
     }
 
     @Bean
@@ -59,12 +65,13 @@ public class ServiceConfig {
     }
 
     @Bean
-    public TournamentBoardEntryService tournamentBoardEntryService(CurrentTournamentManager currentTournamentManager, TournamentNodeRepository tournamentNodeRepository, TransactionalManager transactionalManager, BoardEntryManager boardEntryManager) {
+    public TournamentBoardEntryService tournamentBoardEntryService(CurrentTournamentManager currentTournamentManager, TournamentNodeRepository tournamentNodeRepository, TransactionalManager transactionalManager, BoardEntryManager boardEntryManager, PairRepository pairRepository) {
         return new TournamentBoardEntryServiceImpl(
                 currentTournamentManager,
                 tournamentNodeRepository,
                 transactionalManager,
-                boardEntryManager
+                boardEntryManager,
+                pairRepository
         );
     }
 

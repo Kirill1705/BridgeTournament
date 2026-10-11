@@ -4,6 +4,9 @@ import lombok.Data;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
+import thor.bridge_tournament.core.port.dto.UserDto;
+import thor.bridge_tournament.presentation.telegram.TournamentMessages;
+import thor.bridge_tournament.core.domain.board.PairSide;
 
 import java.util.function.Function;
 
@@ -38,8 +41,28 @@ public class AddEntryData {
     @Setter
     private String countType;
 
+    @Setter
+    private String boardLabel = "Идентификатор сдачи";
+
+    @Setter
+    private UserDto firstPairPlayer;
+    @Setter
+    private UserDto secondPairPlayer;
+    @Setter
+    private UserDto opponent;
+    @Setter
+    private PairSide pairSide;
+    @Setter
+    private boolean cancelled;
+
     public String toFormattedString() {
-        return "Контракт: " +
+        String meeting = firstPairPlayer == null || secondPairPlayer == null ? ""
+                : "Судейский ввод. Игроки выбранных пар: " + TournamentMessages.user(firstPairPlayer)
+                + " — " + TournamentMessages.user(secondPairPlayer) + "\n";
+        if (opponent != null) {
+            meeting = "Ваша пара: " + pairSide + ". Соперники: пара игрока " + TournamentMessages.user(opponent) + "\n";
+        }
+        return meeting + boardLabel + ": " + boardNumber + "\nКонтракт: " +
                 toStringOrEmpty(denomination, String::valueOf) +
                 toStringOrEmpty(contractSuit, Suit::getFormattedString) +
                 toStringOrEmpty(modifier, modifier -> modifier) +
@@ -77,6 +100,17 @@ public class AddEntryData {
         }
         return toStringOrEmpty(cardSuit, Suit::toStandardString) +
                 toStringOrEmpty(nominal, nominal -> nominal);
+    }
+
+    public void clearEntry() {
+        contractSuit = null;
+        denomination = null;
+        modifier = null;
+        declarer = null;
+        cardSuit = null;
+        nominal = null;
+        sign = null;
+        result = null;
     }
 
     private <T> String toStringOrEmpty(T object, Function<T, String> mapFunction) {

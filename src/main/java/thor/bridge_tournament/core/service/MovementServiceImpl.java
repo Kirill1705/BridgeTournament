@@ -9,6 +9,7 @@ import thor.bridge_tournament.core.domain.board.BoardEntry;
 import thor.bridge_tournament.core.domain.movement.Movement;
 import thor.bridge_tournament.core.domain.movement.MovementValidator;
 import thor.bridge_tournament.core.domain.tournament.*;
+import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.BoardNotFoundException;
 import thor.bridge_tournament.core.mapping.BoardEntryMapper;
 import thor.bridge_tournament.core.mapping.BoardMapper;
@@ -42,14 +43,27 @@ public class MovementServiceImpl implements MovementService {
 
 
     @Override
-    public List<PairMovementEntryDto> getMovementCard(String userName) {
-        Tournament tournament = currentTournamentManager.getByPlayerId(userName);
-        UUID playerId = currentTournamentManager.getUserIdOrRegister(userName);
-        List<TournamentNode> nodes = tournamentGamesRepository.getAllMovementsForPlayer(playerId, tournament.getUuid());
+    public List<PairMovementEntryDto> getMovementCard(UUID userId) {
+        Tournament tournament = currentTournamentManager.getByPlayerId(userId);
+        return getMovementCard(userId, tournament);
+    }
+
+    @Override
+    public List<PairMovementEntryDto> getMovementCardByTd(UUID tdId, UUID playerId) {
+        Tournament tournament = currentTournamentManager.getByTd(tdId);
+        if (!tournament.getTds().contains(tdId)) {
+            throw new DomainValidationException("Карточку движения других игроков может просматривать только судья турнира");
+        }
+        return getMovementCard(playerId, tournament);
+    }
+
+    private List<PairMovementEntryDto> getMovementCard(UUID userId, Tournament tournament) {
+        tournament.checkWithMovement();
+        List<TournamentNode> nodes = tournamentGamesRepository.getAllMovementsForPlayer(userId, tournament.getUuid());
         return nodes.stream()
                 .map(node -> new PairMovementEntryDto(
                         node.round(),
-                        getOpponents(node, playerId),
+                        getOpponents(node, userId),
                         node.table(),
                         node.boards()
                 ))
@@ -57,17 +71,19 @@ public class MovementServiceImpl implements MovementService {
     }
 
     @Override
-    public PairMovementNextRoundInfo getMovementNextRound(String userName) {
-        Tournament tournament = currentTournamentManager.getByPlayerId(userName);
-        UUID playerId = currentTournamentManager.getUserIdOrRegister(userName);
-        Optional<TournamentNode> node = tournamentGamesRepository.findNextNodeForPlayer(playerId, tournament.getUuid());
-        PairDto opponents = getOpponents(node.get(), playerId);
+    public PairMovementNextRoundInfo getMovementNextRound(UUID userId) {
+        Tournament tournament = currentTournamentManager.getByPlayerId(userId);
+        tournament.checkWithMovement();
+        tournament.checkHasStarted();
+        TournamentNode node = tournamentGamesRepository.findNextNodeForPlayer(userId, tournament.getUuid())
+                .orElseThrow(() -> new DomainValidationException("Для вас нет незаписанных сдач в расписании турнира"));
+        PairDto opponents = getOpponents(node, userId);
         return new PairMovementNextRoundInfo(new PairMovementEntryDto(
-                node.get().round(),
+                node.round(),
                 opponents,
-                node.get().table(),
-                node.get().boards()
-        ), tournamentGamesRepository.getDealsNotPlayed(node.get().id()));
+                node.table(),
+                node.boards()
+        ), tournamentGamesRepository.getDealsNotPlayed(node.id()));
     }
 
     @Override

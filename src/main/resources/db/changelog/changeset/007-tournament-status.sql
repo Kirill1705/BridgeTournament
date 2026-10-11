@@ -1,0 +1,10 @@
+ALTER TABLE tournaments ADD COLUMN status VARCHAR(32);
+
+UPDATE tournaments
+SET status = CASE WHEN started THEN 'STARTED' ELSE 'CREATED' END;
+
+ALTER TABLE tournaments ALTER COLUMN status SET DEFAULT 'CREATED';
+ALTER TABLE tournaments ALTER COLUMN status SET NOT NULL;
+ALTER TABLE tournaments ADD CONSTRAINT ck_tournament_status
+    CHECK (status IN ('CREATED', 'STARTED', 'PRELIMINARY_RESULTS', 'FINISHED'));
+ALTER TABLE tournaments DROP COLUMN started;

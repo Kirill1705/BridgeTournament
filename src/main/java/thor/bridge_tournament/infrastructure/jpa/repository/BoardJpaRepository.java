@@ -11,7 +11,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface BoardJpaRepository extends JpaRepository<BoardEntity, Integer> {
-    @Query(value = "SELECT b.* FROM boards b JOIN tournament_boards tb ON tb.board_id = b.id WHERE tb.tournament_id = :tournamentId", nativeQuery = true)
+    @Query(value = "SELECT b.* FROM boards b JOIN tournament_boards tb ON tb.board_id = b.id WHERE tb.tournament_id = :tournamentId AND b.removed = false", nativeQuery = true)
     List<BoardEntity> getAllTournamentBoards(UUID tournamentId);
 
     @Query(value = "SELECT b.* FROM boards b JOIN tournament_boards tb ON tb.board_id = b.id WHERE tb.tournament_id = :tournamentId AND b.number = :number", nativeQuery = true)

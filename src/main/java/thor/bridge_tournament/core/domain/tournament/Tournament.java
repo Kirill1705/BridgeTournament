@@ -12,7 +12,7 @@ import java.util.*;
 public class Tournament {
     private final UUID ownerId;
 
-    private final int boards;
+    private final Integer boards;
 
     private final Integer rounds;
 
@@ -24,36 +24,106 @@ public class Tournament {
 
     private CountType countType;
 
-    private boolean started = false;
+    private TournamentStatus status = TournamentStatus.CREATED;
 
-    public Tournament(UUID ownerId, int boards, Integer rounds, CountType countType, String name) {
+    private final boolean withMovement;
+
+    public Tournament(UUID ownerId, Integer boards, Integer rounds, CountType countType, String name) {
+        this(ownerId, boards, rounds, countType, name, false);
+    }
+
+    public Tournament(UUID ownerId, Integer boards, Integer rounds, CountType countType, String name, boolean withMovement) {
         this.rounds = rounds;
-        if (boards <= 0)
+        if (withMovement && boards == null)
+            throw new DomainValidationException("Для турнира с движением необходимо количество сдач");
+        if (boards != null && boards <= 0)
             throw new DomainValidationException("boards quantity must be greater then zero");
+        if (rounds != null && rounds <= 0)
+            throw new DomainValidationException("Количество туров должно быть положительным");
         this.ownerId = ownerId;
         this.boards = boards;
         this.countType = countType;
         this.name = name;
+        this.withMovement = withMovement;
         tds.add(ownerId);
     }
 
     public void start() {
-        checkStarted();
-        started = true;
+        changeStatus(TournamentStatus.STARTED);
+    }
+
+    public void setPreliminaryResultsStatus() {
+        changeStatus(TournamentStatus.PRELIMINARY_RESULTS);
+    }
+
+    public void finish() {
+        changeStatus(TournamentStatus.FINISHED);
+    }
+
+    private void changeStatus(TournamentStatus target) {
+        boolean allowed = switch (status) {
+            case CREATED -> target == TournamentStatus.STARTED;
+            case STARTED -> target == TournamentStatus.PRELIMINARY_RESULTS;
+            case PRELIMINARY_RESULTS -> target == TournamentStatus.FINISHED;
+            case FINISHED -> false;
+        };
+        if (!allowed) {
+            throw new DomainValidationException("Нельзя изменить состояние турнира с " + status + " на " + target
+                    + ". Допустим только следующий этап: CREATED → STARTED → PRELIMINARY_RESULTS → FINISHED.");
+        }
+        status = target;
     }
 
     public void addTd(UUID tdId) {
-        checkStarted();
+        checkCreated();
         tds.add(tdId);
     }
 
-    private void checkStarted() {
-        if (started) {
-            throw new RuntimeException("This tournament was started and you cant edit it");
+    public void checkCreated() {
+        if (status != TournamentStatus.CREATED) {
+            throw new DomainValidationException("Изменять участников и параметры турнира можно только в состоянии CREATED. Сейчас: " + status);
+        }
+    }
+
+    public void checkHasStarted() {
+        if (status == TournamentStatus.CREATED) {
+            throw new DomainValidationException("Турнир ещё не начался");
+        }
+    }
+
+    public void checkPlayersCanBeAdded() {
+        if (status != TournamentStatus.CREATED && !(status == TournamentStatus.STARTED && !withMovement)) {
+            throw new DomainValidationException("Добавлять участников можно в CREATED, а в турнир без движения — также в STARTED. Сейчас: " + status);
+        }
+    }
+
+    public void checkWithMovement() {
+        if (!withMovement) {
+            throw new DomainValidationException("Этот турнир проводится без движения. Расписание, карточка движения и следующий тур недоступны.");
+        }
+    }
+
+    public void checkEntryAllowed() {
+        checkHasStarted();
+        if (status == TournamentStatus.FINISHED) {
+            throw new DomainValidationException("Турнир завершён. Вводить или изменять результаты больше нельзя, в том числе судье.");
+        }
+    }
+
+    public void checkResultsAvailable(UUID userId) {
+        if (!tds.contains(userId) && (status == TournamentStatus.CREATED || status == TournamentStatus.STARTED)) {
+            throw new DomainValidationException("Результаты и протоколы будут доступны игрокам после публикации предварительных результатов.");
+        }
+    }
+
+    public void checkDirector(UUID userId) {
+        if (!tds.contains(userId)) {
+            throw new DomainValidationException("Изменять состояние турнира может только его создатель или судья.");
         }
     }
 
     public List<Integer> getPossibleRoundsQuantity() {
+        checkWithMovement();
         List<Integer> result = new ArrayList<>();
         if (rounds != null) {
             result.add(rounds);
@@ -74,8 +144,9 @@ public class Tournament {
     }
 
     public List<Board> generateBoards(Set<Integer> usedBoardNumbers) {
+        checkWithMovement();
         List<Board> boardList = new ArrayList<>();
-        for (int i = 0; i < boards; i++) {
+        for (int i = 1; i <= boards; i++) {
             if (!usedBoardNumbers.contains(i)) {
                 boardList.add(new Board(i));
             }

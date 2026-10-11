@@ -4,8 +4,9 @@ import lombok.Data;
 
 @Data
 public class TournamentCreationData {
-    private int boards;
+    private Integer boards;
     private String countType;
     private String name;
-    private int rounds;
+    private Integer rounds;
+    private boolean withMovement = false;
 }

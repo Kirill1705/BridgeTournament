@@ -26,6 +26,12 @@ public class TournamentNodeRepositoryImpl implements TournamentNodeRepository {
     }
 
     @Override
+    @Transactional
+    public TournamentNode saveNode(TournamentNode node) {
+        return mapper.toDto(repository.save(mapper.toJpa(node)));
+    }
+
+    @Override
     public List<TournamentNode> getAllMovementsForPlayer(UUID playerId, UUID tournamentId) {
         return repository.findByPlayersAndTournament(playerId, tournamentId).stream().map(mapper::toDto).toList();
     }
@@ -41,6 +47,11 @@ public class TournamentNodeRepositoryImpl implements TournamentNodeRepository {
     }
 
     @Override
+    public void lock(UUID nodeId) {
+        repository.lockNode(nodeId);
+    }
+
+    @Override
     public List<Integer> getDealsNotPlayed(UUID nodeId) {
         return repository.findNotPlayedDeals(nodeId);
     }
@@ -49,5 +60,10 @@ public class TournamentNodeRepositoryImpl implements TournamentNodeRepository {
     @Transactional
     public void addEntry(UUID nodeId, UUID boardEntryId) {
         repository.addEntry(nodeId, boardEntryId);
+    }
+
+    @Override
+    public boolean hasEntry(UUID nodeId, UUID boardEntryId) {
+        return repository.hasEntry(nodeId, boardEntryId);
     }
 }

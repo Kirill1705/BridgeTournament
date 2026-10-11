@@ -23,10 +23,21 @@ public class TournamentCreationBoardsState implements SessionState<TournamentCre
     }
 
     @Override
-    public boolean handle(Update update, TelegramClient client, SessionWithState<TournamentCreationData> session) {
-        String text = update.getMessage().getText();
-        session.getData().setBoards(Integer.parseInt(text));
-        session.updateState(new TournamentCreationNameState());
+    public boolean handle(Update update, TelegramClient client, SessionWithState<TournamentCreationData> session) throws TelegramApiException {
+        if (!update.hasMessage() || !update.getMessage().hasText()) {
+            return false;
+        }
+        try {
+            int boards = Integer.parseInt(update.getMessage().getText().strip());
+            if (boards <= 0) {
+                throw new NumberFormatException();
+            }
+            session.getData().setBoards(boards);
+            session.updateState(new TournamentCreationNameState());
+        } catch (NumberFormatException e) {
+            client.execute(SendMessage.builder().chatId(TelegramUtils.getChatId(update))
+                    .text("Количество сдач должно быть положительным целым числом. Введите снова.").build());
+        }
         return false;
     }
 }

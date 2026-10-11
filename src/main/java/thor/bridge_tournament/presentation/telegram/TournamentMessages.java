@@ -1,0 +1,161 @@
+package thor.bridge_tournament.presentation.telegram;
+
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
+import org.telegram.telegrambots.meta.generics.TelegramClient;
+import thor.bridge_tournament.core.port.dto.UserDto;
+import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
+import thor.bridge_tournament.core.port.dto.movement.PairMovementNextRoundInfo;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
+import thor.bridge_tournament.core.port.dto.tournament_result.PairTournamentResultDto;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.stream.Collectors;
+import java.util.function.Function;
+import java.util.stream.Stream;
+
+public final class TournamentMessages {
+    private TournamentMessages() {}
+
+    public static String user(UserDto user) {
+        String fullName = Stream.of(user.name(), user.surname())
+                .filter(value -> value != null && !value.isBlank())
+                .map(value -> shorten(value.strip().replaceAll("\\s+", " "), 80))
+                .reduce((first, last) -> first + " " + last).orElse("");
+        String username = user.username() == null ? "" : user.username().strip().replaceFirst("^@", "");
+        String handle = username.isBlank() ? "" : "@" + shorten(username.replaceAll("\\s+", " "), 64);
+        if (fullName.isEmpty()) {
+            return handle.isEmpty() ? "Пользователь без имени" : handle;
+        }
+        return handle.isEmpty() ? fullName : fullName + " (" + handle + ")";
+    }
+
+    public static List<UserDto> sortedUsers(List<UserDto> users) {
+        return users.stream().sorted(Comparator.comparing(TournamentMessages::user, String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(UserDto::id)).toList();
+    }
+
+    public static List<UserDto> allPlayers(TournamentPlayers participants) {
+        return sortedUsers(Stream.concat(participants.playersWithOutPair().stream(), participants.pairs().stream()
+                        .flatMap(pair -> Stream.of(pair.firstPlayer(), pair.secondPlayer())))
+                .collect(Collectors.toMap(UserDto::id, Function.identity(), (first, second) -> first)).values().stream().toList());
+    }
+
+    public static String shorten(String text, int length) {
+        return text.codePointCount(0, text.length()) <= length ? text
+                : text.substring(0, text.offsetByCodePoints(0, length - 1)) + "…";
+    }
+
+    public static void send(TelegramClient client, long chatId, String text) throws TelegramApiException {
+        client.execute(SendMessage.builder().chatId(chatId).text(text).build());
+    }
+
+    public static void directors(TelegramClient client, long chatId, List<UserDto> directors) throws TelegramApiException {
+        var lines = new ArrayList<String>();
+        lines.add("Судьи турнира: " + directors.size());
+        if (directors.isEmpty()) {
+            lines.add("Список судей пуст.");
+        }
+        int index = 1;
+        for (var director : sortedUsers(directors)) {
+            lines.add(index++ + ". " + user(director));
+        }
+        sendLines(client, chatId, lines);
+    }
+
+    public static void players(TelegramClient client, long chatId, TournamentPlayers players) throws TelegramApiException {
+        var lines = new ArrayList<String>();
+        lines.add("Участники турнира: " + (players.pairs().size() * 2 + players.playersWithOutPair().size()));
+        lines.add("\nПары: " + players.pairs().size());
+        players.pairs().stream().map(pair -> "• " + user(pair.firstPlayer()) + " — " + user(pair.secondPlayer()))
+                .sorted(String.CASE_INSENSITIVE_ORDER).forEach(lines::add);
+        if (players.pairs().isEmpty()) {
+            lines.add("Пары ещё не добавлены.");
+        }
+        lines.add("\nБез пары: " + players.playersWithOutPair().size());
+        sortedUsers(players.playersWithOutPair()).forEach(player -> lines.add("• " + user(player)));
+        if (players.playersWithOutPair().isEmpty()) {
+            lines.add("Игроков без пары нет.");
+        }
+        sendLines(client, chatId, lines);
+    }
+
+    public static void results(TelegramClient client, long chatId, List<PairTournamentResultDto> results) throws TelegramApiException {
+        var lines = new ArrayList<String>();
+        lines.add("Текущие результаты турнира");
+        if (results.isEmpty()) {
+            lines.add("Результаты сдач ещё не записаны.");
+        } else {
+            lines.add(results.getFirst().countType().equals("MP") ? "Подсчёт: средний MP (%)" : "Подсчёт: сумма IMP");
+            for (var result : results) {
+                lines.add("\n" + result.rank() + ". " + user(result.pair().firstPlayer()) + " — " + user(result.pair().secondPlayer()));
+                lines.add(String.format(Locale.ROOT, "%.2f %s", result.points(), result.countType().equals("MP") ? "%" : "IMP"));
+            }
+            lines.add("\nПока ввод продолжается, очки и места могут меняться.");
+        }
+        sendLines(client, chatId, lines);
+    }
+
+    public static void movementCard(TelegramClient client, long chatId, List<PairMovementEntryDto> card) throws TelegramApiException {
+        movementCard(client, chatId, card, "Карточка движения вашей пары", "В расписании пока нет встреч вашей пары.");
+    }
+
+    public static void movementCardByTd(TelegramClient client, long chatId, UserDto player, List<PairMovementEntryDto> card) throws TelegramApiException {
+        movementCard(client, chatId, card, "Карточка движения пары игрока " + user(player),
+                "В расписании пока нет встреч выбранной пары.");
+    }
+
+    private static void movementCard(TelegramClient client, long chatId, List<PairMovementEntryDto> card,
+                                     String title, String emptyMessage) throws TelegramApiException {
+        var lines = new ArrayList<String>();
+        lines.add(title);
+        if (card.isEmpty()) {
+            lines.add(emptyMessage);
+        }
+        card.stream().sorted(Comparator.comparingInt(PairMovementEntryDto::round).thenComparingInt(PairMovementEntryDto::table))
+                .forEach(meeting -> addMovementLines(lines, meeting));
+        sendLines(client, chatId, lines);
+    }
+
+    public static void movementNextRound(TelegramClient client, long chatId, PairMovementNextRoundInfo next) throws TelegramApiException {
+        var lines = new ArrayList<String>();
+        lines.add("Ближайший незавершённый тур вашей пары");
+        addMovementLines(lines, next.movementEntry());
+        lines.add("Осталось записать: " + boardNumbers(next.dealsNotPlayed()));
+        if (!next.dealsNotPlayed().isEmpty()) {
+            lines.add("\nДля ввода результата сдачи используйте /addtournamententry.");
+        }
+        sendLines(client, chatId, lines);
+    }
+
+    private static void addMovementLines(List<String> lines, PairMovementEntryDto meeting) {
+        lines.add("\nТур " + meeting.round() + ", стол " + meeting.table());
+        lines.add("Соперники: " + (meeting.opponents() == null ? "нет"
+                : user(meeting.opponents().firstPlayer()) + " — " + user(meeting.opponents().secondPlayer())));
+        lines.add("Сдачи: " + boardNumbers(meeting.boards()));
+    }
+
+    private static String boardNumbers(List<Integer> boards) {
+        return boards.isEmpty() ? "нет" : boards.stream().sorted().distinct().map(String::valueOf).collect(Collectors.joining(", "));
+    }
+
+    private static void sendLines(TelegramClient client, long chatId, List<String> lines) throws TelegramApiException {
+        var message = new StringBuilder();
+        for (String line : lines) {
+            if (message.length() + line.length() + 1 > 4000) {
+                send(client, chatId, message.toString());
+                message.setLength(0);
+            }
+            if (!message.isEmpty()) {
+                message.append('\n');
+            }
+            message.append(line);
+        }
+        if (!message.isEmpty()) {
+            send(client, chatId, message.toString());
+        }
+    }
+}

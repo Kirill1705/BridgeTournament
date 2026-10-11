@@ -1,23 +1,34 @@
 package thor.bridge_tournament.core.port.input;
 
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryContextDto;
+import thor.bridge_tournament.core.port.dto.UserDto;
 
 import java.util.List;
+import java.util.UUID;
 
 public interface TournamentService {
-    void createTournament(String ownerUserName, int boards, String countType, String name, Integer rounds);
+    void createTournament(UUID ownerId, Integer boards, String countType, String name, Integer rounds, boolean withMovement);
 
-    void addTournamentDirector(String ownerUserName, String tdUserName);
+    void addTournamentDirector(UUID ownerId, UUID tdId);
 
-    void addPlayer(String ownerUserName, String playerUserName);
+    void addPlayer(UUID ownerId, UUID playerId);
 
-    void addPair(String ownerUserName, String initiatorUserName, String partnerUserName);
+    void addPair(UUID ownerId, UUID initiatorId, UUID partnerId);
 
-    List<String> getTds(String tdUserName);
+    List<UserDto> removePlayer(UUID tdId, UUID playerId);
 
-    TournamentPlayers getAllPlayers(String tdUserName);
+    List<UserDto> getTds(UUID tdId);
 
-    void startTournament(String ownerUserName);
+    TournamentPlayers getAllPlayers(UUID tdId);
 
-    void addBoardToTournament(int boardId, String tdUserName);
+    TournamentEntryContextDto getBoardEntryContext(UUID playerId);
+
+    void startTournament(UUID ownerId);
+
+    void addBoardToTournament(int boardId, UUID tdId);
+
+    void setPreliminaryResultsStatus(UUID tdId);
+
+    void finishTournament(UUID tdId);
 }

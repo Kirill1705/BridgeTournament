@@ -5,7 +5,6 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
-import thor.bridge_tournament.infrastructure.jpa.BoardEntryEntity;
 import thor.bridge_tournament.infrastructure.jpa.repository.BoardEntryJpaRepository;
 import thor.bridge_tournament.infrastructure.mapping.BoardEntryMapper;
 
@@ -21,7 +20,12 @@ public class BoardEntryRepositoryImpl implements BoardEntryRepository {
 
     @Override
     public Optional<UUID> getEntryId(UUID writerId, int boardId) {
-        return repository.findByWriterIdAndBoardId(writerId, boardId).map(BoardEntryEntity::getId);
+        return repository.findEntryIdByWriterIdAndBoardId(writerId, boardId);
+    }
+
+    @Override
+    public Optional<BoardEntryDto> findByMeeting(UUID nodeId, int boardId) {
+        return repository.findByMeeting(nodeId, boardId).map(mapper::toDto);
     }
 
     @Override

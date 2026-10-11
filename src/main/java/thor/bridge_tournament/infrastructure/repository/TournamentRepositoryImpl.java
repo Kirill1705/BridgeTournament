@@ -1,6 +1,8 @@
 package thor.bridge_tournament.infrastructure.repository;
 
 import lombok.AllArgsConstructor;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
@@ -16,6 +18,7 @@ import java.util.UUID;
 public class TournamentRepositoryImpl implements TournamentRepository {
     private final TournamentJpaRepository repository;
     private final TournamentMapper mapper;
+    private final EntityManager entityManager;
 
     @Override
     @Transactional
@@ -30,6 +33,14 @@ public class TournamentRepositoryImpl implements TournamentRepository {
 
     @Override
     @Transactional
+    public TournamentDto getByIdForUpdate(UUID uuid) {
+        var tournament = repository.findById(uuid).orElseThrow();
+        entityManager.refresh(tournament, LockModeType.PESSIMISTIC_WRITE);
+        return mapper.toDto(tournament);
+    }
+
+    @Override
+    @Transactional
     public void addPlayerWithoutPair(UUID playerId, UUID tournamentId) {
         repository.addPlayerToTournament(tournamentId, playerId);
     }
@@ -38,6 +49,12 @@ public class TournamentRepositoryImpl implements TournamentRepository {
     @Transactional
     public void addPair(UUID pair, UUID tournamentId) {
         repository.addPairToTournament(tournamentId, pair);
+    }
+
+    @Override
+    @Transactional
+    public void removePair(UUID pair, UUID tournamentId) {
+        repository.removePairFromTournament(tournamentId, pair);
     }
 
     @Override
@@ -54,5 +71,11 @@ public class TournamentRepositoryImpl implements TournamentRepository {
     @Transactional
     public void removePlayersWithOutPairs(UUID tournamentId) {
         repository.removeAllPlayers(tournamentId);
+    }
+
+    @Override
+    @Transactional
+    public void removePlayersWithoutPair(UUID tournamentId, List<UUID> playerIds) {
+        repository.removePlayers(tournamentId, playerIds);
     }
 }
