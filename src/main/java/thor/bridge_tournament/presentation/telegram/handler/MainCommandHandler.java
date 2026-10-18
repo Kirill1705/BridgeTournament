@@ -11,6 +11,7 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.presentation.telegram.exception.CommandNotFoundException;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
+import thor.bridge_tournament.presentation.telegram.CommandSuggestions;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
@@ -31,6 +32,10 @@ public class MainCommandHandler {
 
     @Value("${bot.username:BridgeTournamentBot}")
     private String botUsername = "BridgeTournamentBot";
+
+    public List<String> suggestCommands(String command) {
+        return CommandSuggestions.find(command, handlers.stream().map(CommandHandler::getName).toList());
+    }
 
     public boolean isAddressedToThisBot(String command) {
         String name = command.strip().split("\\s+", 2)[0];

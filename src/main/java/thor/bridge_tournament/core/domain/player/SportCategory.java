@@ -9,7 +9,7 @@ public record SportCategory(Double value) {
         if (value == null) {
             value = defaultSportCategory;
         }
-        if (value < -5 || value > 5)
+        if (!Double.isFinite(value) || value < -5 || value > 5)
             throw new DomainValidationException("sport category must be between -5 and 5");
     }
 }

@@ -66,7 +66,7 @@ public class HtmlProtocolCreator {
         } else {
             Element table = tableContainer.appendElement("table").addClass("results-table");
             Element header = table.appendElement("tr");
-            for (String name : List.of("Место", "Пара", countType.equals("MP") ? "MP (%)" : countType)) {
+            for (String name : List.of("Место", "Пара", countType.equals("MP") ? "MP (%)" : countType, "МБ")) {
                 header.appendElement("th").text(name);
             }
             for (var rank : results.ranks()) {
@@ -74,6 +74,7 @@ public class HtmlProtocolCreator {
                 row.appendElement("td").text(String.valueOf(rank.rank()));
                 row.appendElement("td").text(formatUser(rank.pair().firstPlayer()) + " — " + formatUser(rank.pair().secondPlayer()));
                 row.appendElement("td").text(String.format(Locale.ROOT, "%.2f", rank.points()));
+                row.appendElement("td").text(rank.masterPoints() == 0 ? "" : String.valueOf(rank.masterPoints()));
             }
         }
         return writeDocument(document);

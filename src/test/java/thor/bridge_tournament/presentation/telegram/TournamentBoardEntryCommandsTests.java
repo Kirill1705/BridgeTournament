@@ -307,7 +307,7 @@ class TournamentBoardEntryCommandsTests {
                 new UserDto(UUID.randomUUID(), "second", null, null, 5d));
         var tournament = new TournamentDto(UUID.randomUUID(), playerId, List.of(playerId),
                 CountType.fromStandardName(countType).name(), 8, 4, "Tournament", TournamentStatus.PRELIMINARY_RESULTS, true);
-        var report = new TournamentResultsDto(tournament, List.of(new PairTournamentResultDto(1, pair, 50d, countType)));
+        var report = new TournamentResultsDto(tournament, List.of(new PairTournamentResultDto(1, pair, 50d, countType, 4)));
         when(results.getResults(playerId)).thenReturn(report);
         when(protocols.create(report)).thenAnswer(invocation -> Files.createTempFile(tempDir, "results-", ".html").toFile());
         var dispatcher = new MainCommandHandler(List.of(new GetTournamentResultsHandler(results, protocols)), identities);
@@ -318,6 +318,7 @@ class TournamentBoardEntryCommandsTests {
                 .reduce("", (first, second) -> first + second);
         assertTrue(text.contains("1. @first — @second"));
         assertTrue(text.contains(countType.equals("MP") ? "50.00 %" : "50.00 IMP"));
+        assertTrue(text.contains("МБ: 4"));
     }
 
     private MainCommandHandler dispatcher() {

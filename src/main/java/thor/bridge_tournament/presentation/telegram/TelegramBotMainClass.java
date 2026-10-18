@@ -77,7 +77,7 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
                 Optional<UserSession> session = handler.handle(update, telegramClient, command);
                 session.ifPresent(userSession -> sessions.put(sessionKey, userSession));
             } catch (CommandNotFoundException e) {
-                sendUnknownCommandMessage(chatId);
+                sendUnknownCommandMessage(chatId, e.getCommand());
             }
             catch (Exception e) {
                 sendMessage(chatId, exceptionHandler.handle(e));
@@ -130,10 +130,15 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
         return Optional.empty();
     }
 
-    private void sendUnknownCommandMessage(long charId) {
+    private void sendUnknownCommandMessage(long chatId, String command) {
+        List<String> suggestions = handler.suggestCommands(command);
+        String text = "Такой команды не существует (пока что)";
+        if (!suggestions.isEmpty()) {
+            text += "\nВозможно, вы имели в виду:\n/" + String.join("\n/", suggestions);
+        }
         SendMessage message = SendMessage.builder()
-                .chatId(charId)
-                .text("Такой команды не существует (пока что)")
+                .chatId(chatId)
+                .text(text)
                 .build();
         executeMessage(message);
     }

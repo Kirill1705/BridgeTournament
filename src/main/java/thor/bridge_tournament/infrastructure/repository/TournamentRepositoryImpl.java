@@ -35,6 +35,8 @@ public class TournamentRepositoryImpl implements TournamentRepository {
     @Transactional
     public TournamentDto getByIdForUpdate(UUID uuid) {
         var tournament = repository.findById(uuid).orElseThrow();
+        // Refresh must not discard state changes already made in this transaction, such as start().
+        entityManager.flush();
         entityManager.refresh(tournament, LockModeType.PESSIMISTIC_WRITE);
         return mapper.toDto(tournament);
     }

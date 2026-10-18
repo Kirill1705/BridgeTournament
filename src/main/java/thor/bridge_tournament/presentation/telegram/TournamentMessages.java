@@ -92,7 +92,7 @@ public final class TournamentMessages {
             lines.add(results.getFirst().countType().equals("MP") ? "Подсчёт: средний MP (%)" : "Подсчёт: сумма IMP");
             for (var result : results) {
                 lines.add("\n" + result.rank() + ". " + user(result.pair().firstPlayer()) + " — " + user(result.pair().secondPlayer()));
-                lines.add(String.format(Locale.ROOT, "%.2f %s", result.points(), result.countType().equals("MP") ? "%" : "IMP"));
+                lines.add(String.format(Locale.ROOT, "%.2f %s; МБ: %d", result.points(), result.countType().equals("MP") ? "%" : "IMP", result.masterPoints()));
             }
             lines.add("\nПока ввод продолжается, очки и места могут меняться.");
         }
