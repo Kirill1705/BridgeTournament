@@ -82,11 +82,11 @@ class HtmlProtocolCreatorTests {
         var tournament = new TournamentDto(UUID.randomUUID(), named.id(), List.of(named.id()),
                 CountType.fromStandardName(countType).name(), 16, 8, "<img src=x onerror=alert(1)>", TournamentStatus.FINISHED, true);
         var document = read(creator.create(new TournamentResultsDto(tournament,
-                List.of(new PairTournamentResultDto(1, rankedPair, 62.5, countType)))));
+                List.of(new PairTournamentResultDto(1, rankedPair, 62.5, countType, 4)))));
         assertEquals(tournament.name(), document.selectFirst("h2").text());
         assertEquals(List.of("Завершён", "С движением", countType.equals("MP") ? "MP (%)" : "IMP", "16", "8"), document.select("dd").eachText());
-        assertEquals(List.of("Место", "Пара", countType.equals("MP") ? "MP (%)" : "IMP"), document.select("th").eachText());
-        assertEquals(List.of("1", "Игрок <script>alert(1)</script> (@evil) — Иванова Анна", "62.50"), document.select("td").eachText());
+        assertEquals(List.of("Место", "Пара", countType.equals("MP") ? "MP (%)" : "IMP", "МБ"), document.select("th").eachText());
+        assertEquals(List.of("1", "Игрок <script>alert(1)</script> (@evil) — Иванова Анна", "62.50", "4"), document.select("td").eachText());
         assertTrue(document.select("script, img").isEmpty(), "User text must not become executable HTML");
     }
 
@@ -107,6 +107,18 @@ class HtmlProtocolCreatorTests {
                 "Свободная игра", TournamentStatus.FINISHED, false);
         var document = read(creator.create(new TournamentResultsDto(tournament, List.of())));
         assertEquals(List.of("Завершён", "Без движения", "MP (%)", "Не задано", "Не задано"), document.select("dd").eachText());
+    }
+
+    @Test
+    void zeroMasterPointsLeaveAnEmptyCellWithoutHidingZeroTournamentScore() throws Exception {
+        var tournament = new TournamentDto(UUID.randomUUID(), named.id(), List.of(named.id()), CountType.MEDIAN_IMPS.name(), 18, null,
+                "Мастерские баллы", TournamentStatus.FINISHED, false);
+        var document = read(creator.create(new TournamentResultsDto(tournament,
+                List.of(new PairTournamentResultDto(5, pair, 0d, "IMP", 0)))));
+        var cells = document.select("tr").getLast().select("td");
+        assertEquals(4, cells.size());
+        assertEquals("0.00", cells.get(2).text());
+        assertEquals("", cells.get(3).text());
     }
 
     @Test

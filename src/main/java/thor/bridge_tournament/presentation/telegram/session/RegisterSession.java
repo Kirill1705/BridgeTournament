@@ -5,27 +5,26 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.UserDto;
-import thor.bridge_tournament.core.port.input.UserService;
+import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
+import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.telegram.session.state.register.NameRegisterState;
 import thor.bridge_tournament.presentation.telegram.session.state.register.RegisterStateData;
 
-import java.util.UUID;
-
 public class RegisterSession extends AbstractSessionWithState<RegisterStateData> {
-    private final UserService service;
+    private final UserIdentityService service;
     private final String username;
-    private final UUID userId;
+    private final ExternalIdentity identity;
 
-    public RegisterSession(Update update, TelegramClient client, UserService service, UUID userId, String username) {
+    public RegisterSession(Update update, TelegramClient client, UserIdentityService service, ExternalIdentity identity, String username) {
         super(new NameRegisterState(), update, client, new RegisterStateData());
         this.service = service;
         this.username = username;
-        this.userId = userId;
+        this.identity = identity;
     }
 
     @Override
     protected void finishInteractiveChain(long chatId, TelegramClient client) throws TelegramApiException {
-        service.register(new UserDto(userId, username, getData().getName(), getData().getSurname(), getData().getSportCategory()));
+        service.register(identity, new UserDto(null, username, getData().getName(), getData().getSurname(), getData().getSportCategory()));
         SendMessage message = SendMessage.builder()
                 .chatId(chatId)
                 .text("Успешная регистрация")

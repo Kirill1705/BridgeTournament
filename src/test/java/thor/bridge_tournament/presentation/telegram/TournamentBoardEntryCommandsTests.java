@@ -48,6 +48,7 @@ import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Optional;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -72,8 +73,8 @@ class TournamentBoardEntryCommandsTests {
     @BeforeEach
     void defaults() throws Exception {
         stubMessages(client);
-        when(identities.resolveOrRegister(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), null))
-                .thenReturn(playerId);
+        when(identities.resolve(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), null))
+                .thenReturn(Optional.of(playerId));
         when(tournaments.getBoardEntryContext(playerId)).thenReturn(new TournamentEntryContextDto(true, List.of()));
         when(movements.getMovementNextRound(playerId)).thenReturn(new PairMovementNextRoundInfo(
                 new PairMovementEntryDto(2, null, 3, List.of(7, 8)), List.of(7, 8)));
@@ -102,7 +103,7 @@ class TournamentBoardEntryCommandsTests {
         assertTrue(buttons().contains("ok"));
         assertTrue(session.handleMessage(button("ok"), client));
 
-        verify(identities).resolveOrRegister(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), null);
+        verify(identities).resolve(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), null);
         verify(entries).addTournamentBoardEntryForPlayer(playerId, 7, new RawBoardEntry("4S", "N", "CK", 1), null);
         verify(protocols).create(Map.of(), countType);
         verify(client).execute(any(SendDocument.class));
@@ -284,7 +285,7 @@ class TournamentBoardEntryCommandsTests {
     @Test
     void botKeepsWizardAfterBoardNumberAndRoutesSharedChatInputByTelegramSender() throws Exception {
         try (var clients = mockConstruction(OkHttpTelegramClient.class, (mock, context) -> stubMessages(mock))) {
-            var bot = new TelegramBotMainClass("test-token", dispatcher(), new ExceptionHandler());
+            var bot = new TelegramBotMainClass("test-token", dispatcher(), new ExceptionHandler(), mock(TelegramCommandMenu.class));
             bot.consume(message("/addtournamententry"));
             bot.consume(message("7"));
             var foreign = button("pass");
@@ -306,7 +307,7 @@ class TournamentBoardEntryCommandsTests {
                 new UserDto(UUID.randomUUID(), "second", null, null, 5d));
         var tournament = new TournamentDto(UUID.randomUUID(), playerId, List.of(playerId),
                 CountType.fromStandardName(countType).name(), 8, 4, "Tournament", TournamentStatus.PRELIMINARY_RESULTS, true);
-        var report = new TournamentResultsDto(tournament, List.of(new PairTournamentResultDto(1, pair, 50d, countType)));
+        var report = new TournamentResultsDto(tournament, List.of(new PairTournamentResultDto(1, pair, 50d, countType, 4)));
         when(results.getResults(playerId)).thenReturn(report);
         when(protocols.create(report)).thenAnswer(invocation -> Files.createTempFile(tempDir, "results-", ".html").toFile());
         var dispatcher = new MainCommandHandler(List.of(new GetTournamentResultsHandler(results, protocols)), identities);
@@ -317,6 +318,7 @@ class TournamentBoardEntryCommandsTests {
                 .reduce("", (first, second) -> first + second);
         assertTrue(text.contains("1. @first — @second"));
         assertTrue(text.contains(countType.equals("MP") ? "50.00 %" : "50.00 IMP"));
+        assertTrue(text.contains("МБ: 4"));
     }
 
     private MainCommandHandler dispatcher() {

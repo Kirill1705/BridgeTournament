@@ -18,6 +18,7 @@ import thor.bridge_tournament.presentation.telegram.handler.GetMovementCardHandl
 import thor.bridge_tournament.presentation.telegram.handler.GetMovementNextRoundHandler;
 import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
 
+import java.util.Optional;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
@@ -39,8 +40,8 @@ class MovementCommandsTests {
         var firstId = UUID.randomUUID();
         var secondId = UUID.randomUUID();
         var identities = mock(UserIdentityService.class);
-        when(identities.resolveOrRegister(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), null)).thenReturn(firstId);
-        when(identities.resolveOrRegister(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000002"), null)).thenReturn(secondId);
+        when(identities.resolve(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), null)).thenReturn(Optional.of(firstId));
+        when(identities.resolve(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000002"), null)).thenReturn(Optional.of(secondId));
         var meeting = new PairMovementEntryDto(2, opponents, 3, List.of(8, 7));
         var otherMeeting = new PairMovementEntryDto(1, null, 4, List.of(2, 1));
         when(movements.getMovementCard(firstId)).thenReturn(List.of(meeting));

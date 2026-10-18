@@ -4,6 +4,7 @@ import lombok.AllArgsConstructor;
 import thor.bridge_tournament.core.domain.board.BoardEntry;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.PairWithResult;
+import thor.bridge_tournament.core.domain.tournament.MasterPointsCalculator;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.mapping.BoardEntryMapper;
@@ -16,6 +17,7 @@ import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.input.TournamentResultService;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
+import thor.bridge_tournament.core.port.output.repository.PairRepository;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -29,6 +31,7 @@ public class TournamentResultServiceImpl implements TournamentResultService {
     private final CurrentTournamentManager currentTournamentManager;
     private final BoardEntryRepository boardEntryRepository;
     private final BoardRepository boardRepository;
+    private final PairRepository pairRepository;
 
     @Override
     public List<PairTournamentResultDto> getRanks(UUID userId) {
@@ -44,6 +47,13 @@ public class TournamentResultServiceImpl implements TournamentResultService {
         Map<BoardEntry, Double> results = tournament.getCountType().createCalculator().calculate(entries);
         List<PairWithResult> tournamentResults = tournament.getCountType().createTournamentCalculator().calculate(results).stream()
                 .sorted(Comparator.comparingDouble(PairWithResult::result).reversed().thenComparing(pair -> pair.pair().id())).toList();
+        Map<UUID, Integer> masterPoints = Map.of();
+        if (!tournamentResults.isEmpty()) {
+            var participants = pairRepository.filterByIds(currentTournamentManager.getTournamentRepository().getAllPairs(tournament.getUuid()));
+            int boardCount = tournament.getBoards() != null ? tournament.getBoards()
+                    : (int) entries.stream().map(entry -> entry.getBoard().getNumber()).distinct().count();
+            masterPoints = new MasterPointsCalculator().calculate(tournamentResults, participants, boardCount);
+        }
         List<PairTournamentResultDto> extendedResults = new ArrayList<>();
         int rank = 1;
         double previousPoints = Double.NaN;
@@ -55,7 +65,8 @@ public class TournamentResultServiceImpl implements TournamentResultService {
                     rank,
                     pair.pair(),
                     pair.result(),
-                    tournament.getCountType().getFormatStandardName()
+                    tournament.getCountType().getFormatStandardName(),
+                    masterPoints.getOrDefault(pair.pair().id(), 0)
             ));
             previousPoints = pair.result();
         }

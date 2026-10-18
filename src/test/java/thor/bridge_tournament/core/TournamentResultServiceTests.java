@@ -1,6 +1,7 @@
 package thor.bridge_tournament.core;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -16,12 +17,16 @@ import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
+import thor.bridge_tournament.core.port.output.repository.PairRepository;
+import thor.bridge_tournament.core.port.output.repository.TournamentRepository;
 import thor.bridge_tournament.core.service.TournamentResultServiceImpl;
 
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -32,7 +37,14 @@ class TournamentResultServiceTests {
     private final CurrentTournamentManager current = mock(CurrentTournamentManager.class);
     private final BoardEntryRepository entries = mock(BoardEntryRepository.class);
     private final BoardRepository boards = mock(BoardRepository.class);
-    private final TournamentResultServiceImpl service = new TournamentResultServiceImpl(current, entries, boards);
+    private final PairRepository pairs = mock(PairRepository.class);
+    private final TournamentRepository tournaments = mock(TournamentRepository.class);
+    private final TournamentResultServiceImpl service = new TournamentResultServiceImpl(current, entries, boards, pairs);
+
+    @BeforeEach
+    void repositories() {
+        when(current.getTournamentRepository()).thenReturn(tournaments);
+    }
 
     @ParameterizedTest
     @EnumSource(value = TournamentStatus.class, names = {"CREATED", "STARTED"})
@@ -156,6 +168,62 @@ class TournamentResultServiceTests {
         assertEquals(List.of(1, 2, 2, 4, 4, 6), result.stream().map(rank -> rank.rank()).toList());
         assertEquals(other1, result.getFirst().pair());
         assertEquals(low, result.getLast().pair());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"IMP", "MP"})
+    void masterPointsUseAllRegisteredPairsWithOneBulkLoadEvenWhenOnlyTwoHavePlayed(String countType) {
+        var participants = workbookPairs();
+        when(current.getByPlayerId(playerId)).thenReturn(new Tournament(UUID.randomUUID(), 18, 4, "Tournament", tournamentId,
+                Set.of(), CountType.fromStandardName(countType), TournamentStatus.FINISHED, true));
+        var ids = participants.stream().map(PairDto::id).toList();
+        when(tournaments.getAllPairs(tournamentId)).thenReturn(ids);
+        when(pairs.filterByIds(ids)).thenReturn(participants);
+        when(entries.findByTournamentId(tournamentId)).thenReturn(List.of(entry(participants.get(0), participants.get(1), "4S")));
+
+        var result = service.getResults(playerId);
+
+        assertEquals(2, result.ranks().size());
+        assertTrue(result.ranks().stream().allMatch(rank -> rank.rank() == 1 && rank.masterPoints() == 3));
+        verify(tournaments).getAllPairs(tournamentId);
+        verify(pairs).filterByIds(ids);
+        verify(entries).findByTournamentId(tournamentId);
+        verifyNoMoreInteractions(tournaments, pairs, entries);
+        verifyNoInteractions(boards);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"IMP", "MP"})
+    void missingBoardCountUsesDistinctPlayedNumbersInsteadOfEntryCountOrHighestBoardNumber(String countType) {
+        var participants = workbookPairs();
+        when(current.getByPlayerId(playerId)).thenReturn(new Tournament(UUID.randomUUID(), null, null, "Tournament", tournamentId,
+                Set.of(), CountType.fromStandardName(countType), TournamentStatus.FINISHED, false));
+        var ids = participants.stream().map(PairDto::id).toList();
+        when(tournaments.getAllPairs(tournamentId)).thenReturn(ids);
+        when(pairs.filterByIds(ids)).thenReturn(participants);
+        var records = new ArrayList<BoardEntryDto>();
+        for (int number = 50; number < 68; number++) {
+            var board = new BoardDto(1000 + number, number, "N", "NO_ONE");
+            for (int match = 0; match < 2; match++) {
+                var ns = participants.get(match * 2);
+                var ew = participants.get(match * 2 + 1);
+                records.add(new BoardEntryDto(UUID.randomUUID(), board, ns, ew, ns.firstPlayer(), "pass", null, null, 0, 0));
+            }
+        }
+        when(entries.findByTournamentId(tournamentId)).thenReturn(records);
+
+        var result = service.getResults(playerId);
+
+        assertEquals(4, result.ranks().size());
+        assertTrue(result.ranks().stream().allMatch(rank -> rank.rank() == 1 && rank.masterPoints() == 2));
+        verifyNoInteractions(boards);
+    }
+
+    private List<PairDto> workbookPairs() {
+        var categories = List.of(5d, 4d, 5d, 5d, 2d, 3d, 5d, 5d, 5d, 5d, 5d, 2.5);
+        return IntStream.range(0, categories.size()).mapToObj(index -> new PairDto(UUID.randomUUID(),
+                new UserDto(UUID.randomUUID(), null, "Имя", "Фамилия", categories.get(index)),
+                new UserDto(UUID.randomUUID(), null, "Имя", "Фамилия", categories.get(index)))).toList();
     }
 
     private Tournament tournament(String countType) {

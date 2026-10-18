@@ -7,6 +7,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
@@ -24,10 +26,13 @@ import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
+import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.input.BoardService;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserService;
+import thor.bridge_tournament.core.port.input.TournamentResultService;
+import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
 import thor.bridge_tournament.core.port.output.repository.PairRepository;
@@ -65,6 +70,8 @@ class DetachedTournamentReadTests {
     @Autowired private BoardService boards;
     @Autowired private BoardRepository boardRepository;
     @Autowired private BoardEntryRepository entries;
+    @Autowired private TournamentBoardEntryService tournamentEntries;
+    @Autowired private TournamentResultService results;
     @Autowired private PlatformTransactionManager transactions;
     @Autowired private EntityManagerFactory entityManagerFactory;
 
@@ -226,6 +233,34 @@ class DetachedTournamentReadTests {
         assertTrue(participants.pairs().stream().allMatch(pair -> pair.firstPlayer().name() != null && pair.secondPlayer().name() != null));
         assertTrue(statistics.getPrepareStatementCount() <= 7,
                 "Listing 27 participants must use bulk profile queries, not one query per player");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"IMP", "MP"})
+    void masterPointsReadAllTwelvePairsOutsideTransactionWithoutPerPlayerQueries(String countType) {
+        UUID owner = new TransactionTemplate(transactions).execute(status -> {
+            UUID td = users.register(new UserDto(null, null, "Судья", "Мастерские баллы", 1d));
+            tournaments.createTournament(td, 18, countType, "Master points", null, false);
+            for (double category : new double[]{5, 4, 5, 5, 2, 3, 5, 5, 5, 5, 5, 2.5}) {
+                UUID first = users.register(new UserDto(null, null, "Игрок", "Первый", category));
+                UUID second = users.register(new UserDto(null, null, "Игрок", "Второй", category));
+                tournaments.addPair(td, first, second);
+            }
+            var participants = tournaments.getAllPlayers(td).pairs();
+            tournaments.startTournament(td);
+            tournamentEntries.addTournamentBoardEntryByTd(td, 1, new RawBoardEntry("pass", null, null, 0),
+                    participants.get(0).firstPlayer().id(), participants.get(1).firstPlayer().id());
+            return td;
+        });
+        statistics.clear();
+
+        assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+        var report = results.getResults(owner);
+
+        assertEquals(2, report.ranks().size());
+        assertTrue(report.ranks().stream().allMatch(rank -> rank.rank() == 1 && rank.masterPoints() == 3));
+        assertTrue(statistics.getPrepareStatementCount() <= 7,
+                "Current tournament, entries and all pair profiles must be read with bounded bulk queries");
     }
 
     private record Fixture(UUID owner, UUID director, UUID tournamentId, PairDto ns, PairDto ew,

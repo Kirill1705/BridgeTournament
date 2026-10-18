@@ -16,7 +16,7 @@ public class SportCategoryRegisterState implements SessionState<RegisterStateDat
     public void sendInfo(TelegramClient client, long chatId, RegisterStateData data) throws TelegramApiException {
         SendMessage message = SendMessage.builder()
                 .chatId(chatId)
-                .text("Введите ваш спортивный разряд. Если не хотите напишите -")
+                .text("Введите ваш спортивный разряд от -5 до 5. Если не хотите указывать, напишите -")
                 .build();
         client.execute(message);
     }
@@ -24,14 +24,23 @@ public class SportCategoryRegisterState implements SessionState<RegisterStateDat
     @Override
     public boolean handle(Update update, TelegramClient client, SessionWithState<RegisterStateData> session) throws TelegramApiException {
         String text = update.getMessage().getText().trim();
+        if (text.equals("-")) {
+            session.getData().setSportCategory(null);
+            return true;
+        }
         try {
-            session.getData().setSportCategory(Double.parseDouble(text));
+            double category = Double.parseDouble(text);
+            if (!Double.isFinite(category) || category < -5 || category > 5) {
+                throw new NumberFormatException();
+            }
+            session.getData().setSportCategory(category);
         } catch (NumberFormatException _) {
             SendMessage message = SendMessage.builder()
                     .chatId(TelegramUtils.getChatId(update))
-                    .text("Требуется ввести число")
+                    .text("Требуется число от -5 до 5 или -")
                     .build();
             client.execute(message);
+            return false;
         }
         return true;
     }
