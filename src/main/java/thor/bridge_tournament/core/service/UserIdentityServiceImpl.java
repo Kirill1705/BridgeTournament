@@ -5,11 +5,15 @@ import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.mapping.UserMapper;
 import thor.bridge_tournament.core.port.dto.UserDto;
+import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.ExternalAccountRepository;
 import thor.bridge_tournament.core.port.output.repository.UserRepository;
+import thor.bridge_tournament.core.port.output.repository.UserContextRepository;
 
+import java.util.Collection;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,6 +23,12 @@ public class UserIdentityServiceImpl implements UserIdentityService {
     private final ExternalAccountRepository externalAccountRepository;
     private final UserRepository userRepository;
     private final TransactionalManager transactionalManager;
+    private final UserContextRepository userContextRepository;
+
+    @Override
+    public Map<ExternalIdentity, UserTournamentContextDto> getTournamentContexts(Collection<ExternalIdentity> identities) {
+        return userContextRepository.getTournamentContexts(identities);
+    }
 
     @Override
     public Optional<UUID> resolve(ExternalIdentity identity, String username) {

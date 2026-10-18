@@ -285,7 +285,7 @@ class TournamentBoardEntryCommandsTests {
     @Test
     void botKeepsWizardAfterBoardNumberAndRoutesSharedChatInputByTelegramSender() throws Exception {
         try (var clients = mockConstruction(OkHttpTelegramClient.class, (mock, context) -> stubMessages(mock))) {
-            var bot = new TelegramBotMainClass("test-token", dispatcher(), new ExceptionHandler());
+            var bot = new TelegramBotMainClass("test-token", dispatcher(), new ExceptionHandler(), mock(TelegramCommandMenu.class));
             bot.consume(message("/addtournamententry"));
             bot.consume(message("7"));
             var foreign = button("pass");

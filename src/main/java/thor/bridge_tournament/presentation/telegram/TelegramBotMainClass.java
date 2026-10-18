@@ -1,19 +1,13 @@
 package thor.bridge_tournament.presentation.telegram;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.event.ContextRefreshedEvent;
-import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
 import org.telegram.telegrambots.longpolling.interfaces.LongPollingUpdateConsumer;
 import org.telegram.telegrambots.longpolling.starter.SpringLongPollingBot;
 import org.telegram.telegrambots.longpolling.util.LongPollingSingleThreadUpdateConsumer;
-import org.telegram.telegrambots.meta.api.methods.commands.DeleteMyCommands;
-import org.telegram.telegrambots.meta.api.methods.commands.SetMyCommands;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
-import org.telegram.telegrambots.meta.api.objects.commands.BotCommand;
-import org.telegram.telegrambots.meta.api.objects.commands.scope.BotCommandScopeDefault;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.presentation.telegram.exception.CommandNotFoundException;
@@ -21,16 +15,17 @@ import thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler;
 import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSingleThreadUpdateConsumer {
-    private static final List<String> MENU_COMMANDS = List.of(
-            "addentry", "addtournamententry", "join", "joinwithoutpartner", "movementcard", "nextround");
+    private static final Set<String> MENU_CHANGING_COMMANDS = Set.of("register", "create", "join", "joinwithoutpartner",
+            "addtd", "addtournamentpair", "removeplayer", "starttournament", "preliminaryresults", "finishtournament");
 
     private final String botToken;
     private final TelegramClient telegramClient;
@@ -38,15 +33,19 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
     private final MainCommandHandler handler;
 
     private final ExceptionHandler exceptionHandler;
+    private final TelegramCommandMenu commandMenu;
 
     private final Map<SessionKey, UserSession> sessions = new ConcurrentHashMap<>();
+    private final Set<SessionKey> menuChangingSessions = ConcurrentHashMap.newKeySet();
 
-    public TelegramBotMainClass(@Value("${bot.token}") String botToken, MainCommandHandler handler, ExceptionHandler exceptionHandler) {
+    public TelegramBotMainClass(@Value("${bot.token}") String botToken, MainCommandHandler handler, ExceptionHandler exceptionHandler,
+                                TelegramCommandMenu commandMenu) {
         this.handler = handler;
         this.botToken = botToken;
         this.telegramClient = new OkHttpTelegramClient(botToken);
         this.exceptionHandler = exceptionHandler;
-        initBotCommands();
+        this.commandMenu = commandMenu;
+        commandMenu.initialize(telegramClient, handler.getHandlers());
     }
 
     @Override
@@ -72,56 +71,54 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
             if (!handler.isAddressedToThisBot(command)) {
                 return;
             }
+            commandMenu.refresh(update, telegramClient);
+            String name = command.strip().split("\\s+", 2)[0].split("@", 2)[0].toLowerCase(Locale.ROOT);
+            boolean changesMenu = MENU_CHANGING_COMMANDS.contains(name);
             try {
                 sessions.remove(sessionKey);
+                menuChangingSessions.remove(sessionKey);
                 Optional<UserSession> session = handler.handle(update, telegramClient, command);
                 session.ifPresent(userSession -> sessions.put(sessionKey, userSession));
+                if (changesMenu && session.isPresent()) {
+                    menuChangingSessions.add(sessionKey);
+                }
             } catch (CommandNotFoundException e) {
                 sendUnknownCommandMessage(chatId, e.getCommand());
             }
             catch (Exception e) {
                 sendMessage(chatId, exceptionHandler.handle(e));
                 throw new RuntimeException(e);
+            } finally {
+                if (changesMenu && !sessions.containsKey(sessionKey)) {
+                    commandMenu.refreshAll(telegramClient);
+                }
             }
         }
         else if (sessions.containsKey(sessionKey)) {
+            commandMenu.refresh(update, telegramClient);
             UserSession session = sessions.get(sessionKey);
             try {
                 if (session.handleMessage(update, telegramClient)) {
                     sessions.remove(sessionKey);
+                    if (menuChangingSessions.remove(sessionKey)) {
+                        commandMenu.refreshAll(telegramClient);
+                    }
                 }
             } catch (Exception e) {
+                if (menuChangingSessions.contains(sessionKey)) {
+                    commandMenu.refreshAll(telegramClient);
+                }
                 sendMessage(chatId, exceptionHandler.handle(e));
                 throw new RuntimeException(e);
             }
         }
         else {
+            commandMenu.refresh(update, telegramClient);
             sendSessionNotFoundMessage(chatId);
         }
     }
 
     private record SessionKey(long chatId, long telegramUserId) {}
-
-    private void initBotCommands() {
-        List<BotCommand> commands = MENU_COMMANDS.stream()
-                .flatMap(name -> handler.getHandlers().stream()
-                        .filter(commandHandler -> commandHandler.getName().equals(name)))
-                .map(commandHandler -> new BotCommand(commandHandler.getName(), commandHandler.getDescription()))
-                .toList();
-        try {
-            DeleteMyCommands deleteMyCommands = DeleteMyCommands.builder()
-                            .scope(new BotCommandScopeDefault())
-                            .build();
-            telegramClient.execute(deleteMyCommands);
-            SetMyCommands setMyCommands = SetMyCommands.builder()
-                    .commands(commands)
-                    .scope(new BotCommandScopeDefault())
-                    .build();
-            telegramClient.execute(setMyCommands);
-        } catch (TelegramApiException e) {
-            throw new RuntimeException(e);
-        }
-    }
 
     private Optional<String> getText(Update update) {
         if (update.hasMessage() && update.getMessage().getText() != null) {

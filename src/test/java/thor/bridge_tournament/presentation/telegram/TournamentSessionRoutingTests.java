@@ -24,7 +24,7 @@ class TournamentSessionRoutingTests {
         var identity = mock(UserIdentityService.class);
         var dispatcher = new MainCommandHandler(List.of(new RegisterCommandHandler(identity), new CancelCommandHandler()), identity);
         try (var clients = mockConstruction(OkHttpTelegramClient.class)) {
-            var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler());
+            var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler(), mock(TelegramCommandMenu.class));
             bot.consume(message("/register"));
             bot.consume(message("Анна"));
             bot.consume(message("Иванова"));
@@ -42,7 +42,7 @@ class TournamentSessionRoutingTests {
         when(identity.resolve(any(), isNull())).thenReturn(Optional.of(UUID.randomUUID()));
         var dispatcher = new MainCommandHandler(List.of(command, new CancelCommandHandler()), identity);
         try (var clients = mockConstruction(OkHttpTelegramClient.class)) {
-            var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler());
+            var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler(), mock(TelegramCommandMenu.class));
             bot.consume(message("/choose"));
             bot.consume(message("/cancel"));
             bot.consume(message("123"));
@@ -59,7 +59,7 @@ class TournamentSessionRoutingTests {
         when(identity.resolve(any(), isNull())).thenReturn(Optional.of(UUID.randomUUID()));
         var dispatcher = new MainCommandHandler(List.of(command, new CancelCommandHandler()), identity);
         try (var clients = mockConstruction(OkHttpTelegramClient.class)) {
-            var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler());
+            var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler(), mock(TelegramCommandMenu.class));
             bot.consume(message("/choose"));
             bot.consume(message("/cancel@AnotherBot"));
             var someoneElse = message("/cancel");

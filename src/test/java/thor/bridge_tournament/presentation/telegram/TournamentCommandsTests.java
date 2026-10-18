@@ -348,7 +348,7 @@ class TournamentCommandsTests {
         var dispatcher = new MainCommandHandler(List.of(new AddTournamentPairByDirectorHandler(tournaments, users),
                 new CancelCommandHandler()), identities);
         try (var clients = mockConstruction(org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient.class)) {
-            var bot = new TelegramBotMainClass("test-token", dispatcher, new thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler());
+            var bot = new TelegramBotMainClass("test-token", dispatcher, new thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler(), mock(TelegramCommandMenu.class));
             bot.consume(message("/addtournamentpair"));
             bot.consume(message("@owner"));
             bot.consume(message("/cancel"));

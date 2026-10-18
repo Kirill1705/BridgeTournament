@@ -43,8 +43,8 @@ public class ServiceConfig {
     }
 
     @Bean
-    public UserIdentityService userIdentityService(ExternalAccountRepository externalAccountRepository, UserRepository userRepository, TransactionalManager transactionalManager) {
-        return new UserIdentityServiceImpl(externalAccountRepository, userRepository, transactionalManager);
+    public UserIdentityService userIdentityService(ExternalAccountRepository externalAccountRepository, UserRepository userRepository, TransactionalManager transactionalManager, UserContextRepository userContextRepository) {
+        return new UserIdentityServiceImpl(externalAccountRepository, userRepository, transactionalManager, userContextRepository);
     }
 
     @Bean

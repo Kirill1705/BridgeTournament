@@ -54,7 +54,7 @@ class CommandSuggestionsTests {
         var entry = command("addtournamententry");
         var dispatcher = new MainCommandHandler(List.of(entry, command("addentry")), identities);
         try (var clients = mockConstruction(OkHttpTelegramClient.class)) {
-            var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler());
+            var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler(), mock(TelegramCommandMenu.class));
             bot.consume(message("/ADDTOURNAMNETENTRY@BridgeTournamentBot 7"));
             var response = ArgumentCaptor.forClass(SendMessage.class);
             verify(clients.constructed().getFirst()).execute(response.capture());
@@ -70,7 +70,7 @@ class CommandSuggestionsTests {
         var identities = mock(UserIdentityService.class);
         var dispatcher = new MainCommandHandler(List.of(command("addtournamententry")), identities);
         try (var clients = mockConstruction(OkHttpTelegramClient.class)) {
-            var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler());
+            var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler(), mock(TelegramCommandMenu.class));
             bot.consume(message("/addtournamnetentry@OtherBot"));
             verify(clients.constructed().getFirst(), never()).execute(any(SendMessage.class));
             bot.consume(message("/xxxxxx"));
