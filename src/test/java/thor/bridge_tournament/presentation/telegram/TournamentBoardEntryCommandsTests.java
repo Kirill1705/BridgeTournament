@@ -48,6 +48,7 @@ import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Optional;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -72,8 +73,8 @@ class TournamentBoardEntryCommandsTests {
     @BeforeEach
     void defaults() throws Exception {
         stubMessages(client);
-        when(identities.resolveOrRegister(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), null))
-                .thenReturn(playerId);
+        when(identities.resolve(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), null))
+                .thenReturn(Optional.of(playerId));
         when(tournaments.getBoardEntryContext(playerId)).thenReturn(new TournamentEntryContextDto(true, List.of()));
         when(movements.getMovementNextRound(playerId)).thenReturn(new PairMovementNextRoundInfo(
                 new PairMovementEntryDto(2, null, 3, List.of(7, 8)), List.of(7, 8)));
@@ -102,7 +103,7 @@ class TournamentBoardEntryCommandsTests {
         assertTrue(buttons().contains("ok"));
         assertTrue(session.handleMessage(button("ok"), client));
 
-        verify(identities).resolveOrRegister(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), null);
+        verify(identities).resolve(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), null);
         verify(entries).addTournamentBoardEntryForPlayer(playerId, 7, new RawBoardEntry("4S", "N", "CK", 1), null);
         verify(protocols).create(Map.of(), countType);
         verify(client).execute(any(SendDocument.class));

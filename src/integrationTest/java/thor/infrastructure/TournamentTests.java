@@ -74,11 +74,11 @@ class TournamentTests {
     @ParameterizedTest
     @ValueSource(strings = {"IMP", "MP"})
     void nonMovingTournamentStartsWithoutScheduleAndAcceptsLateSinglesPairsAndDirectorRegistration(String countType) throws Exception {
-        UUID td = identities.resolveOrRegister(new ExternalIdentity(IdentityProvider.TELEGRAM, UUID.randomUUID().toString()), "free_td_" + countType);
+        UUID td = registerIdentity(new ExternalIdentity(IdentityProvider.TELEGRAM, UUID.randomUUID().toString()), "free_td_" + countType);
         UUID waiting = user("waiting"), single = user("single"), initiator = user("initiator");
-        UUID partner = identities.resolveOrRegister(new ExternalIdentity(IdentityProvider.TELEGRAM, UUID.randomUUID().toString()), "partner_" + countType);
-        UUID extraFirst = identities.resolveOrRegister(new ExternalIdentity(IdentityProvider.TELEGRAM, UUID.randomUUID().toString()), "extra1_" + countType);
-        UUID extraSecond = identities.resolveOrRegister(new ExternalIdentity(IdentityProvider.TELEGRAM, UUID.randomUUID().toString()), "extra2_" + countType);
+        UUID partner = registerIdentity(new ExternalIdentity(IdentityProvider.TELEGRAM, UUID.randomUUID().toString()), "partner_" + countType);
+        UUID extraFirst = registerIdentity(new ExternalIdentity(IdentityProvider.TELEGRAM, UUID.randomUUID().toString()), "extra1_" + countType);
+        UUID extraSecond = registerIdentity(new ExternalIdentity(IdentityProvider.TELEGRAM, UUID.randomUUID().toString()), "extra2_" + countType);
         tournaments.createTournament(td, null, countType, "Свободная игра", null, false);
         UUID tournamentId = current.getByTd(td).getUuid();
         tournaments.addPlayer(td, waiting);
@@ -318,6 +318,10 @@ class TournamentTests {
         assertEquals(second, current.getByTd(user("owner")).getUuid());
     }
 
+    private UUID registerIdentity(ExternalIdentity identity, String username) {
+        return identities.register(identity, new UserDto(null, username, "Name", "Surname", 5d));
+    }
+
     private UUID user(String label) {
         return userIds.computeIfAbsent(label, name -> users.register(new UserDto(null, name, null, null, 5.0)));
     }
@@ -372,9 +376,9 @@ class TournamentTests {
     @Test
     void playerCommandsJoinTheNamedDirectorsTournamentWithInitiatorAsFirstPlayer() throws Exception {
         UUID owner = user("owner");
-        UUID director = identities.resolveOrRegister(new ExternalIdentity(IdentityProvider.TELEGRAM, "900000001"), "director");
+        UUID director = registerIdentity(new ExternalIdentity(IdentityProvider.TELEGRAM, "900000001"), "director");
         UUID initiator = user("initiator");
-        UUID partner = identities.resolveOrRegister(new ExternalIdentity(IdentityProvider.TELEGRAM, "900000002"), "partner");
+        UUID partner = registerIdentity(new ExternalIdentity(IdentityProvider.TELEGRAM, "900000002"), "partner");
         tournaments.createTournament(owner, 2, "IMP", "Target tournament", 1, true);
         tournaments.addTournamentDirector(owner, director);
         UUID targetTournament = current.getByTd(director).getUuid();

@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.presentation.telegram.exception.CommandNotFoundException;
@@ -17,10 +18,13 @@ import thor.bridge_tournament.core.port.input.UserIdentityService;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 
 @Component
 @RequiredArgsConstructor
 public class MainCommandHandler {
+    private static final Set<String> PUBLIC_COMMANDS = Set.of("start", "help", "register", "cancel");
     @Getter
     private final List<CommandHandler> handlers;
     private final UserIdentityService identityService;
@@ -41,9 +45,18 @@ public class MainCommandHandler {
         String name = command.strip().split("\\s+", 2)[0].split("@", 2)[0].toLowerCase(Locale.ROOT);
         for (CommandHandler handler: handlers) {
             if (handler.canHandle(name)) {
-                var sender = TelegramUtils.getUser(update);
-                var userId = identityService.resolveOrRegister(
-                        new ExternalIdentity(IdentityProvider.TELEGRAM, sender.getId().toString()), sender.getUserName());
+                UUID userId = null;
+                if (!PUBLIC_COMMANDS.contains(name)) {
+                    var sender = TelegramUtils.getUser(update);
+                    var resolvedId = identityService.resolve(
+                            new ExternalIdentity(IdentityProvider.TELEGRAM, sender.getId().toString()), sender.getUserName());
+                    if (resolvedId.isEmpty()) {
+                        telegramClient.execute(SendMessage.builder().chatId(TelegramUtils.getChatId(update))
+                                .text("Сначала зарегистрируйтесь с помощью /register: укажите имя, фамилию и разряд.").build());
+                        return Optional.empty();
+                    }
+                    userId = resolvedId.get();
+                }
                 return handler.handle(update, telegramClient, userId);
             }
         }

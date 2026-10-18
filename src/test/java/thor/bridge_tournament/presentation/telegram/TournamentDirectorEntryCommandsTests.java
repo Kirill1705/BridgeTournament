@@ -24,6 +24,7 @@ import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Optional;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -52,7 +53,7 @@ class TournamentDirectorEntryCommandsTests {
         when(tournaments.getTds(td.id())).thenReturn(List.of(td));
         when(tournaments.getAllPlayers(td.id())).thenReturn(new TournamentPlayers(List.of(), List.of(
                 new PairDto(UUID.randomUUID(), first, partner), new PairDto(UUID.randomUUID(), second, user("other")))));
-        when(identities.resolveOrRegister(any(), isNull())).thenReturn(td.id());
+        when(identities.resolve(any(), isNull())).thenReturn(Optional.of(td.id()));
         when(client.execute(any(SendMessage.class))).thenAnswer(invocation -> {
             var sent = message("input").getMessage();
             sent.setMessageId(123);

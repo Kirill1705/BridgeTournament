@@ -22,7 +22,11 @@ public class SurnameRegisterState implements SessionState<RegisterStateData> {
 
     @Override
     public boolean handle(Update update, TelegramClient client, SessionWithState<RegisterStateData> session) throws TelegramApiException {
-        session.getData().setSurname(update.getMessage().getText().trim());
+        String text = update.getMessage().getText().strip();
+        if (text.isEmpty()) {
+            return false;
+        }
+        session.getData().setSurname(text);
         session.updateState(new SportCategoryRegisterState());
         return false;
     }

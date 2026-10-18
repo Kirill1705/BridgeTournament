@@ -25,6 +25,7 @@ import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.presentation.telegram.handler.*;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Optional;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
@@ -343,7 +344,7 @@ class TournamentCommandsTests {
     @Test
     void cancellingDirectorPairAfterFirstUsernameDoesNotAddAnyone() throws Exception {
         var identities = mock(thor.bridge_tournament.core.port.input.UserIdentityService.class);
-        when(identities.resolveOrRegister(any(), isNull())).thenReturn(ownerId);
+        when(identities.resolve(any(), isNull())).thenReturn(Optional.of(ownerId));
         var dispatcher = new MainCommandHandler(List.of(new AddTournamentPairByDirectorHandler(tournaments, users),
                 new CancelCommandHandler()), identities);
         try (var clients = mockConstruction(org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient.class)) {

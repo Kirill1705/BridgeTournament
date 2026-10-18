@@ -8,6 +8,7 @@ import thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler;
 import thor.bridge_tournament.presentation.telegram.handler.CancelCommandHandler;
 import thor.bridge_tournament.presentation.telegram.handler.CommandHandler;
 import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
+import thor.bridge_tournament.presentation.telegram.handler.RegisterCommandHandler;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
 import java.util.List;
@@ -19,11 +20,26 @@ import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTes
 
 class TournamentSessionRoutingTests {
     @Test
+    void cancelledRegistrationDoesNotSaveAnyProfile() {
+        var identity = mock(UserIdentityService.class);
+        var dispatcher = new MainCommandHandler(List.of(new RegisterCommandHandler(identity), new CancelCommandHandler()), identity);
+        try (var clients = mockConstruction(OkHttpTelegramClient.class)) {
+            var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler());
+            bot.consume(message("/register"));
+            bot.consume(message("Анна"));
+            bot.consume(message("Иванова"));
+            bot.consume(message("/cancel"));
+            bot.consume(message("2.5"));
+            verifyNoInteractions(identity);
+        }
+    }
+
+    @Test
     void cancelRemovesTheSessionBeforeFurtherInputCanModifyTournament() throws Exception {
         var session = mock(UserSession.class);
         var command = selectionCommand(session);
         var identity = mock(UserIdentityService.class);
-        when(identity.resolveOrRegister(any(), isNull())).thenReturn(UUID.randomUUID());
+        when(identity.resolve(any(), isNull())).thenReturn(Optional.of(UUID.randomUUID()));
         var dispatcher = new MainCommandHandler(List.of(command, new CancelCommandHandler()), identity);
         try (var clients = mockConstruction(OkHttpTelegramClient.class)) {
             var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler());
@@ -40,7 +56,7 @@ class TournamentSessionRoutingTests {
         var session = mock(UserSession.class);
         var command = selectionCommand(session);
         var identity = mock(UserIdentityService.class);
-        when(identity.resolveOrRegister(any(), isNull())).thenReturn(UUID.randomUUID());
+        when(identity.resolve(any(), isNull())).thenReturn(Optional.of(UUID.randomUUID()));
         var dispatcher = new MainCommandHandler(List.of(command, new CancelCommandHandler()), identity);
         try (var clients = mockConstruction(OkHttpTelegramClient.class)) {
             var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler());

@@ -23,6 +23,7 @@ import thor.bridge_tournament.presentation.telegram.handler.*;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Optional;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -91,7 +92,7 @@ class TournamentReportsCommandsTests {
     @ValueSource(strings = {"preliminaryresults", "finishtournament"})
     void lifecycleCommandsResolveAuthorsInternalUuidAndPassItAsDirector(String command) throws Exception {
         var identities = mock(UserIdentityService.class);
-        when(identities.resolveOrRegister(any(), isNull())).thenReturn(author);
+        when(identities.resolve(any(), isNull())).thenReturn(Optional.of(author));
         CommandHandler handler = command.equals("preliminaryresults")
                 ? new SetPreliminaryResultsStatusHandler(tournaments) : new FinishTournamentHandler(tournaments);
         var dispatcher = new MainCommandHandler(List.of(handler), identities);

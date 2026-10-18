@@ -18,6 +18,7 @@ import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.telegram.handler.GetMovementCardByTdHandler;
 import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
 
+import java.util.Optional;
 import java.util.List;
 import java.util.UUID;
 
@@ -47,7 +48,7 @@ class MovementCardByTdCommandsTests {
     @Test
     void resolvesCommandAuthorAsDirectorAndButtonUuidAsTargetPlayer() throws Exception {
         var identities = mock(UserIdentityService.class);
-        when(identities.resolveOrRegister(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), null)).thenReturn(td.id());
+        when(identities.resolve(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), null)).thenReturn(Optional.of(td.id()));
         var dispatcher = new MainCommandHandler(List.of(handler()), identities);
         var session = dispatcher.handle(message("/movementcardbytd"), client, "movementcardbytd").orElseThrow();
         verifyNoInteractions(movements);
