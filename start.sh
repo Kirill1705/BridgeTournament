@@ -1,0 +1,1 @@
+docker compose --env-file .env.prod -p bridgetournament-prod up -d --build
