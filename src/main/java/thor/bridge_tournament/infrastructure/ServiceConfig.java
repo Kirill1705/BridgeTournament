@@ -37,9 +37,9 @@ public class ServiceConfig {
     public UserSettingsRegistry userSettingsRegistry() {
         return new UserSettingsRegistry(List.of(
                 new BooleanUserSetting(SettingKey.REQUEST_RESULT_CONFIRMATION,
-                        "Запрашивать подтверждение результатов сдач", false),
+                        "Подтверждение результатов", false),
                 new BooleanUserSetting(SettingKey.NOTIFY_OWN_BOARD_RESULTS,
-                        "Присылать результаты сдач с моим участием", false)
+                        "Уведомления о результатах", false)
         ));
     }
 

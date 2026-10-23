@@ -416,8 +416,8 @@ MP сравнивает результаты одной сдачи: за каж�
 
 | Ключ | Настройка |
 | --- | --- |
-| `REQUEST_RESULT_CONFIRMATION` | Запрашивать подтверждение результатов сдач |
-| `NOTIFY_OWN_BOARD_RESULTS` | Присылать результаты сдач с моим участием |
+| `REQUEST_RESULT_CONFIRMATION` | Подтверждение результатов |
+| `NOTIFY_OWN_BOARD_RESULTS` | Уведомления о результатах |
 
 Входной порт `UserSettingsService` предоставляет `getSettings()`,
 `getSetting(UUID userId, String settingKey)` и `setSetting(UUID userId, String settingKey, String value)`.
