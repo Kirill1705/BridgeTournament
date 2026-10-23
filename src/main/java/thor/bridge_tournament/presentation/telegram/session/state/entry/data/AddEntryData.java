@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
+import thor.bridge_tournament.presentation.telegram.BoardResultMessages;
 import thor.bridge_tournament.core.domain.board.PairSide;
 
 import java.util.function.Function;
@@ -62,20 +63,9 @@ public class AddEntryData {
         if (opponent != null) {
             meeting = "Ваша пара: " + pairSide + ". Соперники: пара игрока " + TournamentMessages.user(opponent) + "\n";
         }
-        return meeting + boardLabel + ": " + boardNumber + "\nКонтракт: " +
-                toStringOrEmpty(denomination, String::valueOf) +
-                toStringOrEmpty(contractSuit, Suit::getFormattedString) +
-                toStringOrEmpty(modifier, modifier -> modifier) +
-                " " +
-                toStringOrEmpty(declarer, declarer1 -> declarer1) +
-                "\n" +
-                "Атака: " +
-                toStringOrEmpty(cardSuit, Suit::getFormattedString) +
-                toStringOrEmpty(nominal, nominal -> nominal) +
-                "\n" +
-                "Результат: " +
-                toStringOrEmpty(sign, sign -> sign) +
-                toStringOrEmpty(result, result -> String.valueOf(Math.abs(result)));
+        return meeting + BoardResultMessages.formatEntry(boardLabel, boardNumber, getContractString(), declarer,
+                toStringOrEmpty(cardSuit, Suit::toStandardString) + toStringOrEmpty(nominal, value -> value),
+                toStringOrEmpty(sign, value -> value) + toStringOrEmpty(result, value -> String.valueOf(Math.abs(value))));
     }
 
     public int getResultInt() {

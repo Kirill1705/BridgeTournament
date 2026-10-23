@@ -27,6 +27,16 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HtmlProtocolCreatorTests {
+    @Test
+    void draftEntryNeverAppearsInHtmlProtocol() throws Exception {
+        var writer = new UserDto(UUID.randomUUID(), null, "Анна", "Иванова", 5d);
+        var draft = new BoardEntryDto(UUID.randomUUID(), new BoardDto(7, 7, "N", "-"), null, null, writer,
+                "7NT", "N", "cK", 0, 1520, thor.bridge_tournament.core.domain.board.BoardEntryStatus.DRAFT, 1);
+        var document = read(creator.create(Map.of(draft, 100d), "MP"));
+        assertTrue(document.select("td").isEmpty());
+        assertFalse(document.text().contains("7NT"));
+    }
+
     private final HtmlProtocolCreator creator = new HtmlProtocolCreator();
     private final List<File> files = new ArrayList<>();
     private final UserDto named = new UserDto(UUID.randomUUID(), null, "Анна", "Иванова", 2d);

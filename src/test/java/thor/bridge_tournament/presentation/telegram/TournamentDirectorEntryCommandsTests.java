@@ -80,8 +80,8 @@ class TournamentDirectorEntryCommandsTests {
         assertTrue(session.handleMessage(button("ok"), client));
         verify(entries).addTournamentBoardEntryByTd(td.id(), 1, new RawBoardEntry("4S", "N", "CK", 0), first.id(), second.id());
         verify(entries, never()).addTournamentBoardEntryForPlayer(any(), anyInt(), any(), isNull());
-        verify(protocols).create(Map.of(), "MP");
-        verify(client).execute(any(SendDocument.class));
+        verifyNoInteractions(protocols);
+        verify(client, never()).execute(any(SendDocument.class));
     }
 
     @Test
@@ -135,7 +135,7 @@ class TournamentDirectorEntryCommandsTests {
     }
 
     private AddTournamentEntryByTdHandler handler() {
-        return new AddTournamentEntryByTdHandler(entries, tournaments, protocols);
+        return new AddTournamentEntryByTdHandler(entries, tournaments);
     }
 
     private Update select(UserDto user) {

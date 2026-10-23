@@ -1,5 +1,8 @@
 package thor.infrastructure;
 
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import thor.bridge_tournament.core.port.output.BoardResultSender;
+
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,6 +29,9 @@ import thor.bridge_tournament.core.port.dto.UserDto;
         "thor.bridge_tournament.infrastructure"
 })
 public class EntryTests {
+    @MockitoBean
+    private BoardResultSender notificationSender;
+
     @Autowired
     private UserService userService;
     @Autowired

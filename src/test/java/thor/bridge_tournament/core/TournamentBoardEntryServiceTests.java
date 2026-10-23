@@ -55,10 +55,14 @@ class TournamentBoardEntryServiceTests {
                 public <T> T executeTransactional(Supplier<T> action) { return action.get(); }
                 @Override
                 public void executeTransactional(Runnable action) { action.run(); }
-            }, new BoardEntryManager(current, entries, boards), mock(thor.bridge_tournament.core.port.output.repository.PairRepository.class));
+            }, new BoardEntryManager(current, entries, boards, mock(thor.bridge_tournament.core.domain.BoardEntryWorkflow.class)), mock(thor.bridge_tournament.core.port.output.repository.PairRepository.class));
 
     @BeforeEach
     void defaults() {
+        var lockedTournaments = mock(thor.bridge_tournament.core.port.output.repository.TournamentRepository.class);
+        when(current.getTournamentRepository()).thenReturn(lockedTournaments);
+        when(lockedTournaments.getByIdForUpdate(tournamentId)).thenAnswer(call ->
+                thor.bridge_tournament.core.mapping.TournamentMapper.toDto(current.getByPlayerId(player.id())));
         when(current.getByPlayerId(player.id())).thenReturn(tournament("IMP"));
         when(current.getUserRepository()).thenReturn(users);
         when(users.getById(player.id())).thenReturn(player);
@@ -67,6 +71,7 @@ class TournamentBoardEntryServiceTests {
         when(nodes.findNode(player.id(), tournamentId, 7)).thenReturn(Optional.of(node));
         when(entries.findByMeeting(node.id(), board.id())).thenReturn(Optional.empty());
         when(entries.save(any())).thenReturn(entryId);
+        when(entries.findByIdForUpdate(entryId)).thenAnswer(call -> entries.findByMeeting(node.id(), board.id()));
         when(entries.findByBoardId(board.id())).thenReturn(List.of(savedEntry()));
         when(entries.findByTournamentId(tournamentId)).thenReturn(List.of(savedEntry()));
     }

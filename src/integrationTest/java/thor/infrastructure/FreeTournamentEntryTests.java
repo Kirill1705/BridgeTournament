@@ -1,5 +1,8 @@
 package thor.infrastructure;
 
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import thor.bridge_tournament.core.port.output.BoardResultSender;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -45,6 +48,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class FreeTournamentEntryTests {
+    @MockitoBean
+    private BoardResultSender notificationSender;
+
     @Autowired private UserService users;
     @Autowired private TournamentService tournaments;
     @Autowired private TournamentBoardEntryService entries;

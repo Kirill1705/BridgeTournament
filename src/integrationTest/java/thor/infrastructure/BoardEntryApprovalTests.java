@@ -1,0 +1,307 @@
+package thor.infrastructure;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.context.annotation.ComponentScan;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
+import thor.bridge_tournament.core.domain.board.PairSide;
+import thor.bridge_tournament.core.domain.settings.SettingKey;
+import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.port.dto.UserDto;
+import thor.bridge_tournament.core.port.dto.board.*;
+import thor.bridge_tournament.core.port.input.*;
+import thor.bridge_tournament.core.port.output.BoardResultSender;
+import thor.bridge_tournament.core.port.output.TransactionalManager;
+import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
+import thor.bridge_tournament.core.port.output.repository.CurrentTournamentRepository;
+import thor.bridge_tournament.core.port.output.repository.TournamentRepository;
+import thor.bridge_tournament.core.port.output.repository.TournamentNodeRepository;
+
+import javax.sql.DataSource;
+import java.util.*;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+@DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@ContextConfiguration(classes = thor.bridge_tournament.BridgeTournamentApplication.class)
+@Testcontainers
+@ActiveProfiles("test")
+@ComponentScan(basePackages = {"thor.bridge_tournament.core.service", "thor.bridge_tournament.infrastructure"})
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+class BoardEntryApprovalTests {
+    @Autowired private UserService users;
+    @Autowired private UserSettingsService settings;
+    @Autowired private TournamentService tournaments;
+    @Autowired private TournamentBoardEntryService entries;
+    @Autowired private BoardEntryService standalone;
+    @Autowired private BoardService boards;
+    @Autowired private BoardEntryConfirmationService confirmations;
+    @Autowired private TournamentResultService results;
+    @Autowired private CurrentTournamentRepository current;
+    @Autowired private BoardEntryRepository entryRepository;
+    @Autowired private TournamentRepository tournamentRepository;
+    @Autowired private TournamentNodeRepository nodes;
+    @Autowired private TransactionalManager transactions;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private DataSource dataSource;
+    @MockitoBean private BoardResultSender sender;
+    private final List<UUID> userIds = new ArrayList<>();
+    private final Set<UUID> standaloneEntries = new HashSet<>();
+    private final Set<Integer> standaloneBoards = new HashSet<>();
+    private UUID td;
+    private UUID north;
+    private UUID south;
+    private UUID east;
+    private UUID west;
+    private UUID tournamentId;
+    private final RawBoardEntry raw = new RawBoardEntry("4S", "N", "cK", 0);
+
+    @BeforeEach
+    void createFreeTournament() {
+        td = user();
+        north = user();
+        south = user();
+        east = user();
+        west = user();
+        tournaments.createTournament(td, null, "MP", "Approval " + UUID.randomUUID(), null, false);
+        tournamentId = current.getTournamentIdByTd(td).orElseThrow();
+        tournaments.addPair(td, north, south);
+        tournaments.addPair(td, east, west);
+        tournaments.startTournament(td);
+        clearInvocations(sender);
+    }
+
+    @Test
+    void draftIsCommittedBeforeRequestsAndExcludedFromAllReportsUntilEitherOpponentApproves() throws Exception {
+        setting(east, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
+        setting(west, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
+        setting(south, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
+        setting(south, SettingKey.NOTIFY_OWN_BOARD_RESULTS, true);
+        setting(east, SettingKey.NOTIFY_OWN_BOARD_RESULTS, true);
+        var committedBeforeRequest = new AtomicBoolean();
+        doAnswer(call -> {
+            PairBoardResult sent = call.getArgument(1);
+            try (var connection = dataSource.getConnection();
+                 var statement = connection.prepareStatement("SELECT status FROM board_entries WHERE id = ?")) {
+                statement.setObject(1, sent.entryId());
+                try (var row = statement.executeQuery()) {
+                    committedBeforeRequest.set(row.next() && row.getString(1).equals("DRAFT"));
+                }
+            }
+            return null;
+        }).when(sender).requestConfirmation(any(), any());
+        var draft = write();
+        assertEquals(BoardEntryStatus.DRAFT, draft.status());
+        assertEquals("DRAFT", status(draft.entryId()));
+        assertTrue(draft.protocol().isEmpty());
+        assertTrue(committedBeforeRequest.get());
+        verify(sender).requestConfirmation(east, draft);
+        verify(sender).requestConfirmation(west, draft);
+        verify(sender, never()).requestConfirmation(eq(south), any());
+        verify(sender, never()).sendProtocol(any(), any());
+        assertTrue(entryRepository.findByTournamentId(tournamentId).isEmpty());
+        assertTrue(entryRepository.findByBoardId(draft.entry().board().id()).isEmpty());
+        assertTrue(results.getResults(td).ranks().isEmpty());
+        assertTrue(results.getProtocols(td).stream().allMatch(protocol -> protocol.protocol().isEmpty()));
+        UUID nodeId = jdbc.queryForObject("SELECT node_id FROM tournament_node_entries WHERE board_entry_id = ?", UUID.class, draft.entryId());
+        assertEquals(List.of(1), nodes.getDealsNotPlayed(nodeId));
+        assertTrue(nodes.findNextNodeForPlayer(north, tournamentId).isPresent());
+
+        clearInvocations(sender);
+        assertEquals(BoardEntryConfirmationOutcome.APPROVED, confirmations.confirm(east, draft.entryId(), draft.revision()));
+        assertEquals("APPROVED", status(draft.entryId()));
+        assertEquals(1, entryRepository.findByTournamentId(tournamentId).size());
+        assertEquals(2, results.getResults(td).ranks().size());
+        assertEquals(1, results.getProtocols(td).getFirst().protocol().size());
+        assertTrue(nodes.getDealsNotPlayed(nodeId).isEmpty());
+        assertTrue(nodes.findNextNodeForPlayer(north, tournamentId).isEmpty());
+        var delivered = ArgumentCaptor.forClass(PairBoardResult.class);
+        verify(sender).sendProtocol(eq(north), delivered.capture());
+        assertEquals(BoardEntryStatus.APPROVED, delivered.getValue().status());
+        assertEquals(1, delivered.getValue().protocol().size());
+        verify(sender).sendFullResult(eq(south), any());
+        verify(sender).sendFullResult(eq(east), any());
+        verify(sender, never()).sendFullResult(eq(west), any());
+        clearInvocations(sender);
+        assertEquals(BoardEntryConfirmationOutcome.ALREADY_PROCESSED, confirmations.confirm(west, draft.entryId(), draft.revision()));
+        assertEquals(BoardEntryConfirmationOutcome.ALREADY_PROCESSED, confirmations.reject(east, draft.entryId(), draft.revision()));
+        verifyNoInteractions(sender);
+    }
+
+    @Test
+    void authorPartnerAndOutsidersCannotApproveAndEditedDraftRejectsOldButtons() {
+        setting(east, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
+        var first = write();
+        for (UUID unauthorized : List.of(north, south, td)) {
+            assertThrows(DomainValidationException.class, () -> confirmations.confirm(unauthorized, first.entryId(), first.revision()));
+            assertThrows(DomainValidationException.class, () -> confirmations.reject(unauthorized, first.entryId(), first.revision()));
+        }
+        var updated = entries.addTournamentBoardEntryForPlayer(north, 1,
+                new RawBoardEntry("3NT", "N", "cK", 0), east, PairSide.NS);
+        assertEquals(first.entryId(), updated.entryId());
+        assertTrue(updated.revision() > first.revision());
+        clearInvocations(sender);
+        assertThrows(DomainValidationException.class, () -> confirmations.confirm(east, first.entryId(), first.revision()));
+        assertThrows(DomainValidationException.class, () -> confirmations.reject(east, first.entryId(), first.revision()));
+        assertEquals("DRAFT", status(first.entryId()));
+        verifyNoInteractions(sender);
+        assertEquals(BoardEntryConfirmationOutcome.APPROVED, confirmations.confirm(west, updated.entryId(), updated.revision()));
+    }
+
+    @Test
+    void rejectionSoftDeletesResultAndAllowsEnteringTheSameBoardAgainWithANewId() {
+        setting(east, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
+        var draft = write();
+        clearInvocations(sender);
+        assertEquals(BoardEntryConfirmationOutcome.REJECTED, confirmations.reject(east, draft.entryId(), draft.revision()));
+        assertEquals(true, jdbc.queryForObject("SELECT removed FROM board_entries WHERE id = ?", Boolean.class, draft.entryId()));
+        verify(sender).sendRejection(eq(north), argThat(entry -> entry.id().equals(draft.entryId())));
+        verify(sender, never()).sendProtocol(any(), any());
+        var replacement = write();
+        assertNotEquals(draft.entryId(), replacement.entryId());
+        assertEquals(BoardEntryStatus.DRAFT, replacement.status());
+        assertEquals(BoardEntryConfirmationOutcome.ALREADY_PROCESSED, confirmations.confirm(east, draft.entryId(), draft.revision()));
+    }
+
+    @Test
+    void noConfirmationMeansImmediateApprovalAndDirectorAndStandaloneWritesBypassRequests() {
+        setting(south, SettingKey.NOTIFY_OWN_BOARD_RESULTS, true);
+        var immediate = write();
+        assertEquals(BoardEntryStatus.APPROVED, immediate.status());
+        verify(sender).sendProtocol(eq(north), any());
+        verify(sender).sendFullResult(eq(south), any());
+        verify(sender, never()).requestConfirmation(any(), any());
+
+        setting(east, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
+        setting(west, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
+        clearInvocations(sender);
+        var byDirector = entries.addTournamentBoardEntryByTd(td, 2, raw, north, east);
+        assertEquals(BoardEntryStatus.APPROVED, byDirector.status());
+        verify(sender).sendProtocol(eq(td), any());
+        verify(sender, never()).requestConfirmation(any(), any());
+
+        int board = boards.addBoard(19);
+        standaloneBoards.add(board);
+        clearInvocations(sender);
+        var simple = standalone.addBoardEntryMp(north, board, raw);
+        standaloneEntries.add(simple.entryId());
+        assertEquals(BoardEntryStatus.APPROVED, simple.status());
+        verify(sender).sendProtocol(eq(north), any());
+        verify(sender, never()).requestConfirmation(any(), any());
+        assertEquals(simple.entryId(), standalone.addBoardEntryMp(north, board, raw).entryId());
+        transactions.executeTransactional(() -> entryRepository.softDelete(simple.entryId()));
+        var replacement = standalone.addBoardEntryMp(north, board, raw);
+        standaloneEntries.add(replacement.entryId());
+        assertNotEquals(simple.entryId(), replacement.entryId());
+    }
+
+    @Test
+    void finishedTournamentDoesNotAllowConfirmingOrRejectingPendingEntries() {
+        setting(east, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
+        var draft = write();
+        tournaments.setPreliminaryResultsStatus(td);
+        tournaments.finishTournament(td);
+        clearInvocations(sender);
+        assertThrows(DomainValidationException.class, () -> confirmations.confirm(east, draft.entryId(), draft.revision()));
+        assertThrows(DomainValidationException.class, () -> confirmations.reject(east, draft.entryId(), draft.revision()));
+        assertEquals("DRAFT", status(draft.entryId()));
+        verifyNoInteractions(sender);
+    }
+
+    @Test
+    void twoSimultaneousApprovalsChangeStateAndNotifyOnlyOnce() throws Exception {
+        setting(east, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
+        setting(west, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
+        var draft = write();
+        clearInvocations(sender);
+        var start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> {
+                assertTrue(start.await(10, TimeUnit.SECONDS));
+                return confirmations.confirm(east, draft.entryId(), draft.revision());
+            });
+            var second = executor.submit(() -> {
+                assertTrue(start.await(10, TimeUnit.SECONDS));
+                return confirmations.confirm(west, draft.entryId(), draft.revision());
+            });
+            start.countDown();
+            assertEquals(Set.of(BoardEntryConfirmationOutcome.APPROVED, BoardEntryConfirmationOutcome.ALREADY_PROCESSED),
+                    Set.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS)));
+        }
+        assertEquals("APPROVED", status(draft.entryId()));
+        verify(sender, times(1)).sendProtocol(eq(north), any());
+    }
+
+    private PairBoardResult write() {
+        return entries.addTournamentBoardEntryForPlayer(north, 1, raw, east, PairSide.NS);
+    }
+
+    private void setting(UUID userId, SettingKey key, boolean value) {
+        settings.setSetting(userId, key.name(), Boolean.toString(value));
+    }
+
+    private String status(UUID entryId) {
+        return jdbc.queryForObject("SELECT status FROM board_entries WHERE id = ?", String.class, entryId);
+    }
+
+    private UUID user() {
+        UUID id = users.register(new UserDto(null, null, "Анна", "Иванова", 5d));
+        userIds.add(id);
+        return id;
+    }
+
+    @AfterEach
+    void removeOnlyThisTestsCommittedFixtures() {
+        transactions.executeTransactional(() -> {
+            var ids = new HashSet<>(standaloneEntries);
+            var boardIds = new HashSet<>(standaloneBoards);
+            List<UUID> pairIds = tournamentId == null ? List.of() : tournamentRepository.getAllPairs(tournamentId);
+            if (tournamentId != null) {
+                ids.addAll(jdbc.query("SELECT tne.board_entry_id FROM tournament_node_entries tne JOIN tournament_nodes tn ON tn.id = tne.node_id WHERE tn.tournament_id = ?",
+                        (rs, row) -> rs.getObject(1, UUID.class), tournamentId));
+                boardIds.addAll(jdbc.queryForList("SELECT board_id FROM tournament_boards WHERE tournament_id = ?", Integer.class, tournamentId));
+                jdbc.update("DELETE FROM tournament_node_entries WHERE node_id IN (SELECT id FROM tournament_nodes WHERE tournament_id = ?)", tournamentId);
+                jdbc.update("DELETE FROM tournament_node_boards WHERE node_id IN (SELECT id FROM tournament_nodes WHERE tournament_id = ?)", tournamentId);
+                jdbc.update("DELETE FROM tournament_nodes WHERE tournament_id = ?", tournamentId);
+                for (String table : List.of("tournament_boards", "tournament_pairs", "tournament_players", "tournament_tds")) {
+                    jdbc.update("DELETE FROM " + table + " WHERE tournament_id = ?", tournamentId);
+                }
+            }
+            delete("board_entries", "id", ids);
+            delete("users_current", "user_id", userIds);
+            if (tournamentId != null) {
+                jdbc.update("DELETE FROM tournaments WHERE id = ?", tournamentId);
+            }
+            delete("pairs", "id", pairIds);
+            delete("boards", "id", boardIds);
+            delete("user_settings", "user_id", userIds);
+            delete("external_accounts", "user_id", userIds);
+            delete("users", "id", userIds);
+        });
+    }
+
+    private void delete(String table, String column, Collection<?> ids) {
+        if (!ids.isEmpty()) {
+            new NamedParameterJdbcTemplate(jdbc).update("DELETE FROM " + table + " WHERE " + column + " IN (:ids)", Map.of("ids", ids));
+        }
+    }
+}

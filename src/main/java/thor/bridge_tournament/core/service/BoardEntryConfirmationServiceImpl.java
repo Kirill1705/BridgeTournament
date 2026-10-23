@@ -1,0 +1,76 @@
+package thor.bridge_tournament.core.service;
+
+import lombok.RequiredArgsConstructor;
+import thor.bridge_tournament.core.domain.BoardEntryResults;
+import thor.bridge_tournament.core.domain.BoardEntryWorkflow;
+import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
+import thor.bridge_tournament.core.domain.tournament.Tournament;
+import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.mapping.BoardEntryMapper;
+import thor.bridge_tournament.core.mapping.TournamentMapper;
+import thor.bridge_tournament.core.port.dto.board.BoardEntryConfirmationOutcome;
+import thor.bridge_tournament.core.port.input.BoardEntryConfirmationService;
+import thor.bridge_tournament.core.port.output.TransactionalManager;
+import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
+import thor.bridge_tournament.core.port.output.repository.TournamentRepository;
+
+import java.util.UUID;
+
+@RequiredArgsConstructor
+public class BoardEntryConfirmationServiceImpl implements BoardEntryConfirmationService {
+    private final BoardEntryRepository entries;
+    private final TournamentRepository tournaments;
+    private final TransactionalManager transactions;
+    private final BoardEntryWorkflow workflow;
+
+    @Override
+    public BoardEntryConfirmationOutcome confirm(UUID userId, UUID entryId, int revision) {
+        return respond(userId, entryId, revision, true);
+    }
+
+    @Override
+    public BoardEntryConfirmationOutcome reject(UUID userId, UUID entryId, int revision) {
+        return respond(userId, entryId, revision, false);
+    }
+
+    private BoardEntryConfirmationOutcome respond(UUID userId, UUID entryId, int revision, boolean approve) {
+        return transactions.executeTransactional(() -> {
+            // Every writer takes the tournament lock before the entry lock as well.
+            Tournament tournament = entries.findTournamentId(entryId)
+                    .map(tournaments::getByIdForUpdate).map(TournamentMapper::fromDto).orElse(null);
+            var saved = entries.findByIdForUpdate(entryId);
+            if (saved.isEmpty()) {
+                return BoardEntryConfirmationOutcome.ALREADY_PROCESSED;
+            }
+            var entry = saved.get();
+            if (!workflow.isOpponent(entry, userId)) {
+                throw new DomainValidationException("Подтверждать или отклонять этот результат могут только соперники автора");
+            }
+            if (revision != entry.revision()) {
+                throw new DomainValidationException("Результат уже изменён. Используйте кнопки из нового запроса");
+            }
+            if (entry.status() == BoardEntryStatus.APPROVED) {
+                return BoardEntryConfirmationOutcome.ALREADY_PROCESSED;
+            }
+            if (tournament == null) {
+                throw new DomainValidationException("Турнир для подтверждения результата не найден");
+            }
+            tournament.checkEntryAllowed();
+            if (!approve) {
+                entries.softDelete(entryId);
+                workflow.afterRejected(BoardEntryMapper.toDto(BoardEntryMapper.fromDto(entry)));
+                return BoardEntryConfirmationOutcome.REJECTED;
+            }
+            var approved = BoardEntryMapper.fromDto(entry);
+            approved.approve();
+            var dto = BoardEntryMapper.toDto(approved);
+            entries.save(dto);
+            var protocol = entries.findByTournamentId(tournament.getUuid()).stream()
+                    .filter(row -> row.board().id().equals(dto.board().id())).toList();
+            var result = BoardEntryResults.calculate(dto, protocol, tournament.getCountType().createCalculator(),
+                    tournament.getCountType().getFormatStandardName());
+            workflow.afterApproved(result);
+            return BoardEntryConfirmationOutcome.APPROVED;
+        });
+    }
+}

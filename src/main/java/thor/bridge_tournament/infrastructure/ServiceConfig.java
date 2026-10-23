@@ -4,6 +4,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import thor.bridge_tournament.core.domain.BoardEntryManager;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
+import thor.bridge_tournament.core.domain.BoardEntryWorkflow;
+import thor.bridge_tournament.core.port.output.BoardResultSender;
+import org.springframework.context.annotation.Lazy;
 import thor.bridge_tournament.core.domain.settings.BooleanUserSetting;
 import thor.bridge_tournament.core.domain.settings.SettingKey;
 import thor.bridge_tournament.core.domain.settings.UserSettingsRegistry;
@@ -17,6 +20,19 @@ import java.util.List;
 
 @Configuration
 public class ServiceConfig {
+    @Bean
+    public BoardEntryWorkflow boardEntryWorkflow(UserSettingsRepository settings,
+                                                UserSettingsRegistry registry, @Lazy BoardResultSender sender,
+                                                TransactionalManager transactions) {
+        return new BoardEntryWorkflow(settings, registry, sender, transactions);
+    }
+
+    @Bean
+    public BoardEntryConfirmationService boardEntryConfirmationService(BoardEntryRepository entries,
+            TournamentRepository tournaments, TransactionalManager transactions, BoardEntryWorkflow workflow) {
+        return new BoardEntryConfirmationServiceImpl(entries, tournaments, transactions, workflow);
+    }
+
     @Bean
     public UserSettingsRegistry userSettingsRegistry() {
         return new UserSettingsRegistry(List.of(
@@ -98,16 +114,18 @@ public class ServiceConfig {
     }
 
     @Bean
-    public BoardEntryManager boardEntryManager(CurrentTournamentManager currentTournamentManager, BoardEntryRepository boardEntryRepository, BoardRepository boardRepository) {
+    public BoardEntryManager boardEntryManager(CurrentTournamentManager currentTournamentManager, BoardEntryRepository boardEntryRepository,
+                                               BoardRepository boardRepository, BoardEntryWorkflow workflow) {
         return new BoardEntryManager(
                 currentTournamentManager,
                 boardEntryRepository,
-                boardRepository
+                boardRepository,
+                workflow
         );
     }
 
     @Bean
-    public BoardEntryService boardEntryService(BoardEntryManager boardEntryManager) {
-        return new BoardEntryServiceImpl(boardEntryManager);
+    public BoardEntryService boardEntryService(BoardEntryManager boardEntryManager, TransactionalManager transactions) {
+        return new BoardEntryServiceImpl(boardEntryManager, transactions);
     }
 }

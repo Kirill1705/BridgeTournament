@@ -1,5 +1,8 @@
 package thor.infrastructure;
 
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import thor.bridge_tournament.core.port.output.BoardResultSender;
+
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
@@ -61,6 +64,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class DetachedTournamentReadTests {
+    @MockitoBean
+    private BoardResultSender notificationSender;
+
     @Autowired private TournamentService tournaments;
     @Autowired private UserService users;
     @Autowired private CurrentTournamentManager current;

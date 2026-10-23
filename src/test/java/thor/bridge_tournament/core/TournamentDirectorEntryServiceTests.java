@@ -54,10 +54,14 @@ class TournamentDirectorEntryServiceTests {
             new TransactionalManager() {
                 public <T> T executeTransactional(Supplier<T> action) { return action.get(); }
                 public void executeTransactional(Runnable action) { action.run(); }
-            }, new BoardEntryManager(current, entries, boards), mock(thor.bridge_tournament.core.port.output.repository.PairRepository.class));
+            }, new BoardEntryManager(current, entries, boards, mock(thor.bridge_tournament.core.domain.BoardEntryWorkflow.class)), mock(thor.bridge_tournament.core.port.output.repository.PairRepository.class));
 
     @BeforeEach
     void defaults() {
+        var lockedTournaments = mock(thor.bridge_tournament.core.port.output.repository.TournamentRepository.class);
+        when(current.getTournamentRepository()).thenReturn(lockedTournaments);
+        when(lockedTournaments.getByIdForUpdate(tournamentId)).thenAnswer(call ->
+                thor.bridge_tournament.core.mapping.TournamentMapper.toDto(current.getByTd(td.id())));
         when(current.getByTd(td.id())).thenReturn(tournament("IMP", true, Set.of(td.id())));
         when(current.getByPlayerId(ns.firstPlayer().id())).thenReturn(tournament("IMP", true, Set.of(td.id())));
         when(current.getUserRepository()).thenReturn(users);
@@ -74,9 +78,10 @@ class TournamentDirectorEntryServiceTests {
             BoardEntryDto entry = invocation.getArgument(0);
             UUID id = entry.id() == null ? UUID.randomUUID() : entry.id();
             records.put(id, new BoardEntryDto(id, entry.board(), entry.ns(), entry.ew(), entry.writer(),
-                    entry.contract(), entry.declarer(), entry.lead(), entry.result(), entry.points()));
+                    entry.contract(), entry.declarer(), entry.lead(), entry.result(), entry.points(), entry.status(), entry.revision()));
             return id;
         });
+        when(entries.findByIdForUpdate(any())).thenAnswer(call -> Optional.ofNullable(records.get(call.getArgument(0))));
         when(entries.findByBoardId(board.id())).thenAnswer(invocation -> List.copyOf(records.values()));
         when(entries.findByTournamentId(tournamentId)).thenAnswer(invocation -> meetingEntries.values().stream()
                 .distinct().map(records::get).toList());

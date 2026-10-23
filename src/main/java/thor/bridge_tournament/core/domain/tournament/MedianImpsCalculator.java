@@ -41,6 +41,7 @@ public class MedianImpsCalculator implements BoardCalculator {
 
     private Collection<List<BoardEntry>> groupByBoard(List<BoardEntry> entries) {
         return entries.stream()
+                .filter(BoardEntry::isApproved)
                 .collect(Collectors.groupingBy(entry -> entry.getBoard().getId()))
                 .values();
     }

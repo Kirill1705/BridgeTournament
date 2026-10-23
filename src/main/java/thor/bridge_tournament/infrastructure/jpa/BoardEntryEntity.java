@@ -6,6 +6,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.util.UUID;
+import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 
 @Entity
 @Table(name = "board_entries")
@@ -45,5 +46,12 @@ public class BoardEntryEntity extends BaseEntity {
 
     @Column(name = "result")
     private int result;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false)
+    private BoardEntryStatus status = BoardEntryStatus.APPROVED;
+
+    @Column(name = "revision", nullable = false)
+    private int revision;
 
 }

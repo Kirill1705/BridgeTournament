@@ -48,7 +48,8 @@ public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNod
         WHERE tn.id = :nodeId AND NOT EXISTS (
             SELECT tne.id.boardEntryId FROM TournamentNodeEntryEntity tne
             JOIN BoardEntryEntity be ON be.id = tne.id.boardEntryId
-            WHERE tne.id.nodeId = tn.id AND be.board.number = tnb
+            WHERE tne.id.nodeId = tn.id AND be.board.number = tnb AND be.removed = false
+                AND be.status = thor.bridge_tournament.core.domain.board.BoardEntryStatus.APPROVED
         )
         ORDER BY tnb
         """)
@@ -68,7 +69,8 @@ public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNod
             WHERE pendingNode.id = tn.id AND NOT EXISTS (
                 SELECT tne.id.boardEntryId FROM TournamentNodeEntryEntity tne
                 JOIN BoardEntryEntity be ON be.id = tne.id.boardEntryId
-                WHERE tne.id.nodeId = tn.id AND be.board.number = tnb
+                WHERE tne.id.nodeId = tn.id AND be.board.number = tnb AND be.removed = false
+                    AND be.status = thor.bridge_tournament.core.domain.board.BoardEntryStatus.APPROVED
             )
         )
         ORDER BY tn.round

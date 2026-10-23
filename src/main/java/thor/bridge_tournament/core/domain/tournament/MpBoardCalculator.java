@@ -11,7 +11,7 @@ public class MpBoardCalculator implements BoardCalculator {
     @Override
     public Map<BoardEntry, Double> calculate(List<BoardEntry> entries) {
         Map<BoardEntry, Double> result = new HashMap<>();
-        var boards = entries.stream().collect(Collectors.groupingBy(entry -> entry.getBoard().getId()));
+        var boards = entries.stream().filter(BoardEntry::isApproved).collect(Collectors.groupingBy(entry -> entry.getBoard().getId()));
         for (var boardEntries : boards.values()) {
             for (var entry : boardEntries) {
                 long lower = boardEntries.stream().filter(other -> other.getPoints() < entry.getPoints()).count();

@@ -12,6 +12,7 @@ public class ImpTournamentCalculator implements TournamentCalculator {
     @Override
     public List<PairWithResult> calculate(Map<BoardEntry, Double> results) {
         return results.entrySet().stream()
+                .filter(entry -> entry.getKey().isApproved())
                 .flatMap(entry -> Stream.of(
                         Map.entry(entry.getKey().getNs(), entry.getValue()),
                         Map.entry(entry.getKey().getEw(), -entry.getValue())

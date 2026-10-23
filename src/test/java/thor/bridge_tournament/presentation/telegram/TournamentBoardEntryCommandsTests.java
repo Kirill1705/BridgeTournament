@@ -59,6 +59,27 @@ import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTes
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.message;
 
 class TournamentBoardEntryCommandsTests {
+    @Test
+    void draftSaveShowsOnlyEntryDetailsAndRawScoreWithoutButtonsOrProtocol() throws Exception {
+        var entry = new thor.bridge_tournament.core.port.dto.board.BoardEntryDto(UUID.randomUUID(),
+                new thor.bridge_tournament.core.port.dto.board.BoardDto(107, 7, "N", "-"), null, null,
+                new UserDto(playerId, null, "Анна", "Иванова", 5d), "pass", null, null, 0, 0,
+                thor.bridge_tournament.core.domain.board.BoardEntryStatus.DRAFT, 1);
+        when(entries.addTournamentBoardEntryForPlayer(eq(playerId), eq(7), any(), isNull()))
+                .thenReturn(new PairBoardResult(entry.id(), "IMP", 0, 0, Map.of(), entry));
+        var session = startSession();
+        assertFalse(session.handleMessage(message("7"), client));
+        assertFalse(session.handleMessage(button("pass"), client));
+        clearInvocations(client);
+        assertTrue(session.handleMessage(button("ok"), client));
+        var edit = org.mockito.ArgumentCaptor.forClass(EditMessageText.class);
+        verify(client).execute(edit.capture());
+        assertTrue(edit.getValue().getText().contains("Очки (NS): 0"));
+        assertNull(edit.getValue().getReplyMarkup());
+        verify(client, never()).execute(any(SendDocument.class));
+        verifyNoInteractions(protocols);
+    }
+
     private static final int INPUT_MESSAGE_ID = 123;
     private final UUID playerId = UUID.randomUUID();
     private final TournamentBoardEntryService entries = mock(TournamentBoardEntryService.class);
@@ -105,8 +126,8 @@ class TournamentBoardEntryCommandsTests {
 
         verify(identities).resolve(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), null);
         verify(entries).addTournamentBoardEntryForPlayer(playerId, 7, new RawBoardEntry("4S", "N", "CK", 1), null);
-        verify(protocols).create(Map.of(), countType);
-        verify(client).execute(any(SendDocument.class));
+        verifyNoInteractions(protocols);
+        verify(client, never()).execute(any(SendDocument.class));
     }
 
     @Test
@@ -179,7 +200,7 @@ class TournamentBoardEntryCommandsTests {
         var result = new PairBoardResult(UUID.randomUUID(), countType, 420, 50, Map.of());
         when(standalone.addBoardEntryImps(eq(playerId), eq(107), any(), eq(0d))).thenReturn(result);
         when(standalone.addBoardEntryMp(eq(playerId), eq(107), any())).thenReturn(result);
-        var dispatcher = new MainCommandHandler(List.of(new AddEntryHandler(standalone, protocols)), identities);
+        var dispatcher = new MainCommandHandler(List.of(new AddEntryHandler(standalone)), identities);
         var session = dispatcher.handle(message("/addentry"), client, "addentry").orElseThrow();
         String countButton = TournamentCommandsTests.selectionButton(client, ":count:" + countType);
         assertFalse(session.handleMessage(callback("old:count:" + countType), client));
@@ -275,7 +296,7 @@ class TournamentBoardEntryCommandsTests {
         var session = startSession();
         assertFalse(session.handleMessage(message("7"), client));
         assertFalse(session.handleMessage(button("pass"), client));
-        when(client.execute(any(SendDocument.class))).thenThrow(new TelegramApiException("Upload failed"))
+        when(client.execute(any(EditMessageText.class))).thenThrow(new TelegramApiException("Edit failed"))
                 .thenReturn(message("protocol").getMessage());
         assertFalse(session.handleMessage(button("ok"), client));
         assertTrue(session.handleMessage(button("ok"), client));
@@ -295,7 +316,7 @@ class TournamentBoardEntryCommandsTests {
             bot.consume(button("pass"));
             bot.consume(button("ok"));
             verify(entries).addTournamentBoardEntryForPlayer(playerId, 7, new RawBoardEntry("pass", null, null, 0), null);
-            verify(clients.constructed().getFirst()).execute(any(SendDocument.class));
+            verify(clients.constructed().getFirst(), never()).execute(any(SendDocument.class));
         }
     }
 
@@ -322,7 +343,7 @@ class TournamentBoardEntryCommandsTests {
     }
 
     private MainCommandHandler dispatcher() {
-        return new MainCommandHandler(List.of(new AddTournamentEntryHandler(entries, movements, protocols, tournaments)), identities);
+        return new MainCommandHandler(List.of(new AddTournamentEntryHandler(entries, movements, tournaments)), identities);
     }
 
     private UserSession startSession() throws Exception {

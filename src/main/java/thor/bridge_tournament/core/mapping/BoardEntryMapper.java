@@ -18,7 +18,9 @@ public class BoardEntryMapper {
                 entry.getDeclarer() != null ? entry.getDeclarer().name() : null,
                 entry.getLead() != null ? entry.getLead().toName() : null,
                 entry.getResult(),
-                entry.getPoints()
+                entry.getPoints(),
+                entry.getStatus(),
+                entry.getRevision()
         );
     }
 
@@ -32,7 +34,9 @@ public class BoardEntryMapper {
                 dto.declarer() != null ? Direction.valueOf(dto.declarer()) : null,
                 dto.lead() != null ? new Card(dto.lead()) : null,
                 dto.result(),
-                UserMapper.fromDto(dto.writer())
+                UserMapper.fromDto(dto.writer()),
+                dto.status(),
+                dto.revision()
         );
     }
 }

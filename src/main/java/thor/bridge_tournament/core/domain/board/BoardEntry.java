@@ -8,6 +8,7 @@ import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 
 import java.util.UUID;
+import java.util.Objects;
 
 @Getter
 public class BoardEntry {
@@ -23,14 +24,34 @@ public class BoardEntry {
     private int result;
 
     private int points;
+    private BoardEntryStatus status;
+    private final int revision;
 
     public BoardEntry(UUID uuid, Board board, PairDto ns, PairDto ew, Contract contract, Direction declarer, Card lead, int result, User writer) {
+        this(uuid, board, ns, ew, contract, declarer, lead, result, writer, BoardEntryStatus.APPROVED, 0);
+    }
+
+    public BoardEntry(UUID uuid, Board board, PairDto ns, PairDto ew, Contract contract, Direction declarer,
+                      Card lead, int result, User writer, BoardEntryStatus status, int revision) {
         this.board = board;
         this.ns = ns;
         this.ew = ew;
         this.uuid = uuid;
         this.writer = writer;
+        this.status = Objects.requireNonNull(status);
+        if (revision < 0) {
+            throw new DomainValidationException("Версия результата не может быть отрицательной");
+        }
+        this.revision = revision;
         setResult(contract, declarer, lead, result);
+    }
+
+    public void approve() {
+        status = BoardEntryStatus.APPROVED;
+    }
+
+    public boolean isApproved() {
+        return status == BoardEntryStatus.APPROVED;
     }
 
     public void setResult(Contract contract, Direction declarer, Card lead, int result) {

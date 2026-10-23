@@ -2,6 +2,20 @@ package thor.bridge_tournament.core.port.dto.board;
 
 import java.util.Map;
 import java.util.UUID;
+import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 
-public record PairBoardResult(UUID entryId, String countType, int points, double duplicatePoints, Map<BoardEntryDto, Double> protocol) {
+public record PairBoardResult(UUID entryId, String countType, int points, double duplicatePoints,
+                              Map<BoardEntryDto, Double> protocol, BoardEntryDto entry) {
+    public PairBoardResult(UUID entryId, String countType, int points, double duplicatePoints, Map<BoardEntryDto, Double> protocol) {
+        this(entryId, countType, points, duplicatePoints, protocol,
+                protocol.keySet().stream().filter(row -> row.id().equals(entryId)).findFirst().orElse(null));
+    }
+
+    public BoardEntryStatus status() {
+        return entry == null ? BoardEntryStatus.APPROVED : entry.status();
+    }
+
+    public int revision() {
+        return entry == null ? 0 : entry.revision();
+    }
 }

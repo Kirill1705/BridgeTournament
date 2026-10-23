@@ -1,5 +1,8 @@
 package thor.infrastructure;
 
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import thor.bridge_tournament.core.port.output.BoardResultSender;
+
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,6 +43,9 @@ import static org.mockito.Mockito.*;
 @ActiveProfiles("test")
 @ComponentScan(basePackages = {"thor.bridge_tournament.core.service", "thor.bridge_tournament.infrastructure"})
 class UserTournamentContextTests {
+    @MockitoBean
+    private BoardResultSender notificationSender;
+
     @Autowired private UserIdentityService identities;
     @Autowired private UserService users;
     @Autowired private TournamentService tournaments;

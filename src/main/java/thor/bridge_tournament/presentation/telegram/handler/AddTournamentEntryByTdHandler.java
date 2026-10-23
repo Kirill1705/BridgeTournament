@@ -8,7 +8,6 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
 import thor.bridge_tournament.core.port.input.TournamentService;
-import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 import thor.bridge_tournament.presentation.telegram.session.AddTournamentEntryByTdSession;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
@@ -22,7 +21,6 @@ public class AddTournamentEntryByTdHandler implements CommandHandler {
     private final String name = "addtournamententrybytd";
     private final TournamentBoardEntryService service;
     private final TournamentService tournaments;
-    private final HtmlProtocolCreator creator;
 
     @Override
     public boolean canHandle(String command) {
@@ -34,7 +32,7 @@ public class AddTournamentEntryByTdHandler implements CommandHandler {
         if (tournaments.getTds(userId).stream().noneMatch(td -> td.id().equals(userId))) {
             throw new DomainValidationException("Эта команда доступна только судье текущего турнира");
         }
-        return Optional.of(new AddTournamentEntryByTdSession(update, client, service, tournaments, creator, userId));
+        return Optional.of(new AddTournamentEntryByTdSession(update, client, service, tournaments, userId));
     }
 
     @Override

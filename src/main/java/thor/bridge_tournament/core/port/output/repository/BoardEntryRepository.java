@@ -16,4 +16,12 @@ public interface BoardEntryRepository {
     List<BoardEntryDto> findByBoardId(int boardId);
 
     List<BoardEntryDto> findByTournamentId(UUID tournamentId);
+
+    Optional<BoardEntryDto> findByIdForUpdate(UUID entryId);
+
+    Optional<UUID> findTournamentId(UUID entryId);
+
+    void lockStandalone(UUID writerId, int boardId);
+
+    void softDelete(UUID entryId);
 }

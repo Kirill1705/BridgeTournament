@@ -1,6 +1,8 @@
 package thor.bridge_tournament.infrastructure.repository;
 
 import lombok.AllArgsConstructor;
+import jakarta.persistence.EntityManager;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
@@ -17,6 +19,35 @@ import java.util.UUID;
 public class BoardEntryRepositoryImpl implements BoardEntryRepository {
     private final BoardEntryJpaRepository repository;
     private final BoardEntryMapper mapper;
+    private final EntityManager entityManager;
+    private final JdbcTemplate jdbc;
+
+    @Override
+    @Transactional
+    public Optional<BoardEntryDto> findByIdForUpdate(UUID entryId) {
+        entityManager.flush();
+        return repository.lockEntry(entryId).flatMap(repository::findWithDetails).map(entity -> {
+            entityManager.refresh(entity);
+            return mapper.toDto(entity);
+        });
+    }
+
+    @Override
+    public Optional<UUID> findTournamentId(UUID entryId) {
+        return repository.findTournamentId(entryId);
+    }
+
+    @Override
+    public void lockStandalone(UUID writerId, int boardId) {
+        jdbc.queryForObject("SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(?, 0))",
+                Integer.class, "board-entry:" + writerId + ":" + boardId);
+    }
+
+    @Override
+    @Transactional
+    public void softDelete(UUID entryId) {
+        repository.findById(entryId).orElseThrow().delete();
+    }
 
     @Override
     public Optional<UUID> getEntryId(UUID writerId, int boardId) {

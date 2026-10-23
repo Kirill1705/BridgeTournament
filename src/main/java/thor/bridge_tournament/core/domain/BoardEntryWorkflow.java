@@ -1,0 +1,99 @@
+package thor.bridge_tournament.core.domain;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
+import thor.bridge_tournament.core.domain.settings.BooleanUserSetting;
+import thor.bridge_tournament.core.domain.settings.SettingKey;
+import thor.bridge_tournament.core.domain.settings.UserSettingsRegistry;
+import thor.bridge_tournament.core.port.dto.UserDto;
+import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
+import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
+import thor.bridge_tournament.core.port.dto.tournament.PairDto;
+import thor.bridge_tournament.core.port.output.BoardResultSender;
+import thor.bridge_tournament.core.port.output.TransactionalManager;
+import thor.bridge_tournament.core.port.output.repository.UserSettingsRepository;
+
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+@Slf4j
+@RequiredArgsConstructor
+public class BoardEntryWorkflow {
+    private final UserSettingsRepository settings;
+    private final UserSettingsRegistry registry;
+    private final BoardResultSender sender;
+    private final TransactionalManager transactions;
+
+    public Set<UUID> requiredConfirmers(UUID writer, PairDto ns, PairDto ew) {
+        var northSouth = players(ns);
+        var eastWest = players(ew);
+        // Standalone results and directors outside both pairs have no opposing pair.
+        Set<UUID> opponents = northSouth.contains(writer) ? eastWest
+                : eastWest.contains(writer) ? northSouth : Set.of();
+        return enabled(opponents, SettingKey.REQUEST_RESULT_CONFIRMATION);
+    }
+
+    public void afterSaved(PairBoardResult result) {
+        if (result.status() == BoardEntryStatus.APPROVED) {
+            afterApproved(result);
+        }
+    }
+
+    public void afterDraftSaved(PairBoardResult result, Set<UUID> recipients) {
+        var confirmers = Set.copyOf(recipients);
+        transactions.afterCommit(() -> confirmers.forEach(user -> safely(user, () -> sender.requestConfirmation(user, result))));
+    }
+
+    public boolean isOpponent(BoardEntryDto entry, UUID userId) {
+        var ns = players(entry.ns());
+        var ew = players(entry.ew());
+        UUID writer = entry.writer().id();
+        return ns.contains(writer) && ew.contains(userId) || ew.contains(writer) && ns.contains(userId);
+    }
+
+    public void afterApproved(PairBoardResult result) {
+        var entry = result.entry();
+        Set<UUID> others = new HashSet<>(players(entry.ns()));
+        others.addAll(players(entry.ew()));
+        others.remove(entry.writer().id());
+        var recipients = enabled(others, SettingKey.NOTIFY_OWN_BOARD_RESULTS);
+        transactions.afterCommit(() -> {
+            safely(entry.writer().id(), () -> sender.sendProtocol(entry.writer().id(), result));
+            recipients.forEach(user -> safely(user, () -> sender.sendFullResult(user, result)));
+        });
+    }
+
+    public void afterRejected(BoardEntryDto entry) {
+        transactions.afterCommit(() -> safely(entry.writer().id(), () -> sender.sendRejection(entry.writer().id(), entry)));
+    }
+
+    private Set<UUID> enabled(Collection<UUID> userIds, SettingKey key) {
+        if (userIds.isEmpty()) {
+            return Set.of();
+        }
+        if (!(registry.get(key) instanceof BooleanUserSetting setting)) {
+            throw new IllegalStateException("Expected a boolean setting: " + key);
+        }
+        var values = settings.findForUsers(userIds, setting);
+        return userIds.stream().filter(user -> values.getOrDefault(user, setting.defaultValue())).collect(Collectors.toUnmodifiableSet());
+    }
+
+    private Set<UUID> players(PairDto pair) {
+        return pair == null ? Set.of() : Stream.of(pair.firstPlayer(), pair.secondPlayer())
+                .filter(java.util.Objects::nonNull).map(UserDto::id).collect(Collectors.toUnmodifiableSet());
+    }
+
+    private void safely(UUID userId, Runnable send) {
+        try {
+            send.run();
+        } catch (RuntimeException e) {
+            // The result is already committed; one unavailable recipient must not stop the rest.
+            log.warn("Не удалось доставить уведомление о результате игроку {}", userId, e);
+        }
+    }
+}

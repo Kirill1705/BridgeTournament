@@ -11,6 +11,10 @@ import thor.bridge_tournament.infrastructure.mapping.UserSettingJsonCodec;
 
 import java.util.Optional;
 import java.util.UUID;
+import java.util.Collection;
+import java.util.Map;
+import java.util.HashMap;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
 @Repository
 @RequiredArgsConstructor
@@ -18,6 +22,20 @@ public class UserSettingsRepositoryImpl implements UserSettingsRepository {
     private final JdbcTemplate jdbc;
     private final EntityManager entityManager;
     private final UserSettingJsonCodec codec = new UserSettingJsonCodec();
+
+    @Override
+    public <T> Map<UUID, T> findForUsers(Collection<UUID> userIds, UserSetting<T> setting) {
+        if (userIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, T> values = new HashMap<>();
+        new NamedParameterJdbcTemplate(jdbc).query(
+                "SELECT user_id, value::text FROM user_settings WHERE user_id IN (:users) AND setting_key = :key",
+                Map.of("users", userIds, "key", setting.key().name()), rs -> {
+                    values.put(rs.getObject(1, UUID.class), codec.decode(setting, rs.getString(2)));
+                });
+        return values;
+    }
 
     @Override
     public <T> Optional<T> find(UUID userId, UserSetting<T> setting) {

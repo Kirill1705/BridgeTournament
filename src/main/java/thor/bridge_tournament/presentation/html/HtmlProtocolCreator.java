@@ -10,6 +10,8 @@ import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentResultsDto;
 import thor.bridge_tournament.core.domain.tournament.CountType;
+import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
+import java.util.stream.Collectors;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -91,6 +93,8 @@ public class HtmlProtocolCreator {
     }
 
     private void createBoardProtocol(Document document, BoardDto board, Map<BoardEntryDto, Double> protocol, String countType) {
+        protocol = protocol.entrySet().stream().filter(row -> row.getKey().status() == BoardEntryStatus.APPROVED)
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
         Element boardElement = document.body().appendElement("div").addClass("board-card");
         Element information = boardElement.appendElement("aside").addClass("board-info");
         information.appendElement("h2").text("Сдача " + board.number());
