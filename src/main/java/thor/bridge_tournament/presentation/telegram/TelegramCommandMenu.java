@@ -105,6 +105,7 @@ public class TelegramCommandMenu {
             names.add("register");
             return List.copyOf(names);
         }
+        names.add("settings");
         var player = context.playerTournament();
         var director = context.directorTournament();
         boolean playing = player != null && (player.status() == TournamentStatus.CREATED || player.status() == TournamentStatus.STARTED);

@@ -4,14 +4,35 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import thor.bridge_tournament.core.domain.BoardEntryManager;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
+import thor.bridge_tournament.core.domain.settings.BooleanUserSetting;
+import thor.bridge_tournament.core.domain.settings.SettingKey;
+import thor.bridge_tournament.core.domain.settings.UserSettingsRegistry;
 import thor.bridge_tournament.core.port.input.*;
 import thor.bridge_tournament.core.port.output.ConfirmationSender;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.*;
 import thor.bridge_tournament.core.service.*;
 
+import java.util.List;
+
 @Configuration
 public class ServiceConfig {
+    @Bean
+    public UserSettingsRegistry userSettingsRegistry() {
+        return new UserSettingsRegistry(List.of(
+                new BooleanUserSetting(SettingKey.REQUEST_RESULT_CONFIRMATION,
+                        "Запрашивать подтверждение результатов сдач", false),
+                new BooleanUserSetting(SettingKey.NOTIFY_OWN_BOARD_RESULTS,
+                        "Присылать результаты сдач с моим участием", false)
+        ));
+    }
+
+    @Bean
+    public UserSettingsService userSettingsService(UserSettingsRegistry registry, UserSettingsRepository repository,
+                                                  UserRepository users) {
+        return new UserSettingsServiceImpl(registry, repository, users);
+    }
+
     @Bean
     public CurrentTournamentManager currentTournamentManager(UserRepository userRepository, CurrentTournamentRepository currentTournamentRepository, TournamentRepository tournamentRepository) {
         return new CurrentTournamentManager(userRepository, currentTournamentRepository, tournamentRepository);
