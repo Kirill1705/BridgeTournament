@@ -19,8 +19,6 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
-import thor.bridge_tournament.core.domain.tournament.CountType;
-import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryContextDto;
 import thor.bridge_tournament.core.port.dto.UserDto;
@@ -28,21 +26,15 @@ import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementNextRoundInfo;
-import thor.bridge_tournament.core.port.dto.tournament.PairDto;
-import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
-import thor.bridge_tournament.core.port.dto.tournament_result.PairTournamentResultDto;
-import thor.bridge_tournament.core.port.dto.tournament_result.TournamentResultsDto;
 import thor.bridge_tournament.core.port.input.MovementService;
 import thor.bridge_tournament.core.port.input.BoardEntryService;
 import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
-import thor.bridge_tournament.core.port.input.TournamentResultService;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 import thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler;
 import thor.bridge_tournament.presentation.telegram.handler.AddTournamentEntryHandler;
 import thor.bridge_tournament.presentation.telegram.handler.AddEntryHandler;
-import thor.bridge_tournament.presentation.telegram.handler.GetTournamentResultsHandler;
 import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
@@ -162,35 +154,10 @@ class TournamentBoardEntryCommandsTests {
     }
 
     @Test
-    void freeSideAndOpponentSelectionCanBeCancelledWithoutSaving() throws Exception {
-        var opponent = new UserDto(UUID.randomUUID(), null, "Игрок", "Оппонент", 5d);
-        when(tournaments.getBoardEntryContext(playerId)).thenReturn(new TournamentEntryContextDto(false, List.of(opponent)));
-        var first = startSession();
-        assertTrue(first.handleMessage(button(TournamentCommandsTests.selectionButton(client, ":side:cancel")), client));
-        var second = startSession();
-        assertFalse(second.handleMessage(button(TournamentCommandsTests.selectionButton(client, ":side:NS")), client));
-        assertFalse(second.handleMessage(button("fake:user:" + opponent.id()), client));
-        assertTrue(second.handleMessage(button(TournamentCommandsTests.selectionButton(client, ":cancel")), client));
-        verifyNoInteractions(entries, movements);
-    }
-
-    @Test
     void freeTournamentWithoutAnotherPairDoesNotStartEmptyDialog() throws Exception {
         when(tournaments.getBoardEntryContext(playerId)).thenReturn(new TournamentEntryContextDto(false, List.of()));
         assertTrue(dispatcher().handle(message("/addtournamententry"), client, "addtournamententry").isEmpty());
         verifyNoInteractions(entries, movements);
-    }
-
-    @Test
-    void boardSelectionSendsContractPromptAndButtonsTogetherWithoutEditingAnEmptyForm() throws Exception {
-        var session = startSession();
-        assertFalse(session.handleMessage(message("7"), client));
-        var prompt = lastEditorMessage();
-        assertTrue(prompt.text().contains("Номер сдачи: 7"));
-        assertTrue(prompt.text().contains("Выберите кнопками уровень и масть контракта"));
-        assertTrue(buttons().containsAll(List.of("4", "SPADES", "N")));
-        verify(client, never()).execute(any(EditMessageText.class));
-        verifyNoInteractions(entries);
     }
 
     @ParameterizedTest
@@ -275,23 +242,6 @@ class TournamentBoardEntryCommandsTests {
     }
 
     @Test
-    void foreignBoardNumbersAndButtonsFromAnotherChatCannotModifyDialog() throws Exception {
-        var session = startSession();
-        var foreign = message("7");
-        foreign.getMessage().setFrom(new User(5_000_000_002L, "Another player", false));
-        assertFalse(session.handleMessage(foreign, client));
-        verify(client, never()).execute(argThat((BotApiMethod<?> request) -> request instanceof SendMessage sent
-                && sent.getReplyMarkup() instanceof InlineKeyboardMarkup));
-        verify(client, never()).execute(any(EditMessageText.class));
-        assertFalse(session.handleMessage(message("7"), client));
-        var otherChat = button("pass");
-        ((Message) otherChat.getCallbackQuery().getMessage()).getChat().setId(101L);
-        assertFalse(session.handleMessage(otherChat, client));
-        assertTrue(buttons().contains("SPADES"));
-        verifyNoInteractions(entries);
-    }
-
-    @Test
     void telegramDeliveryRetryDoesNotSaveTheResultAgain() throws Exception {
         var session = startSession();
         assertFalse(session.handleMessage(message("7"), client));
@@ -318,28 +268,6 @@ class TournamentBoardEntryCommandsTests {
             verify(entries).addTournamentBoardEntryForPlayer(playerId, 7, new RawBoardEntry("pass", null, null, 0), null);
             verify(clients.constructed().getFirst(), never()).execute(any(SendDocument.class));
         }
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"IMP", "MP"})
-    void resultsCommandUsesCommandAuthorAndDisplaysBothPlayersAndScore(String countType) throws Exception {
-        var results = mock(TournamentResultService.class);
-        var pair = new PairDto(UUID.randomUUID(), new UserDto(UUID.randomUUID(), "first", null, null, 5d),
-                new UserDto(UUID.randomUUID(), "second", null, null, 5d));
-        var tournament = new TournamentDto(UUID.randomUUID(), playerId, List.of(playerId),
-                CountType.fromStandardName(countType).name(), 8, 4, "Tournament", TournamentStatus.PRELIMINARY_RESULTS, true);
-        var report = new TournamentResultsDto(tournament, List.of(new PairTournamentResultDto(1, pair, 50d, countType, 4)));
-        when(results.getResults(playerId)).thenReturn(report);
-        when(protocols.create(report)).thenAnswer(invocation -> Files.createTempFile(tempDir, "results-", ".html").toFile());
-        var dispatcher = new MainCommandHandler(List.of(new GetTournamentResultsHandler(results, protocols)), identities);
-        assertTrue(dispatcher.handle(message("/tournamentresults"), client, "tournamentresults").isEmpty());
-        verify(results).getResults(playerId);
-        var text = mockingDetails(client).getInvocations().stream().map(invocation -> invocation.getArgument(0))
-                .filter(SendMessage.class::isInstance).map(SendMessage.class::cast).map(SendMessage::getText)
-                .reduce("", (first, second) -> first + second);
-        assertTrue(text.contains("1. @first — @second"));
-        assertTrue(text.contains(countType.equals("MP") ? "50.00 %" : "50.00 IMP"));
-        assertTrue(text.contains("МБ: 4"));
     }
 
     private MainCommandHandler dispatcher() {

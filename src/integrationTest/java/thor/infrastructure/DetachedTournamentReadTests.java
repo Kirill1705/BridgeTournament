@@ -1,8 +1,5 @@
 package thor.infrastructure;
 
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import thor.bridge_tournament.core.port.output.BoardResultSender;
-
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
@@ -13,18 +10,12 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
-import org.springframework.context.annotation.ComponentScan;
 import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.ContextConfiguration;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import thor.bridge_tournament.BridgeTournamentApplication;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.port.dto.UserDto;
@@ -51,22 +42,15 @@ import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@DataJpaTest(properties = {
+@InfrastructureTest(properties = {
         "spring.datasource.url=jdbc:tc:postgresql:15-alpine:///detached_tournament_reads",
         "spring.jpa.properties.hibernate.generate_statistics=true",
         "spring.jpa.properties.hibernate.query.fail_on_pagination_over_collection_fetch=true"
 })
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@ContextConfiguration(classes = BridgeTournamentApplication.class)
-@ActiveProfiles("test")
-@ComponentScan(basePackages = {"thor.bridge_tournament.core.service", "thor.bridge_tournament.infrastructure"})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class DetachedTournamentReadTests {
-    @MockitoBean
-    private BoardResultSender notificationSender;
-
     @Autowired private TournamentService tournaments;
     @Autowired private UserService users;
     @Autowired private CurrentTournamentManager current;
@@ -95,7 +79,7 @@ class DetachedTournamentReadTests {
             tournaments.addTournamentDirector(owner, director);
             UUID tournamentId = current.getByTd(owner).getUuid();
             var players = IntStream.rangeClosed(1, 4)
-                    .mapToObj(i -> users.register(new UserDto(null, "player" + i, "Игрок " + i, "Фамилия", 3.0)))
+                    .mapToObj(i -> users.register(new UserDto(null, "player" + i, "Игрок" + i, "Фамилия", 3.0)))
                     .toList();
             tournaments.addPair(owner, players.get(0), players.get(1));
             tournaments.addPair(owner, players.get(2), players.get(3));
@@ -222,10 +206,10 @@ class DetachedTournamentReadTests {
     @Test
     void participantQueryCountStaysBoundedForManyPairsAndWaitingPlayers() {
         UUID owner = new TransactionTemplate(transactions).execute(status -> {
-            UUID td = users.register(new UserDto(null, null, "Судья", "Большой турнир", 1d));
+            UUID td = users.register(new UserDto(null, null, "Судья", "Тестовый", 1d));
             tournaments.createTournament(td, 4, "MP", "Many participants", 2, true);
             var players = IntStream.rangeClosed(1, 27)
-                    .mapToObj(i -> users.register(new UserDto(null, null, "Игрок " + i, "Большой турнир", 3d))).toList();
+                    .mapToObj(i -> users.register(new UserDto(null, null, "Игрок" + i, "Тестовый", 3d))).toList();
             for (int i = 0; i < 24; i += 2) {
                 tournaments.addPair(td, players.get(i), players.get(i + 1));
             }
@@ -239,13 +223,18 @@ class DetachedTournamentReadTests {
         assertTrue(participants.pairs().stream().allMatch(pair -> pair.firstPlayer().name() != null && pair.secondPlayer().name() != null));
         assertTrue(statistics.getPrepareStatementCount() <= 7,
                 "Listing 27 participants must use bulk profile queries, not one query per player");
+        statistics.clear();
+        var currentTours = tournaments.getCurrentTournaments(owner);
+        assertEquals(12, currentTours.directorTournament().players().pairs().size());
+        assertEquals(3, currentTours.directorTournament().players().playersWithOutPair().size());
+        assertTrue(statistics.getPrepareStatementCount() <= 8, "Current tournaments must load profiles in bulk");
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"IMP", "MP"})
     void masterPointsReadAllTwelvePairsOutsideTransactionWithoutPerPlayerQueries(String countType) {
         UUID owner = new TransactionTemplate(transactions).execute(status -> {
-            UUID td = users.register(new UserDto(null, null, "Судья", "Мастерские баллы", 1d));
+            UUID td = users.register(new UserDto(null, null, "Судья", "Тестовый", 1d));
             tournaments.createTournament(td, 18, countType, "Master points", null, false);
             for (double category : new double[]{5, 4, 5, 5, 2, 3, 5, 5, 5, 5, 5, 2.5}) {
                 UUID first = users.register(new UserDto(null, null, "Игрок", "Первый", category));

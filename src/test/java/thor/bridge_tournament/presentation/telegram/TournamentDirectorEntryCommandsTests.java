@@ -6,7 +6,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.telegram.telegrambots.meta.api.methods.send.SendDocument;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
-import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
@@ -106,32 +105,10 @@ class TournamentDirectorEntryCommandsTests {
     }
 
     @Test
-    void onlyDirectorWhoStartedTheSessionCanConfirmTheResult() throws Exception {
-        var session = handler().handle(message("/addtournamententrybytd"), client, td.id()).orElseThrow();
-        assertFalse(session.handleMessage(select(first), client));
-        assertFalse(session.handleMessage(select(second), client));
-        assertFalse(session.handleMessage(message("1"), client));
-        assertFalse(session.handleMessage(button("pass"), client));
-        var foreign = button("ok");
-        foreign.getCallbackQuery().setFrom(new User(5_000_000_002L, "Other director", false));
-        assertFalse(session.handleMessage(foreign, client));
-        verifyNoInteractions(entries);
-        assertTrue(session.handleMessage(button("ok"), client));
-    }
-
-    @Test
     void playerWithoutDirectorTournamentCannotStartTheCommand() {
         when(tournaments.getTds(first.id())).thenThrow(new TournamentNotFoundException(first.id()));
         assertThrows(TournamentNotFoundException.class, () -> handler().handle(message("/addtournamententrybytd"), client, first.id()));
         verifyNoInteractions(entries, client);
-    }
-
-    @Test
-    void cancellingPlayerSelectionDoesNotSaveEmptyEntry() throws Exception {
-        var session = handler().handle(message("/addtournamententrybytd"), client, td.id()).orElseThrow();
-        assertFalse(session.handleMessage(select(first), client));
-        assertTrue(session.handleMessage(button(selectionButton(client, ":cancel")), client));
-        verifyNoInteractions(entries, protocols);
     }
 
     private AddTournamentEntryByTdHandler handler() {

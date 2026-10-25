@@ -53,6 +53,6 @@ public class GetTournamentProtocolsHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Получить HTML с протоколами всех сдач текущего турнира";
+        return "Протоколы сдач турнира";
     }
 }

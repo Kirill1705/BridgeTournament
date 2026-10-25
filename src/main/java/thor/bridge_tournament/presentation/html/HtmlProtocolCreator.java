@@ -148,24 +148,36 @@ public class HtmlProtocolCreator {
         }
     }
 
-    private String replaceSuit(String s) {
-        if (s.equals("pass")) {
-            return s.toUpperCase();
+    private void appendSuits(Element cell, String value) {
+        if (value == null) {
+            return;
         }
-        s = s.toUpperCase();
-        StringBuilder builder = new StringBuilder();
-        for (int i = 0; i < s.length(); i++) {
-            String suit = String.valueOf(s.charAt(i));
-            builder.append(suitsMap.getOrDefault(suit, suit));
+        if (value.equalsIgnoreCase("pass")) {
+            cell.text("PASS");
+            return;
         }
-        return builder.toString();
+        for (char character : value.toUpperCase(Locale.ROOT).toCharArray()) {
+            String suit = String.valueOf(character);
+            String suitClass = switch (suit) {
+                case "S", "♠" -> "spade";
+                case "H", "♥" -> "heart";
+                case "D", "♦" -> "diamond";
+                case "C", "♣" -> "club";
+                default -> null;
+            };
+            if (suitClass == null) {
+                cell.appendText(suit);
+            } else {
+                cell.appendElement("span").addClass(suitClass).text(suitsMap.getOrDefault(suit, suit));
+            }
+        }
     }
 
     private void createRow(BoardEntryDto boardEntry, Element table, double duplicatePoints) {
         Element row = table.appendElement("tr");
-        row.appendElement("td").text(replaceSuit(boardEntry.contract()));
+        appendSuits(row.appendElement("td"), boardEntry.contract());
         row.appendElement("td").text(boardEntry.declarer() != null ? boardEntry.declarer() : "");
-        row.appendElement("td").text(replaceSuit(boardEntry.lead() != null ? boardEntry.lead() : ""));
+        appendSuits(row.appendElement("td"), boardEntry.lead());
         row.appendElement("td").text(convertResult(boardEntry.result()));
         row.appendElement("td").text(String.valueOf(boardEntry.points()));
         row.appendElement("td").text(String.format(Locale.ROOT, "%.2f", duplicatePoints));
@@ -175,6 +187,9 @@ public class HtmlProtocolCreator {
     }
 
     private String convertResult(int result) {
+        if (result == 0) {
+            return "=";
+        }
         if (result > 0) {
             return "+" + result;
         }
@@ -219,7 +234,7 @@ public class HtmlProtocolCreator {
                         ".hand-center { grid-column: 2; grid-row: 2; text-align: center; font-weight: bold; border: 1px solid #777; padding: 5px; background: #f0f0f0; margin: 5px; }" +
                         ".hand-e { grid-column: 3; grid-row: 2; text-align: left; }" +
                         ".hand-s { grid-column: 2; grid-row: 3; text-align: left; }" +
-                        ".spade { color: black; } .heart { color: red; } .diamond { color: #ff8c00; } .club { color: green; }" +
+                        ".spade { color: black; } .heart { color: red; } .diamond { color: #ff8c00; } .club { color: gray; }" +
                         "table { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 700px; }" +
                         ".results-table { min-width: 0; }" +
                         "th, td { border: 1px solid #ddd; padding: 6px; text-align: left; }" +

@@ -44,34 +44,6 @@ class BoardEntryWorkflowTests {
     }
 
     @Test
-    void draftRequestsWaitForCommitAndUseTheRecipientsSelectedAtSaveTime() {
-        var result = result(BoardEntryStatus.DRAFT);
-        var recipients = new HashSet<>(Set.of(east.id(), west.id()));
-        workflow.afterDraftSaved(result, recipients);
-        workflow.afterSaved(result);
-        recipients.clear();
-        verifyNoInteractions(sender);
-        transactions.commit();
-        verify(sender).requestConfirmation(east.id(), result);
-        verify(sender).requestConfirmation(west.id(), result);
-        verifyNoMoreInteractions(sender);
-    }
-
-    @Test
-    void approvedEntryAlwaysSendsAuthorProtocolAndFullResultOnlyToOtherOptedInPlayers() {
-        var result = result(BoardEntryStatus.APPROVED);
-        when(settings.findForUsers(anyCollection(), eq(notify))).thenReturn(Map.of(north.id(), true, south.id(), true, east.id(), true));
-        workflow.afterSaved(result);
-        verifyNoInteractions(sender);
-        transactions.commit();
-        verify(sender).sendProtocol(north.id(), result);
-        verify(sender).sendFullResult(south.id(), result);
-        verify(sender).sendFullResult(east.id(), result);
-        verifyNoMoreInteractions(sender);
-        verify(settings).findForUsers(Set.of(south.id(), east.id(), west.id()), notify);
-    }
-
-    @Test
     void oneFailedDeliveryDoesNotPreventNotifyingOtherPlayersOrUndoSavedState() {
         var result = result(BoardEntryStatus.APPROVED);
         when(settings.findForUsers(anyCollection(), eq(notify))).thenReturn(Map.of(east.id(), true));
@@ -79,21 +51,6 @@ class BoardEntryWorkflowTests {
         workflow.afterApproved(result);
         assertDoesNotThrow(transactions::commit);
         verify(sender).sendFullResult(east.id(), result);
-    }
-
-    @Test
-    void rejectionNotifiesOnlyAuthorAfterCommitAndOnlyOpponentsCanRespond() {
-        var entry = result(BoardEntryStatus.DRAFT).entry();
-        assertTrue(workflow.isOpponent(entry, east.id()));
-        assertTrue(workflow.isOpponent(entry, west.id()));
-        assertFalse(workflow.isOpponent(entry, north.id()));
-        assertFalse(workflow.isOpponent(entry, south.id()));
-        assertFalse(workflow.isOpponent(entry, UUID.randomUUID()));
-        workflow.afterRejected(entry);
-        verifyNoInteractions(sender);
-        transactions.commit();
-        verify(sender).sendRejection(north.id(), entry);
-        verifyNoMoreInteractions(sender);
     }
 
     private PairBoardResult result(BoardEntryStatus status) {

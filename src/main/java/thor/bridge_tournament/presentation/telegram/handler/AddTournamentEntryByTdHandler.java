@@ -37,6 +37,6 @@ public class AddTournamentEntryByTdHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Судье ввести или перезаписать результат встречи двух пар";
+        return "Судье ввести результат сдачи";
     }
 }

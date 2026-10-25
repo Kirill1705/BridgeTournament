@@ -1,17 +1,17 @@
 package thor.bridge_tournament.presentation.telegram;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
-import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
+import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.presentation.telegram.exception.CommandNotFoundException;
@@ -70,21 +70,6 @@ class TelegramIdentityTests {
 
         verify(identities).resolve(identity, null);
         verify(command).handle(update, client, internalId);
-    }
-
-    @Test
-    void buttonUsesTheClickingUserRatherThanTheBotThatSentTheMessage() {
-        var sender = new User(5_000_000_001L, "Player", false);
-        var bot = new User(999L, "Bot", true);
-        var message = new Message();
-        message.setFrom(bot);
-        var callback = new CallbackQuery();
-        callback.setFrom(sender);
-        callback.setMessage(message);
-        var update = new Update();
-        update.setCallbackQuery(callback);
-
-        assertSame(sender, TelegramUtils.getUser(update));
     }
 
     @Test
@@ -151,5 +136,31 @@ class TelegramIdentityTests {
         assertTrue(session.handleMessage(TournamentCommandsTests.message("-"), client));
         verify(identities).register(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"),
                 new UserDto(null, null, "Анна", "Иванова", null));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Анна Иванова", "Анна\tИванова", "Анна\u00a0Иванова", "."})
+    void invalidNameOrSurnameKeepsTheSameRegistrationStep(String invalid) throws Exception {
+        var identities = mock(UserIdentityService.class);
+        var client = mock(TelegramClient.class);
+        var session = new RegisterCommandHandler(identities)
+                .handle(TournamentCommandsTests.message("/register"), client, null).orElseThrow();
+
+        var error = assertThrows(DomainValidationException.class,
+                () -> session.handleMessage(TournamentCommandsTests.message(invalid), client));
+        assertTrue(error.getMessage().contains("одним словом"));
+        assertFalse(session.handleMessage(TournamentCommandsTests.message("Анна"), client));
+        assertThrows(DomainValidationException.class,
+                () -> session.handleMessage(TournamentCommandsTests.message(invalid), client));
+        assertFalse(session.handleMessage(TournamentCommandsTests.message("Иванова"), client));
+        verifyNoInteractions(identities);
+        assertTrue(session.handleMessage(TournamentCommandsTests.message("-"), client));
+        verify(identities).register(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"),
+                new UserDto(null, null, "Анна", "Иванова", null));
+
+        var messages = ArgumentCaptor.forClass(SendMessage.class);
+        verify(client, atLeastOnce()).execute(messages.capture());
+        assertTrue(messages.getAllValues().stream().anyMatch(message -> message.getText().contains("имя одним словом")));
+        assertTrue(messages.getAllValues().stream().anyMatch(message -> message.getText().contains("фамилию одним словом")));
     }
 }

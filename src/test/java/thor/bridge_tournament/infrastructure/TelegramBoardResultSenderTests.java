@@ -1,10 +1,10 @@
 package thor.bridge_tournament.infrastructure;
 
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
@@ -41,7 +41,7 @@ class TelegramBoardResultSenderTests {
         switch (delivery) {
             case PROTOCOL -> {
                 sender.sendProtocol(recipient, result);
-                verify(messages).sendProtocol(client, 5_000_000_001L, result);
+                verify(messages).sendProtocol(client, 5_000_000_001L, result, recipient);
             }
             case CONFIRMATION -> {
                 sender.requestConfirmation(recipient, result);
@@ -49,7 +49,7 @@ class TelegramBoardResultSenderTests {
             }
             case FULL -> {
                 sender.sendFullResult(recipient, result);
-                verify(messages).sendFullResult(client, 5_000_000_001L, result);
+                verify(messages).sendFullResult(client, 5_000_000_001L, result, recipient);
             }
             case REJECTION -> {
                 var entry = mock(thor.bridge_tournament.core.port.dto.board.BoardEntryDto.class);
@@ -87,6 +87,6 @@ class TelegramBoardResultSenderTests {
         when(jdbc.queryForList(anyString(), eq(String.class), eq(recipient)))
                 .thenThrow(new DataAccessResourceFailureException("simulated database failure"));
         assertThrows(BoardResultDeliveryException.class, () -> sender.sendFullResult(recipient, result));
-        verify(messages, never()).sendFullResult(any(), anyLong(), any());
+        verify(messages, never()).sendFullResult(any(), anyLong(), any(), any());
     }
 }

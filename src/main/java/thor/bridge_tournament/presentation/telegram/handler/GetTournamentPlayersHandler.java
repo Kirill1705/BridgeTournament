@@ -34,6 +34,6 @@ public class GetTournamentPlayersHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Показать пары и игроков без пары";
+        return "Участники турнира";
     }
 }

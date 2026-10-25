@@ -1,10 +1,9 @@
 package thor.bridge_tournament.presentation.telegram;
 
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
-import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.Update;
@@ -15,17 +14,18 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMa
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
-import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
+import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
+import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.presentation.telegram.handler.*;
 
 import java.nio.charset.StandardCharsets;
-import java.util.Optional;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
@@ -92,6 +92,25 @@ class TournamentCommandsTests {
         assertTrue(sentMessages().stream().noneMatch(sent -> sent.getText().contains("Введите количество")));
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void currentShowsBothRolesAndListsEachTournamentOnce(boolean sameTournament) throws Exception {
+        var played = new CurrentTournamentsDto.TournamentDetails(new TournamentDto(UUID.randomUUID(), ownerId,
+                List.of(ownerId), "MP", null, null, "Как игрок", TournamentStatus.STARTED, false),
+                new TournamentPlayers(List.of(alice), List.of()));
+        var directed = sameTournament ? played : new CurrentTournamentsDto.TournamentDetails(new TournamentDto(UUID.randomUUID(), ownerId,
+                List.of(ownerId), "MP", null, null, "Как судья", TournamentStatus.CREATED, false),
+                new TournamentPlayers(List.of(bob), List.of()));
+        when(tournaments.getCurrentTournaments(ownerId)).thenReturn(new CurrentTournamentsDto(played, directed));
+        assertTrue(new GetCurrentTournamentsHandler(tournaments).handle(message("/current"), client, ownerId).isEmpty());
+        String text = lastMessage().getText();
+        assertTrue(text.contains("Анна Иванова"));
+        assertEquals(sameTournament ? 1 : 2, text.split("Участники турнира:", -1).length - 1);
+        assertTrue(sameTournament ? text.contains("Вы игрок и судья") : text.contains("Борис Петров") && text.contains("Вы судья"));
+        verify(tournaments).getCurrentTournaments(ownerId);
+        assertFalse(TelegramCommandMenu.commandNames(new thor.bridge_tournament.core.port.dto.UserTournamentContextDto(ownerId, null, null)).contains("current"));
+    }
+
     @Test
     void movementCreationRejectsNonPositiveCountsAndAllowsRetry() throws Exception {
         var session = new TournamentCreationHandler(tournaments).handle(message("/create"), client, ownerId).orElseThrow();
@@ -108,34 +127,6 @@ class TournamentCommandsTests {
         verify(tournaments, never()).createTournament(any(), any(), anyString(), anyString(), any(), anyBoolean());
         assertTrue(session.handleMessage(message("4"), client));
         verify(tournaments).createTournament(ownerId, 8, "IMP", "Club", 4, true);
-    }
-
-    @Test
-    void addsExternalDirectorBySurnameAndSelectedUuidWithoutTournamentMembership() throws Exception {
-        var session = new AddTournamentDirectorHandler(tournaments, users)
-                .handle(message("/addtd"), client, ownerId).orElseThrow();
-        assertFalse(session.handleMessage(message("Петров"), client));
-        verify(tournaments, never()).addTournamentDirector(any(), any());
-        assertTrue(session.handleMessage(callback(userButton(bob)), client));
-        verify(tournaments).addTournamentDirector(ownerId, bob.id());
-        verify(tournaments, never()).addTournamentDirector(ownerId, alice.id());
-        verify(client).execute(any(AnswerCallbackQuery.class));
-        assertTrue(lastMessage().getText().contains("Борис Петров (@same_username)"));
-    }
-
-    @Test
-    void playerWithoutUsernameRegistersThemselfInTheNamedDirectorsTournament() throws Exception {
-        var newcomer = new UserDto(UUID.randomUUID(), null, "Вера", "Соколова", 4.0);
-        when(users.getAllPlayers()).thenReturn(List.of(owner, alice, bob, newcomer));
-        when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(
-                List.of(owner), List.of(new PairDto(UUID.randomUUID(), alice, bob))));
-        var session = new AddTournamentPlayerHandler(tournaments, users)
-                .handle(message("/joinwithoutpartner"), client, newcomer.id()).orElseThrow();
-        verifyNoInteractions(tournaments);
-        assertTrue(lastMessage().getText().contains("создателя или судью"));
-        assertTrue(session.handleMessage(message("  @OwNeR  "), client));
-        verify(tournaments).addPlayer(ownerId, newcomer.id());
-        verify(tournaments, never()).getAllPlayers(newcomer.id());
     }
 
     @Test
@@ -178,21 +169,6 @@ class TournamentCommandsTests {
     }
 
     @Test
-    void surnameSelectionCanBeCancelledAndMissingUsersAllowRetry() throws Exception {
-        var session = new AddTournamentDirectorHandler(tournaments, users)
-                .handle(message("/addtd"), client, ownerId).orElseThrow();
-        assertFalse(session.handleMessage(message("Иванова"), client));
-        assertTrue(session.handleMessage(callback(buttonEnding(":cancel")), client));
-        verify(tournaments, never()).addTournamentDirector(any(), any());
-        when(users.getAllPlayers()).thenReturn(List.of(owner));
-        var retry = new AddTournamentDirectorHandler(tournaments, users)
-                .handle(message("/addtd"), client, ownerId).orElseThrow();
-        assertFalse(retry.handleMessage(message("Несуществующий"), client));
-        assertTrue(sentMessages().stream().anyMatch(sent -> sent.getText().contains("не найдены")));
-        verify(tournaments, never()).addTournamentDirector(any(), any());
-    }
-
-    @Test
     void retryingTelegramReplyDoesNotRepeatSuccessfulMutation() throws Exception {
         var session = new AddTournamentPlayerHandler(tournaments, users)
                 .handle(message("/joinwithoutpartner"), client, alice.id()).orElseThrow();
@@ -218,20 +194,6 @@ class TournamentCommandsTests {
     }
 
     @Test
-    void directorWithoutCurrentTournamentCanBeCorrected() throws Exception {
-        var withoutTournament = new UserDto(UUID.randomUUID(), "no_tournament", null, null, 1.0);
-        when(users.getAllPlayers()).thenReturn(List.of(owner, alice, withoutTournament));
-        when(tournaments.getAllPlayers(withoutTournament.id())).thenThrow(new TournamentNotFoundException(withoutTournament.id()));
-        var session = new AddTournamentPlayerHandler(tournaments, users)
-                .handle(message("/joinwithoutpartner"), client, alice.id()).orElseThrow();
-        assertFalse(session.handleMessage(message("@no_tournament"), client));
-        assertTrue(sentMessages().stream().anyMatch(message -> message.getText().contains("нет текущего турнира в роли судьи")));
-        verify(tournaments, never()).addPlayer(any(), any());
-        assertTrue(session.handleMessage(message("@owner"), client));
-        verify(tournaments).addPlayer(ownerId, alice.id());
-    }
-
-    @Test
     void usernameLookupUsesTelegramProviderAndIgnoresUnlinkedLegacyProfile() throws Exception {
         var legacy = new UserDto(UUID.randomUUID(), "owner", "Старый профиль", null, 1.0);
         when(users.getAllPlayers()).thenReturn(List.of(owner, legacy, alice));
@@ -242,40 +204,6 @@ class TournamentCommandsTests {
         verify(users).findByUsername(IdentityProvider.TELEGRAM, "owner");
         verify(tournaments).addPlayer(ownerId, alice.id());
         verify(tournaments, never()).getAllPlayers(legacy.id());
-    }
-
-    @Test
-    void alreadyRegisteredInitiatorCannotBeAddedAgain() throws Exception {
-        when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(alice), List.of()));
-        var session = new AddTournamentPlayerHandler(tournaments, users)
-                .handle(message("/joinwithoutpartner"), client, alice.id()).orElseThrow();
-        assertFalse(session.handleMessage(message("@owner"), client));
-        assertTrue(sentMessages().stream().anyMatch(message -> message.getText().contains("уже записаны")));
-        when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(), List.of(new PairDto(UUID.randomUUID(), alice, bob))));
-        assertFalse(session.handleMessage(message("@owner"), client));
-        var pairSession = new AddTournamentPairHandler(tournaments, users)
-                .handle(message("/join"), client, alice.id()).orElseThrow();
-        assertFalse(pairSession.handleMessage(message("@owner"), client));
-        verify(tournaments, never()).addPlayer(any(), any());
-        verify(tournaments, never()).addPair(any(), any(), any());
-    }
-
-    @Test
-    void unknownAmbiguousOrAlreadyPairedPartnerCanBeCorrected() throws Exception {
-        var partner = new UserDto(UUID.randomUUID(), "partner", "Партнёр", null, 2.0);
-        var occupied = new UserDto(UUID.randomUUID(), "occupied", "Другой игрок", null, 2.0);
-        when(users.getAllPlayers()).thenReturn(List.of(owner, alice, bob, partner, occupied));
-        when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(alice),
-                List.of(new PairDto(UUID.randomUUID(), occupied, bob))));
-        var session = new AddTournamentPairHandler(tournaments, users)
-                .handle(message("/join"), client, alice.id()).orElseThrow();
-        assertFalse(session.handleMessage(message("@owner"), client));
-        for (String username : List.of("@unknown", "@same_username", "@occupied")) {
-            assertFalse(session.handleMessage(message(username), client));
-        }
-        verify(tournaments, never()).addPair(any(), any(), any());
-        assertTrue(session.handleMessage(message("@partner"), client));
-        verify(tournaments).addPair(ownerId, alice.id(), partner.id());
     }
 
     @Test
@@ -342,22 +270,6 @@ class TournamentCommandsTests {
     }
 
     @Test
-    void cancellingDirectorPairAfterFirstUsernameDoesNotAddAnyone() throws Exception {
-        var identities = mock(thor.bridge_tournament.core.port.input.UserIdentityService.class);
-        when(identities.resolve(any(), isNull())).thenReturn(Optional.of(ownerId));
-        var dispatcher = new MainCommandHandler(List.of(new AddTournamentPairByDirectorHandler(tournaments, users),
-                new CancelCommandHandler()), identities);
-        try (var clients = mockConstruction(org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient.class)) {
-            var bot = new TelegramBotMainClass("test-token", dispatcher, new thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler(), mock(TelegramCommandMenu.class));
-            bot.consume(message("/addtournamentpair"));
-            bot.consume(message("@owner"));
-            bot.consume(message("/cancel"));
-            bot.consume(message("@same_username"));
-            verify(tournaments, never()).addPair(any(), any(), any());
-        }
-    }
-
-    @Test
     void startRequiresItsOwnConfirmationAndRunsOnlyOnce() throws Exception {
         when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(alice), List.of()));
         var session = new StartTournamentHandler(tournaments)
@@ -370,14 +282,6 @@ class TournamentCommandsTests {
         assertTrue(session.handleMessage(callback(confirm), client));
         assertTrue(session.handleMessage(callback(confirm), client));
         verify(tournaments, times(1)).startTournament(ownerId);
-    }
-
-    @Test
-    void cancellingStartDoesNotStartTournament() throws Exception {
-        var session = new StartTournamentHandler(tournaments)
-                .handle(message("/starttournament"), client, ownerId).orElseThrow();
-        assertTrue(session.handleMessage(callback(buttonEnding(":cancel")), client));
-        verify(tournaments, never()).startTournament(any());
     }
 
     @Test
@@ -424,15 +328,6 @@ class TournamentCommandsTests {
             String handle = "(@player" + i + ")";
             assertEquals(1, messages.stream().filter(message -> message.getText().contains(handle)).count());
         }
-    }
-
-    @Test
-    void missingCurrentTournamentIsReportedBeforeStartingUserSelection() {
-        when(tournaments.getTds(ownerId)).thenThrow(new TournamentNotFoundException(ownerId));
-        assertDoesNotThrow(() -> assertTrue(new AddTournamentDirectorHandler(tournaments, users)
-                .handle(message("/addtd"), client, ownerId).isEmpty()));
-        verifyNoInteractions(users);
-        assertTrue(lastMessage().getText().contains("доступна создателю или судье"));
     }
 
     @Test

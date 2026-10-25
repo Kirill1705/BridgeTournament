@@ -49,6 +49,6 @@ public class GetTournamentResultsHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Показать места и очки пар и получить HTML с итогами турнира";
+        return "Результаты турнира";
     }
 }

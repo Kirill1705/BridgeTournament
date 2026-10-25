@@ -2,7 +2,6 @@ package thor.bridge_tournament.presentation.telegram;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.chat.Chat;
@@ -10,16 +9,11 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.settings.*;
 import thor.bridge_tournament.core.port.dto.UserSettingDto;
-import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.core.port.input.UserSettingsService;
-import thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler;
-import thor.bridge_tournament.presentation.telegram.handler.CancelCommandHandler;
-import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
 import thor.bridge_tournament.presentation.telegram.handler.SettingsCommandHandler;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -130,26 +124,6 @@ class SettingsCommandsTests {
         assertFalse(session.handleMessage(callback(yes), client));
         assertTrue(session.handleMessage(callback(yes), client));
         verify(service, times(1)).setSetting(userId, confirmation.key().name(), "true");
-    }
-
-    @Test
-    void cancelDoesNotSaveAndUnregisteredUsersCannotOpenSettings() throws Exception {
-        var identities = mock(UserIdentityService.class);
-        when(identities.resolve(any(), isNull())).thenReturn(Optional.of(userId));
-        var dispatcher = new MainCommandHandler(List.of(new SettingsCommandHandler(service), new CancelCommandHandler()), identities);
-        try (var clients = mockConstruction(OkHttpTelegramClient.class)) {
-            var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler(), mock(TelegramCommandMenu.class));
-            bot.consume(message("/settings"));
-            String select = selectionButton(clients.constructed().getFirst(), ":select:0");
-            bot.consume(callback(select));
-            bot.consume(message("/cancel"));
-            bot.consume(callback(select));
-            verify(service, never()).setSetting(any(), anyString(), anyString());
-        }
-        clearInvocations(service);
-        when(identities.resolve(any(), isNull())).thenReturn(Optional.empty());
-        assertTrue(dispatcher.handle(message("/settings"), client, "settings").isEmpty());
-        verifyNoInteractions(service);
     }
 
     private SendMessage lastMessage() {

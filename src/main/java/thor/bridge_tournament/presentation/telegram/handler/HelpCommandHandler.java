@@ -43,6 +43,6 @@ public class HelpCommandHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Вывести список доступных команд";
+        return "Список команд";
     }
 }

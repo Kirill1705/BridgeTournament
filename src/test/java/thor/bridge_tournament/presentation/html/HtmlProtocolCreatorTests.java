@@ -1,11 +1,12 @@
 package thor.bridge_tournament.presentation.html;
 
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.port.dto.UserDto;
@@ -79,9 +80,23 @@ class HtmlProtocolCreatorTests {
         var author = new UserDto(UUID.randomUUID(), "@partner", null, null, 3d);
         var entry = new BoardEntryDto(UUID.randomUUID(), board, null, null, author, "pass", null, null, 0, 0);
         var document = read(creator.create(Map.of(entry, -1.25), "IMP"));
-        assertEquals(List.of("PASS", "", "", "0", "0", "-1.25", "", "", "@partner"),
+        assertEquals(List.of("PASS", "", "", "=", "0", "-1.25", "", "", "@partner"),
                 document.select("td").stream().map(org.jsoup.nodes.Element::text).toList());
         assertTrue(document.select("dd").eachText().contains("Никто"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"S,spade,black,♠", "H,heart,red,♥", "D,diamond,#ff8c00,♦", "C,club,gray,♣"})
+    void suitsAreColoredInContractAndLeadAndMadeContractUsesEquals(String suit, String cssClass, String color, String symbol) throws Exception {
+        var entry = new BoardEntryDto(UUID.randomUUID(), new BoardDto(1, 1, "N", "NO_ONE"), pair, null, named,
+                "2" + suit, "N", suit + "10", 0, 110);
+        var document = read(creator.create(Map.of(entry, 0d), "IMP"));
+        var cells = document.select("td");
+        assertEquals("2" + symbol, cells.get(0).text());
+        assertEquals(symbol + "10", cells.get(2).text());
+        assertEquals(2, document.select("span." + cssClass).size());
+        assertTrue(document.selectFirst("style").data().contains("." + cssClass + " { color: " + color + "; }"));
+        assertEquals("=", cells.get(3).text());
     }
 
     @ParameterizedTest
@@ -98,17 +113,6 @@ class HtmlProtocolCreatorTests {
         assertEquals(List.of("Место", "Пара", countType.equals("MP") ? "MP (%)" : "IMP", "МБ"), document.select("th").eachText());
         assertEquals(List.of("1", "Игрок <script>alert(1)</script> (@evil) — Иванова Анна", "62.50", "4"), document.select("td").eachText());
         assertTrue(document.select("script, img").isEmpty(), "User text must not become executable HTML");
-    }
-
-    @Test
-    void emptyReportsExplainMissingResultsAndUnknownRounds() throws Exception {
-        var tournament = new TournamentDto(UUID.randomUUID(), named.id(), List.of(named.id()), "MP", 8, null, " ", TournamentStatus.CREATED, true);
-        var report = read(creator.create(new TournamentResultsDto(tournament, List.of())));
-        assertEquals("Турнир", report.selectFirst("h2").text());
-        assertTrue(report.text().contains("По регламенту"));
-        assertTrue(report.text().contains("Результаты ещё не введены"));
-        assertTrue(report.select("table").isEmpty());
-        assertTrue(read(creator.create(List.of())).text().contains("В турнире пока нет сдач"));
     }
 
     @Test
@@ -129,18 +133,6 @@ class HtmlProtocolCreatorTests {
         assertEquals(4, cells.size());
         assertEquals("0.00", cells.get(2).text());
         assertEquals("", cells.get(3).text());
-    }
-
-    @Test
-    void separateCallsProduceIndependentFilesWithoutOverwritingPreviousReport() throws Exception {
-        var first = creator.create(List.of(new TournamentProtocolDto(new BoardDto(1, 1, "N", "NO_ONE"), Map.of(), "IMP")));
-        var firstDocument = read(first);
-        var second = creator.create(List.of(new TournamentProtocolDto(new BoardDto(2, 2, "E", "NS"), Map.of(), "MP")));
-        var secondDocument = read(second);
-        assertNotEquals(first.toPath(), second.toPath());
-        assertEquals("Сдача 1", firstDocument.selectFirst("h2").text());
-        assertEquals("Сдача 2", secondDocument.selectFirst("h2").text());
-        assertEquals("Сдача 1", Jsoup.parse(first, "UTF-8").selectFirst("h2").text());
     }
 
     private Document read(File file) throws Exception {

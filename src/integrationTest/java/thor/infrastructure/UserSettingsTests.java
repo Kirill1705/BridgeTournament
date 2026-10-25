@@ -1,18 +1,9 @@
 package thor.infrastructure;
 
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import thor.bridge_tournament.core.port.output.BoardResultSender;
-
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
-import org.springframework.context.annotation.ComponentScan;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.ContextConfiguration;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import thor.bridge_tournament.core.domain.settings.*;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.input.UserService;
@@ -24,16 +15,8 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@DataJpaTest
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@ContextConfiguration(classes = thor.bridge_tournament.BridgeTournamentApplication.class)
-@Testcontainers
-@ActiveProfiles("test")
-@ComponentScan(basePackages = {"thor.bridge_tournament.core.service", "thor.bridge_tournament.infrastructure"})
+@InfrastructureTest
 class UserSettingsTests {
-    @MockitoBean
-    private BoardResultSender notificationSender;
-
     private enum Mode { ALL, NONE }
 
     @Autowired private UserSettingsService settings;

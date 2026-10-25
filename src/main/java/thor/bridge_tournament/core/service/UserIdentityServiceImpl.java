@@ -2,7 +2,7 @@ package thor.bridge_tournament.core.service;
 
 import lombok.AllArgsConstructor;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
-import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.domain.player.User;
 import thor.bridge_tournament.core.mapping.UserMapper;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
@@ -56,14 +56,13 @@ public class UserIdentityServiceImpl implements UserIdentityService {
     public UUID register(ExternalIdentity identity, UserDto profile) {
         Objects.requireNonNull(identity, "External identity is required");
         Objects.requireNonNull(profile, "User profile is required");
-        if (profile.name() == null || profile.name().isBlank() || profile.surname() == null || profile.surname().isBlank()) {
-            throw new DomainValidationException("Для регистрации необходимо указать имя и фамилию");
-        }
+        String name = User.requireSingleWordName(profile.name());
+        String surname = User.requireSingleWordName(profile.surname());
         String currentUsername = normalizeUsername(profile.username());
         return transactionalManager.executeTransactional(() -> {
             var existingId = externalAccountRepository.findUserIdForUpdate(identity);
             var user = UserMapper.toDto(UserMapper.fromDto(new UserDto(existingId.orElse(null), currentUsername,
-                    profile.name().strip(), profile.surname().strip(), profile.sportCategory())));
+                    name, surname, profile.sportCategory())));
             userRepository.releaseUsername(identity.provider(), currentUsername, user.id());
             UUID userId = existingId.isPresent() ? userRepository.addUser(user) : userRepository.addUser(user, identity.provider());
             if (existingId.isEmpty()) {

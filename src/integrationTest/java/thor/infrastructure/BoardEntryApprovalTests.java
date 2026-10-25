@@ -5,17 +5,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
-import org.springframework.context.annotation.ComponentScan;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.ContextConfiguration;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.core.domain.settings.SettingKey;
@@ -40,12 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-@DataJpaTest
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@ContextConfiguration(classes = thor.bridge_tournament.BridgeTournamentApplication.class)
-@Testcontainers
-@ActiveProfiles("test")
-@ComponentScan(basePackages = {"thor.bridge_tournament.core.service", "thor.bridge_tournament.infrastructure"})
+@InfrastructureTest
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class BoardEntryApprovalTests {
     @Autowired private UserService users;
@@ -63,7 +51,7 @@ class BoardEntryApprovalTests {
     @Autowired private TransactionalManager transactions;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private DataSource dataSource;
-    @MockitoBean private BoardResultSender sender;
+    @Autowired private BoardResultSender sender;
     private final List<UUID> userIds = new ArrayList<>();
     private final Set<UUID> standaloneEntries = new HashSet<>();
     private final Set<Integer> standaloneBoards = new HashSet<>();

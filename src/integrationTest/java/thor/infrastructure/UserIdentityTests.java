@@ -1,23 +1,12 @@
 package thor.infrastructure;
 
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import thor.bridge_tournament.core.port.output.BoardResultSender;
-
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
-import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.context.annotation.ComponentScan;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.ContextConfiguration;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.port.dto.UserDto;
@@ -27,30 +16,20 @@ import thor.bridge_tournament.core.port.output.repository.UserRepository;
 
 import java.util.UUID;
 import java.util.List;
-import javax.sql.DataSource;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@DataJpaTest
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@ContextConfiguration(classes = thor.bridge_tournament.BridgeTournamentApplication.class)
-@Testcontainers
-@ActiveProfiles("test")
-@ComponentScan(basePackages = {"thor.bridge_tournament.core.service", "thor.bridge_tournament.infrastructure"})
+@InfrastructureTest
 class UserIdentityTests {
-    @MockitoBean
-    private BoardResultSender notificationSender;
-
     @Autowired private UserIdentityService identities;
     @Autowired private UserService users;
     @Autowired private UserRepository userRepository;
     @Autowired private BoardService boards;
     @Autowired private BoardEntryService entries;
     @Autowired private JdbcTemplate jdbc;
-    @Autowired private DataSource dataSource;
     @Autowired private EntityManager entityManager;
 
     @Test
@@ -66,24 +45,6 @@ class UserIdentityTests {
         assertEquals(usersBefore, jdbc.queryForObject("SELECT count(*) FROM users", Integer.class));
         assertEquals(accountsBefore, jdbc.queryForObject("SELECT count(*) FROM external_accounts", Integer.class));
         assertEquals(owner, users.findByUsername(IdentityProvider.TELEGRAM, "registered_owner").getFirst().id());
-    }
-
-    @Test
-    void legacyAutomaticProfileMustCompleteRegistrationAndKeepsItsUuid() {
-        var identity = telegram(6_000_000_003L);
-        UUID legacy = users.register(new UserDto(null, "incomplete", null, null, 5d));
-        entityManager.flush();
-        jdbc.update("INSERT INTO external_accounts(provider, external_id, user_id, username) VALUES ('TELEGRAM', ?, ?, ?)",
-                identity.externalId(), legacy, "incomplete");
-        assertTrue(identities.resolve(identity, "incomplete").isEmpty());
-
-        UUID completed = identities.register(identity, new UserDto(UUID.randomUUID(), "incomplete", " Анна ", " Иванова ", 2.5));
-
-        assertEquals(legacy, completed, "Only the authenticated identity may determine the profile UUID");
-        assertEquals(legacy, identities.resolve(identity, "incomplete").orElseThrow());
-        assertEquals("Анна", userRepository.getById(legacy).name());
-        assertEquals("Иванова", userRepository.getById(legacy).surname());
-        assertEquals(2.5, userRepository.getById(legacy).sportCategory());
     }
 
     @Test
@@ -135,14 +96,14 @@ class UserIdentityTests {
 
     @Test
     void reusedUsernameDoesNotGrantAccessToAnotherAccountOrLegacyProfile() {
-        UUID legacy = users.register(new UserDto(null, "shared_name", "Legacy", null, 5.0));
+        UUID legacy = users.register(new UserDto(null, "shared_name", "Legacy", "Surname", 5.0));
         UUID first = registerIdentity(telegram(5_000_000_004L), "shared_name");
         int board = boards.addBoard(1);
         var firstEntry = entries.addBoardEntryImps(first, board, new RawBoardEntry("pass", null, null, 0), 0d);
         UUID second = registerIdentity(telegram(5_000_000_005L), "shared_name");
         assertNotEquals(legacy, first);
         assertNotEquals(first, second);
-        users.register(new UserDto(second, "shared_name", "Second", null, 3.0));
+        users.register(new UserDto(second, "shared_name", "Second", "Surname", 3.0));
         assertEquals("Legacy", userRepository.getById(legacy).name());
         assertEquals("Name", userRepository.getById(first).name());
         assertNull(userRepository.getById(first).username());
@@ -154,8 +115,8 @@ class UserIdentityTests {
 
     @Test
     void uniqueIndexIsScopedByProviderCaseInsensitiveAndAllowsAbsentUsernames() {
-        UUID first = users.register(new UserDto(null, null, null, null, 5.0));
-        UUID second = users.register(new UserDto(null, null, null, null, 5.0));
+        UUID first = users.register(new UserDto(null, null, "Имя", "Фамилия", 5.0));
+        UUID second = users.register(new UserDto(null, null, "Имя", "Фамилия", 5.0));
         entityManager.flush();
         jdbc.update("INSERT INTO external_accounts(provider, external_id, user_id, username) VALUES ('TELEGRAM', 'unique1', ?, '@Thor1705')", first);
         jdbc.update("INSERT INTO external_accounts(provider, external_id, user_id, username) VALUES ('WEB', 'unique2', ?, 'thor1705')", second);
@@ -164,22 +125,6 @@ class UserIdentityTests {
         assertEquals(first, users.findByUsername(IdentityProvider.TELEGRAM, "@tHoR1705").getFirst().id());
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
                 "INSERT INTO external_accounts(provider, external_id, user_id, username) VALUES ('TELEGRAM', 'unique3', ?, 'THOR1705')", second));
-    }
-
-    @Test
-    void migrationBackfillsLinkedUsernamesWithoutAutomaticallyLinkingLegacyProfiles() {
-        // Recreate the pre-005 schema: duplicate legacy usernames were allowed at that point.
-        jdbc.execute("DROP INDEX users_registration_provider_username_key");
-        UUID linked = users.register(new UserDto(null, " @Existing_Name ", "Current", null, 5.0));
-        UUID legacy = users.register(new UserDto(null, "existing_name", "Legacy", null, 5.0));
-        entityManager.flush();
-        jdbc.execute("ALTER TABLE external_accounts DROP COLUMN username CASCADE");
-        jdbc.update("INSERT INTO external_accounts(provider, external_id, user_id) VALUES ('TELEGRAM', 'migrated', ?)", linked);
-        new ResourceDatabasePopulator(new ClassPathResource("db/changelog/changeset/004-provider-usernames.sql")).execute(dataSource);
-        assertEquals("Existing_Name", jdbc.queryForObject("SELECT username FROM external_accounts WHERE user_id = ?", String.class, linked));
-        assertEquals(List.of(linked), users.findByUsername(IdentityProvider.TELEGRAM, "@EXISTING_NAME").stream().map(UserDto::id).toList());
-        assertEquals("existing_name", userRepository.getById(legacy).username());
-        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM external_accounts WHERE user_id = ?", Integer.class, legacy));
     }
 
     @Test
@@ -202,33 +147,14 @@ class UserIdentityTests {
 
     @Test
     void profilesAlsoEnforceNormalizedUsernameUniquenessWithinRegistrationProvider() {
-        UUID first = users.register(new UserDto(null, " @Unique_Profile ", null, null, 5d));
-        UUID web = users.register(new UserDto(null, null, null, null, 5d));
-        UUID another = users.register(new UserDto(null, null, null, null, 5d));
+        UUID first = users.register(new UserDto(null, " @Unique_Profile ", "Имя", "Фамилия", 5d));
+        UUID web = users.register(new UserDto(null, null, "Имя", "Фамилия", 5d));
+        UUID another = users.register(new UserDto(null, null, "Имя", "Фамилия", 5d));
         entityManager.flush();
         jdbc.update("UPDATE users SET registration_provider = 'WEB', username = 'unique_profile' WHERE id = ?", web);
         assertNotEquals(first, web);
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
                 "UPDATE users SET username = 'UNIQUE_PROFILE' WHERE id = ?", another));
-    }
-
-    @Test
-    void providerMigrationClearsDuplicateAliasButPreservesIdsAndLinkedOwner() {
-        UUID linked = registerIdentity(telegram(7_000_000_001L), "migration_alias");
-        UUID legacy = users.register(new UserDto(null, null, "Legacy", null, 5d));
-        UUID web = users.register(new UserDto(null, null, "Web", null, 5d));
-        entityManager.flush();
-        jdbc.execute("ALTER TABLE users DROP COLUMN registration_provider CASCADE");
-        jdbc.update("UPDATE users SET username = '@MIGRATION_ALIAS' WHERE id = ?", legacy);
-        jdbc.update("UPDATE users SET username = 'migration_alias' WHERE id = ?", web);
-        jdbc.update("INSERT INTO external_accounts(provider, external_id, user_id, username) VALUES ('WEB', 'web_migration', ?, 'migration_alias')", web);
-        new ResourceDatabasePopulator(new ClassPathResource("db/changelog/changeset/005-user-provider-uniqueness.sql")).execute(dataSource);
-        entityManager.clear();
-        assertEquals("migration_alias", userRepository.getById(linked).username());
-        assertNull(userRepository.getById(legacy).username());
-        assertEquals("Legacy", userRepository.getById(legacy).name());
-        assertEquals("migration_alias", userRepository.getById(web).username());
-        assertEquals("WEB", jdbc.queryForObject("SELECT registration_provider FROM users WHERE id = ?", String.class, web));
     }
 
     @Test

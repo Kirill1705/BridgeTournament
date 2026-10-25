@@ -1,11 +1,12 @@
 package thor.bridge_tournament.presentation.telegram;
 
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.telegram.telegrambots.meta.api.methods.send.SendDocument;
@@ -17,6 +18,7 @@ import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
+import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 
 import java.nio.charset.StandardCharsets;
@@ -64,7 +66,7 @@ class BoardResultMessagesTests {
 
     @Test
     void protocolOnlyHasTheExistingScoreCaptionAndMeaningfulFilename() throws Exception {
-        messages.sendProtocol(client, chatId, result);
+        messages.sendProtocol(client, chatId, result, result.entry().writer().id());
         var document = ArgumentCaptor.forClass(SendDocument.class);
         verify(client).execute(document.capture());
         assertEquals(Long.toString(chatId), document.getValue().getChatId());
@@ -95,7 +97,7 @@ class BoardResultMessagesTests {
 
     @Test
     void fullResultComposesPlainEntryDetailsAndProtocolInOrderWithoutConfirmationButtons() throws Exception {
-        messages.sendFullResult(client, chatId, result);
+        messages.sendFullResult(client, chatId, result, result.entry().writer().id());
         var order = inOrder(client);
         var message = ArgumentCaptor.forClass(SendMessage.class);
         order.verify(client).execute(message.capture());
@@ -110,7 +112,7 @@ class BoardResultMessagesTests {
 
     @Test
     void standaloneCaptionKeepsDatabaseIdWhileFilenameUsesActualBoardNumber() throws Exception {
-        messages.sendProtocol(client, chatId, result, "Идентификатор сдачи", 107);
+        messages.sendProtocol(client, chatId, result, "Идентификатор сдачи", 107, result.entry().writer().id());
         var document = ArgumentCaptor.forClass(SendDocument.class);
         verify(client).execute(document.capture());
         assertTrue(document.getValue().getCaption().startsWith("Идентификатор сдачи: 107."));
@@ -120,9 +122,37 @@ class BoardResultMessagesTests {
     @Test
     void failedUploadAlsoDeletesTheTemporaryFileAndPropagatesDeliveryError() throws Exception {
         when(client.execute(any(SendDocument.class))).thenThrow(new TelegramApiException("simulated upload failure"));
-        assertThrows(TelegramApiException.class, () -> messages.sendProtocol(client, chatId, result));
+        assertThrows(TelegramApiException.class, () -> messages.sendProtocol(client, chatId, result, result.entry().writer().id()));
         assertEquals(1, files.size());
         assertTrue(files.stream().noneMatch(Files::exists));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"IMP, 6, 0, 6.00, false", "IMP, 6, 1, 6.00, false",
+            "IMP, 6, 2, -6.00, false", "IMP, -6, 3, 6.00, true", "IMP, 0, 2, 0.00, false",
+            "MP, 75, 0, 75.00, false", "MP, 75, 1, 75.00, false", "MP, 75, 2, 25.00, false",
+            "MP, 75, 3, 25.00, true", "MP, 100, 2, 0.00, false", "MP, 50, 3, 50.00, false",
+            "IMP, 6, 4, 6.00, false", "MP, 75, 4, 75.00, false"})
+    void captionUsesRecipientsSideWithoutChangingHtml(String countType, double nsPoints, int recipient,
+                                                     String expected, boolean full) throws Exception {
+        var players = java.util.stream.IntStream.range(0, 5)
+                .mapToObj(_ -> new UserDto(UUID.randomUUID(), null, "Анна", "Иванова", 5d)).toList();
+        var entry = new BoardEntryDto(entryId, result.entry().board(),
+                new PairDto(UUID.randomUUID(), players.get(0), players.get(1)),
+                new PairDto(UUID.randomUUID(), players.get(2), players.get(3)), players.get(0),
+                "4S", "N", "cK", 0, 420);
+        var protocol = java.util.Map.of(entry, nsPoints);
+        result = new PairBoardResult(entryId, countType, 420, nsPoints, protocol, entry);
+        if (full) {
+            messages.sendFullResult(client, chatId, result, players.get(recipient).id());
+        } else {
+            messages.sendProtocol(client, chatId, result, players.get(recipient).id());
+        }
+        var document = ArgumentCaptor.forClass(SendDocument.class);
+        verify(client).execute(document.capture());
+        assertEquals("Номер сдачи: 7. Очки: 420. " + countType + ": " + expected, document.getValue().getCaption());
+        verify(creator).create(same(protocol), eq(countType));
+        assertEquals(nsPoints, result.duplicatePoints());
     }
 
     @Test

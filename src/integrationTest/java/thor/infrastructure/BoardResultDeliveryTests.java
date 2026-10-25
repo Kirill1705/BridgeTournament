@@ -1,20 +1,11 @@
 package thor.infrastructure;
 
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import thor.bridge_tournament.core.port.output.BoardResultSender;
-
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
-import org.springframework.context.annotation.ComponentScan;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.ContextConfiguration;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.exception.BoardResultDeliveryException;
@@ -33,16 +24,8 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-@DataJpaTest
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@ContextConfiguration(classes = thor.bridge_tournament.BridgeTournamentApplication.class)
-@Testcontainers
-@ActiveProfiles("test")
-@ComponentScan(basePackages = {"thor.bridge_tournament.core.service", "thor.bridge_tournament.infrastructure"})
+@InfrastructureTest
 class BoardResultDeliveryTests {
-    @MockitoBean
-    private BoardResultSender notificationSender;
-
     @Autowired private UserService users;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;

@@ -39,6 +39,6 @@ public class RegisterCommandHandler implements CommandHandler{
 
     @Override
     public String getDescription() {
-        return "Зарегестрироваться в системе";
+        return "Зарегистрироваться";
     }
 }

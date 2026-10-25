@@ -37,6 +37,6 @@ public class AddTournamentBoardHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Добавить существующую сдачу в текущий турнир";
+        return "Добавить сдачу в турнир";
     }
 }

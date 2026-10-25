@@ -35,6 +35,6 @@ public class AddTournamentPlayerHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Записаться без пары, указав @username или фамилию судьи";
+        return "Записаться без партнёра";
     }
 }

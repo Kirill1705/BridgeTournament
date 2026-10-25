@@ -34,6 +34,6 @@ public class GetMovementCardHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Показать карточку движения своей пары по всем турам";
+        return "Моя карточка движения";
     }
 }

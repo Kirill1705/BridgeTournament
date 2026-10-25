@@ -2,6 +2,7 @@ package thor.bridge_tournament.core.port.input;
 
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryContextDto;
+import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
 import thor.bridge_tournament.core.port.dto.UserDto;
 
 import java.util.List;
@@ -21,6 +22,8 @@ public interface TournamentService {
     List<UserDto> getTds(UUID tdId);
 
     TournamentPlayers getAllPlayers(UUID tdId);
+
+    CurrentTournamentsDto getCurrentTournaments(UUID userId);
 
     TournamentEntryContextDto getBoardEntryContext(UUID playerId);
 

@@ -7,4 +7,11 @@
 !gradle/wrapper/gradle-wrapper.jar
 !gradle/wrapper/gradle-wrapper.properties
 !src/
-!src/**
+src/*
+!src/main/
+!src/main/**
+!build/
+build/*
+!build/libs/
+build/libs/*
+!build/libs/app.jar

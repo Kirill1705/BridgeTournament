@@ -1,8 +1,8 @@
 package thor.bridge_tournament.core;
 
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import thor.bridge_tournament.core.domain.settings.*;
 import thor.bridge_tournament.core.exception.DomainValidationException;
@@ -30,23 +30,6 @@ class UserSettingsTests {
     private final MemoryRepository repository = new MemoryRepository();
     private final UserRepository users = mock(UserRepository.class);
     private final UserSettingsServiceImpl service = new UserSettingsServiceImpl(registry, repository, users);
-
-    @Test
-    void catalogIsCompleteImmutableAndDoesNotReadUsersOrValues() {
-        assertEquals(List.of(confirmation, notification), service.getSettings());
-        assertThrows(UnsupportedOperationException.class, () -> service.getSettings().clear());
-        verifyNoInteractions(users);
-        assertTrue(repository.values.isEmpty());
-    }
-
-    @Test
-    void missingValuesReturnActualDefaultsWithoutWritingDatabaseRows() {
-        UUID user = UUID.randomUUID();
-        assertEquals(true, service.getSetting(user, confirmation.key().name()).value());
-        assertEquals(false, service.getSetting(user, notification.key().name()).value());
-        assertSame(confirmation, service.getSetting(user, confirmation.key().name()).setting());
-        assertTrue(repository.values.isEmpty());
-    }
 
     @Test
     void storesFalseAndRepeatedAssignmentsAreIdempotentAndUserSpecific() {

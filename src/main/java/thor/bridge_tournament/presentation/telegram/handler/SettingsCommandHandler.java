@@ -31,6 +31,6 @@ public class SettingsCommandHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Пользовательские настройки";
+        return "Мои настройки";
     }
 }

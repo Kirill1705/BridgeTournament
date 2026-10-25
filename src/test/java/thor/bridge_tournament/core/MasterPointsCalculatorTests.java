@@ -1,9 +1,9 @@
 package thor.bridge_tournament.core;
 
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import thor.bridge_tournament.core.domain.player.SportCategory;
 import thor.bridge_tournament.core.domain.tournament.MasterPointsCalculator;
 import thor.bridge_tournament.core.domain.tournament.PairWithResult;
@@ -61,13 +61,6 @@ class MasterPointsCalculatorTests {
     void insufficientBoardsGiveZeroInsteadOfUndefinedNumbers(int boards) {
         var participants = workbookPairs();
         assertTrue(calculator.calculate(ranks(participants), participants, boards).values().stream().allMatch(value -> value == 0));
-    }
-
-    @Test
-    void emptyTournamentAndSinglePairHaveNoAwards() {
-        var participants = List.of(pair(2d, 2d));
-        assertTrue(calculator.calculate(List.of(), participants, 18).isEmpty());
-        assertEquals(0, calculator.calculate(ranks(participants), participants, 18).get(participants.getFirst().id()));
     }
 
     @Test

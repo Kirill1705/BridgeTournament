@@ -21,6 +21,7 @@ import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.telegram.handler.CommandHandler;
 
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +33,8 @@ import java.util.stream.Collectors;
 @Component
 @RequiredArgsConstructor
 public class TelegramCommandMenu {
+    private static final List<String> COMMAND_ORDER = List.of("addtournamententry", "nextround", "movementcard",
+            "addtournamententrybytd", "tournamentresults", "tournamentprotocols", "help", "settings");
     private static final List<String> DIRECTOR_COMMANDS = List.of("addtd", "addtournamententrybytd", "addtournamentpair",
             "movementcardbytd", "finishtournament", "preliminaryresults", "removeplayer", "starttournament",
             "tournamentprotocols", "tournamentresults");
@@ -41,7 +44,8 @@ public class TelegramCommandMenu {
     private Map<String, String> descriptions = Map.of();
 
     public void initialize(TelegramClient client, List<CommandHandler> handlers) {
-        descriptions = handlers.stream().collect(Collectors.toMap(CommandHandler::getName, CommandHandler::getDescription,
+        descriptions = handlers.stream().collect(Collectors.toMap(CommandHandler::getName,
+                handler -> TournamentMessages.shorten(handler.getDescription(), 35),
                 (first, second) -> first));
         try {
             client.execute(SetMyCommands.builder().commands(commands(commandNames(UserTournamentContextDto.unregistered())))
@@ -113,9 +117,9 @@ public class TelegramCommandMenu {
         if (!playing && !directing) {
             names.addAll(List.of("joinwithoutpartner", "join", "create"));
         }
-        if (playing) {
+        if (playing || player != null && player.status() == TournamentStatus.PRELIMINARY_RESULTS) {
             names.add("addtournamententry");
-            if (player.withMovement()) {
+            if (playing && player.withMovement()) {
                 names.addAll(List.of("nextround", "movementcard"));
             }
         }
@@ -125,7 +129,10 @@ public class TelegramCommandMenu {
         if (resultsAvailable(player) || resultsAvailable(director)) {
             names.addAll(List.of("tournamentprotocols", "tournamentresults"));
         }
-        return List.copyOf(names);
+        return names.stream().sorted(Comparator.comparingInt(name -> {
+            int index = COMMAND_ORDER.indexOf(name);
+            return index < 0 ? COMMAND_ORDER.size() : index;
+        })).toList();
     }
 
     private static boolean resultsAvailable(TournamentContextDto tournament) {

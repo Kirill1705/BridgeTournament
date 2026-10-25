@@ -45,6 +45,6 @@ public class AddBoardHandler implements CommandHandler{
 
     @Override
     public String getDescription() {
-        return "Добавить сдачу в систему и получить её идентификатор";
+        return "Добавить сдачу";
     }
 }

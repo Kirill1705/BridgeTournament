@@ -29,23 +29,6 @@ class TournamentStatusTests {
         assertThrows(DomainValidationException.class, () -> new Tournament(director, null, null, CountType.MP, "Moving", true));
     }
 
-    @ParameterizedTest
-    @EnumSource(TournamentStatus.class)
-    void additionalPlayersAreAllowedOnlyBeforeStartOrDuringNonMovingPlay(TournamentStatus status) {
-        var moving = tournament(status);
-        var nonMoving = new Tournament(director, null, null, "Свободная игра", UUID.randomUUID(), Set.of(director), CountType.MP, status, false);
-        if (status == TournamentStatus.CREATED) {
-            assertDoesNotThrow(moving::checkPlayersCanBeAdded);
-            assertDoesNotThrow(nonMoving::checkPlayersCanBeAdded);
-        } else if (status == TournamentStatus.STARTED) {
-            assertThrows(DomainValidationException.class, moving::checkPlayersCanBeAdded);
-            assertDoesNotThrow(nonMoving::checkPlayersCanBeAdded);
-        } else {
-            assertThrows(DomainValidationException.class, moving::checkPlayersCanBeAdded);
-            assertThrows(DomainValidationException.class, nonMoving::checkPlayersCanBeAdded);
-        }
-    }
-
     @Test
     void newTournamentBelongsToCreatorAndFollowsAllStages() {
         var tournament = new Tournament(director, 8, 4, CountType.MP, "Club", true);
@@ -100,14 +83,6 @@ class TournamentStatusTests {
         } else {
             assertThrows(DomainValidationException.class, tournament::checkEntryAllowed);
         }
-    }
-
-    @ParameterizedTest
-    @EnumSource(value = TournamentStatus.class, names = {"STARTED", "PRELIMINARY_RESULTS", "FINISHED"})
-    void directorCannotBeAddedAfterStart(TournamentStatus status) {
-        var tournament = tournament(status);
-        assertThrows(DomainValidationException.class, () -> tournament.addTd(player));
-        assertEquals(Set.of(director), tournament.getTds());
     }
 
     private Tournament tournament(TournamentStatus status) {

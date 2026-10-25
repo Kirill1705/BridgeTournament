@@ -43,9 +43,12 @@ public class BoardEntryConfirmationHandler {
             return;
         }
         var decision = parsed.get();
+        log.info("board_entry_decision entry_id={} revision={} action={} user_id={} telegram_user_id={}",
+                decision.entryId(), decision.revision(), decision.action(), userId.get(), sender.getId());
         var outcome = decision.action() == BoardEntryConfirmationCallback.Action.CONFIRM
                 ? confirmations.confirm(userId.get(), decision.entryId(), decision.revision())
                 : confirmations.reject(userId.get(), decision.entryId(), decision.revision());
+        log.info("board_entry_decision_result entry_id={} user_id={} outcome={}", decision.entryId(), userId.get(), outcome);
         try {
             client.execute(EditMessageReplyMarkup.builder().chatId(TelegramUtils.getChatId(update))
                     .messageId(callback.getMessage().getMessageId()).replyMarkup(null).build());

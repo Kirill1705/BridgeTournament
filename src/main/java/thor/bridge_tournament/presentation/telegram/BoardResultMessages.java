@@ -16,24 +16,25 @@ import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 
 import java.util.Locale;
 import java.util.Optional;
+import java.util.UUID;
 
 @RequiredArgsConstructor
 public class BoardResultMessages {
     private final HtmlProtocolCreator protocolCreator;
 
-    public void sendProtocol(TelegramClient client, long chatId, PairBoardResult result) throws TelegramApiException {
-        sendProtocol(client, chatId, result, "Номер сдачи", requireEntry(result).board().number());
+    public void sendProtocol(TelegramClient client, long chatId, PairBoardResult result, UUID userId) throws TelegramApiException {
+        sendProtocol(client, chatId, result, "Номер сдачи", requireEntry(result).board().number(), userId);
     }
 
     public void sendProtocol(TelegramClient client, long chatId, PairBoardResult result,
-                             String boardLabel, int boardNumber) throws TelegramApiException {
+                             String boardLabel, int boardNumber, UUID userId) throws TelegramApiException {
         requireApproved(result);
         int fileBoardNumber = findEntry(result).map(entry -> entry.board().number()).orElse(boardNumber);
         var file = protocolCreator.create(result.protocol(), result.countType());
         try {
             client.execute(SendDocument.builder().chatId(chatId)
                     .caption(String.format(Locale.ROOT, "%s: %d. Очки: %d. %s: %.2f",
-                            boardLabel, boardNumber, result.points(), result.countType(), result.duplicatePoints()))
+                            boardLabel, boardNumber, result.points(), result.countType(), duplicatePointsFor(result, userId)))
                     .document(new InputFile(file, "board-" + fileBoardNumber + "-protocol.html")).build());
         } finally {
             if (!file.delete()) {
@@ -51,10 +52,19 @@ public class BoardResultMessages {
                 .replyMarkup(keyboard).build());
     }
 
-    public void sendFullResult(TelegramClient client, long chatId, PairBoardResult result) throws TelegramApiException {
+    public void sendFullResult(TelegramClient client, long chatId, PairBoardResult result, UUID userId) throws TelegramApiException {
         requireApproved(result);
         client.execute(SendMessage.builder().chatId(chatId).text(formatEntry(requireEntry(result))).build());
-        sendProtocol(client, chatId, result);
+        sendProtocol(client, chatId, result, userId);
+    }
+
+    private double duplicatePointsFor(PairBoardResult result, UUID userId) {
+        var ew = requireEntry(result).ew();
+        double points = result.duplicatePoints();
+        if (ew != null && (ew.firstPlayer().id().equals(userId) || ew.secondPlayer().id().equals(userId))) {
+            points = "MP".equals(result.countType()) ? 100d - points : -points;
+        }
+        return points == 0d ? 0d : points;
     }
 
     public void sendRejection(TelegramClient client, long chatId, BoardEntryDto entry) throws TelegramApiException {

@@ -75,7 +75,7 @@ public class Tournament {
     }
 
     public void addTd(UUID tdId) {
-        checkCreated();
+        checkParticipantsCanBeChanged();
         tds.add(tdId);
     }
 
@@ -92,8 +92,12 @@ public class Tournament {
     }
 
     public void checkPlayersCanBeAdded() {
+        checkParticipantsCanBeChanged();
+    }
+
+    public void checkParticipantsCanBeChanged() {
         if (status != TournamentStatus.CREATED && !(status == TournamentStatus.STARTED && !withMovement)) {
-            throw new DomainValidationException("Добавлять участников можно в CREATED, а в турнир без движения — также в STARTED. Сейчас: " + status);
+            throw new DomainValidationException("Менять состав участников и судей можно в CREATED, а в турнире без движения — также в STARTED. Сейчас: " + status);
         }
     }
 
