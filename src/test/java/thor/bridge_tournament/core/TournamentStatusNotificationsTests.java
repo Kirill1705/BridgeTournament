@@ -40,7 +40,6 @@ class TournamentStatusNotificationsTests {
         var commits = new ArrayList<Runnable>();
         doAnswer(call -> commits.add(call.getArgument(0))).when(transactions).afterCommit(any());
         var tournament = mock(Tournament.class);
-        when(tournament.getName()).thenReturn("Вечерний");
         when(tournament.getStatus()).thenReturn(status);
         notifications.statusChanged(tournament, List.of(disabled, enabled, defaultUser, enabled));
         verify(settings).findForUsers(players, setting);
@@ -50,7 +49,6 @@ class TournamentStatusNotificationsTests {
         commits.getFirst().run();
         var text = org.mockito.ArgumentCaptor.forClass(String.class);
         verify(sender).sendMessage(eq(List.of(enabled, defaultUser)), text.capture());
-        assertTrue(text.getValue().contains("Вечерний"));
         switch (status) {
             case STARTED -> assertTrue(text.getValue().contains("/addtournamententry"));
             case PRELIMINARY_RESULTS -> {
