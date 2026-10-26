@@ -7,6 +7,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 public class MedianImpsCalculator implements BoardCalculator {
+    @lombok.Getter
     private final double throwAway;
     private final ImpTranslationScale translationScale;
 

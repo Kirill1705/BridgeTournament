@@ -14,6 +14,9 @@ import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
+import thor.bridge_tournament.core.port.dto.board.LastBoardEntryDto;
+import thor.bridge_tournament.core.domain.tournament.MedianImpsCalculator;
+import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
@@ -64,9 +67,20 @@ public class BoardEntryManager {
                 entry.lead(), entry.result(), boardEntry.getPoints(), status, revision);
         var entries = status == BoardEntryStatus.DRAFT ? List.<BoardEntryDto>of() : boardEntryRepository.findByBoardId(boardId);
         var result = BoardEntryResults.calculate(saved, entries, calculator, countType);
+        boardEntryRepository.recordSubmission(userId, new LastBoardEntryDto(newBoardEntryId, revision, countType,
+                calculator instanceof MedianImpsCalculator imps ? imps.getThrowAway() : 0, !allowConfirmation));
         if (status == BoardEntryStatus.DRAFT) {
             workflow.afterDraftSaved(result, confirmers);
         }
         return result;
+    }
+
+    public PairBoardResult finishTournamentEntry(Tournament tournament, PairBoardResult result) {
+        var entries = result.status() == BoardEntryStatus.DRAFT ? List.<BoardEntryDto>of()
+                : boardEntryRepository.findByTournamentId(tournament.getUuid()).stream()
+                        .filter(record -> record.board().id().equals(result.entry().board().id())).toList();
+        var calculated = BoardEntryResults.calculate(result.entry(), entries, tournament.getCountType().createCalculator(), result.countType());
+        workflow.afterSaved(calculated);
+        return calculated;
     }
 }

@@ -2,24 +2,33 @@ package thor.bridge_tournament.presentation.telegram;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.io.TempDir;
 import org.telegram.telegrambots.meta.api.methods.send.SendDocument;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentEntryConflictException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
+import thor.bridge_tournament.core.port.dto.board.BoardDto;
+import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryConflictDto;
 import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
 import thor.bridge_tournament.core.port.input.TournamentService;
+import thor.bridge_tournament.core.port.input.TournamentEntryOptionsService;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 import thor.bridge_tournament.presentation.telegram.handler.AddTournamentEntryByTdHandler;
 import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
+import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -40,6 +49,7 @@ class TournamentDirectorEntryCommandsTests {
     private final UserDto first = user("first");
     private final UserDto partner = user("partner");
     private final UserDto second = user("second");
+    private final TournamentEntryOptionsService options = mock(TournamentEntryOptionsService.class);
     private final TournamentService tournaments = mock(TournamentService.class);
     private final TournamentBoardEntryService entries = mock(TournamentBoardEntryService.class);
     private final UserIdentityService identities = mock(UserIdentityService.class);
@@ -49,6 +59,7 @@ class TournamentDirectorEntryCommandsTests {
 
     @BeforeEach
     void defaults() throws Exception {
+        when(options.isDirectorTournamentWithMovement(td.id())).thenReturn(true);
         when(tournaments.getTds(td.id())).thenReturn(List.of(td));
         when(tournaments.getAllPlayers(td.id())).thenReturn(new TournamentPlayers(List.of(), List.of(
                 new PairDto(UUID.randomUUID(), first, partner), new PairDto(UUID.randomUUID(), second, user("other")))));
@@ -105,6 +116,98 @@ class TournamentDirectorEntryCommandsTests {
     }
 
     @Test
+    void freeTournamentAsksBoardFirstAndOffersPairsInsteadOfIndividualPlayers() throws Exception {
+        when(options.isDirectorTournamentWithMovement(td.id())).thenReturn(false);
+        var pairs = tournaments.getAllPlayers(td.id()).pairs();
+        clearInvocations(tournaments);
+        when(options.getAvailablePairsByTd(td.id(), 1, null)).thenReturn(pairs);
+        when(options.getAvailablePairsByTd(td.id(), 1, first.id())).thenReturn(List.of(pairs.getLast()));
+        var session = handler().handle(message("/addtournamententrybytd"), client, td.id()).orElseThrow();
+        verify(options, never()).getAvailablePairsByTd(any(), anyInt(), any());
+        assertFalse(session.handleMessage(message("1"), client));
+        assertFalse(session.handleMessage(button(selectionButton(client, ":pair:" + pairs.getFirst().id())), client));
+        // A username of either member selects the same pair and passes its first player's UUID.
+        assertFalse(session.handleMessage(message("@other"), client));
+        assertFalse(session.handleMessage(button("pass"), client));
+        assertTrue(session.handleMessage(button("ok"), client));
+        verify(entries).addTournamentBoardEntryByTd(td.id(), 1, new RawBoardEntry("pass", null, null, 0), first.id(), second.id());
+        verify(tournaments, never()).getAllPlayers(any());
+        verify(options).getAvailablePairsByTd(td.id(), 1, first.id());
+    }
+
+    @Test
+    void changedConflictIsShownAgainAndOldYesButtonCannotConfirmTheNewSnapshot() throws Exception {
+        var old = conflict();
+        var fresh = conflict();
+        when(entries.addTournamentBoardEntryByTd(eq(td.id()), eq(1), any(), eq(first.id()), eq(second.id()), eq(old.getConflicts())))
+                .thenThrow(fresh);
+        when(entries.addTournamentBoardEntryByTd(eq(td.id()), eq(1), any(), eq(first.id()), eq(second.id()), eq(fresh.getConflicts())))
+                .thenReturn(new PairBoardResult(UUID.randomUUID(), "MP", 0, 50, Map.of()));
+        var session = conflictingSession(old);
+        String oldYes = replacementButton("yes");
+        assertFalse(session.handleMessage(button(oldYes), client));
+        String newYes = replacementButton("yes");
+        assertNotEquals(oldYes, newYes);
+        var edited = org.mockito.ArgumentCaptor.forClass(EditMessageText.class);
+        verify(client, atLeastOnce()).execute(edited.capture());
+        assertTrue(edited.getValue().getText().contains("Конфликтующие встречи изменились"));
+        assertFalse(session.handleMessage(button(oldYes), client));
+        verify(entries, never()).addTournamentBoardEntryByTd(any(), anyInt(), any(), any(), any(), eq(fresh.getConflicts()));
+        assertTrue(session.handleMessage(button(newYes), client));
+        verify(entries).addTournamentBoardEntryByTd(td.id(), 1, new RawBoardEntry("pass", null, null, 0), first.id(), second.id(), fresh.getConflicts());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void conflictShowsMeetingSidesAndAuthorAndReplacementRequiresYes(boolean confirm) throws Exception {
+        var conflict = conflict();
+        when(entries.addTournamentBoardEntryByTd(eq(td.id()), eq(1), any(), eq(first.id()), eq(second.id()), eq(conflict.getConflicts())))
+                .thenReturn(new PairBoardResult(UUID.randomUUID(), "MP", 0, 50, Map.of()));
+        var session = conflictingSession(conflict);
+        var edited = org.mockito.ArgumentCaptor.forClass(EditMessageText.class);
+        verify(client, atLeastOnce()).execute(edited.capture());
+        assertTrue(edited.getValue().getText().contains(conflict.getMessage()));
+        assertTrue(edited.getValue().getText().contains("Автор: Петров Пётр"));
+        assertEquals(List.of("Да", "Нет"), edited.getValue().getReplyMarkup().getKeyboard().stream().flatMap(List::stream)
+                .map(button -> button.getText()).toList());
+        assertFalse(session.handleMessage(button("ok"), client));
+        assertTrue(session.handleMessage(button(replacementButton(confirm ? "yes" : "no")), client));
+        verify(entries, times(confirm ? 1 : 0)).addTournamentBoardEntryByTd(td.id(), 1,
+                new RawBoardEntry("pass", null, null, 0), first.id(), second.id(), conflict.getConflicts());
+    }
+
+    private UserSession conflictingSession(TournamentEntryConflictException conflict) throws Exception {
+        when(options.isDirectorTournamentWithMovement(td.id())).thenReturn(false);
+        var pairs = tournaments.getAllPlayers(td.id()).pairs();
+        when(options.getAvailablePairsByTd(td.id(), 1, null)).thenReturn(pairs);
+        when(options.getAvailablePairsByTd(td.id(), 1, first.id())).thenReturn(List.of(pairs.getLast()));
+        when(entries.addTournamentBoardEntryByTd(eq(td.id()), eq(1), any(), eq(first.id()), eq(second.id()))).thenThrow(conflict);
+        var session = handler().handle(message("/addtournamententrybytd"), client, td.id()).orElseThrow();
+        assertFalse(session.handleMessage(message("1"), client));
+        assertFalse(session.handleMessage(button(selectionButton(client, ":pair:" + pairs.getFirst().id())), client));
+        assertFalse(session.handleMessage(button(selectionButton(client, ":pair:" + pairs.getLast().id())), client));
+        assertFalse(session.handleMessage(button("pass"), client));
+        assertFalse(session.handleMessage(button("ok"), client));
+        return session;
+    }
+
+    private TournamentEntryConflictException conflict() {
+        var pairs = tournaments.getAllPlayers(td.id()).pairs();
+        var author = new UserDto(UUID.randomUUID(), null, "Пётр", "Петров", 5d);
+        var entry = new BoardEntryDto(UUID.randomUUID(), new BoardDto(107, 1, "N", "-"), pairs.getFirst(), pairs.getLast(),
+                author, "4S", "N", "CK", 0, 420);
+        return new TournamentEntryConflictException(1, List.of(new TournamentEntryConflictDto(UUID.randomUUID(),
+                entry.ns(), entry.ew(), entry)));
+    }
+
+    private String replacementButton(String action) {
+        return mockingDetails(client).getInvocations().stream().map(call -> call.getArgument(0))
+                .filter(EditMessageText.class::isInstance).map(EditMessageText.class::cast).toList().getLast()
+                .getReplyMarkup().getKeyboard().stream().flatMap(List::stream).map(button -> button.getCallbackData())
+                .filter(data -> data.endsWith(":replace:" + action)).findFirst().orElseThrow();
+    }
+
+    @Test
     void playerWithoutDirectorTournamentCannotStartTheCommand() {
         when(tournaments.getTds(first.id())).thenThrow(new TournamentNotFoundException(first.id()));
         assertThrows(TournamentNotFoundException.class, () -> handler().handle(message("/addtournamententrybytd"), client, first.id()));
@@ -112,7 +215,7 @@ class TournamentDirectorEntryCommandsTests {
     }
 
     private AddTournamentEntryByTdHandler handler() {
-        return new AddTournamentEntryByTdHandler(entries, tournaments);
+        return new AddTournamentEntryByTdHandler(entries, tournaments, options);
     }
 
     private Update select(UserDto user) {
@@ -125,5 +228,5 @@ class TournamentDirectorEntryCommandsTests {
         return update;
     }
 
-    private UserDto user(String username) { return new UserDto(UUID.randomUUID(), username, null, null, 5d); }
+    private UserDto user(String username) { return new UserDto(UUID.randomUUID(), username, "Иван", "Иванов", 5d); }
 }

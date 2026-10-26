@@ -3,13 +3,20 @@ package thor.bridge_tournament.core.port.output.repository;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 
 import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface TournamentNodeRepository {
+    List<TournamentNode> findByBoardNumber(UUID tournamentId, int boardNumber);
+
+    Set<UUID> findPlayedPairIds(UUID tournamentId, int boardNumber);
+
     void addNodes(List<TournamentNode> nodes);
 
     TournamentNode saveNode(TournamentNode node);
+
+    void removeBoard(UUID nodeId, int boardNumber);
 
     List<TournamentNode> getAllMovementsForPlayer(UUID playerId, UUID tournamentId);
 

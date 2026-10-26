@@ -8,6 +8,7 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.input.MovementService;
 import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
 import thor.bridge_tournament.core.port.input.TournamentService;
+import thor.bridge_tournament.core.port.input.TournamentEntryOptionsService;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
@@ -25,6 +26,7 @@ public class AddTournamentEntryHandler implements CommandHandler {
     private final TournamentBoardEntryService service;
     private final MovementService movements;
     private final TournamentService tournaments;
+    private final TournamentEntryOptionsService options;
 
     @Override
     public boolean canHandle(String command) {
@@ -38,7 +40,7 @@ public class AddTournamentEntryHandler implements CommandHandler {
             TournamentMessages.send(client, TelegramUtils.getChatId(update), "В турнире пока нет другой пары для ввода результата.");
             return Optional.empty();
         }
-        return Optional.of(new AddTournamentEntrySession(update, client, service, movements, userId, context));
+        return Optional.of(new AddTournamentEntrySession(update, client, service, movements, userId, context, options));
     }
 
     @Override

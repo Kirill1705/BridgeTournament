@@ -4,38 +4,38 @@ import lombok.RequiredArgsConstructor;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
-import thor.bridge_tournament.core.port.dto.UserDto;
+import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.presentation.telegram.session.SessionWithState;
 import thor.bridge_tournament.presentation.telegram.session.state.SessionState;
 import thor.bridge_tournament.presentation.telegram.session.state.entry.data.AddEntryData;
-import thor.bridge_tournament.presentation.telegram.session.state.tournament.UserSelectionButtons;
-import thor.bridge_tournament.presentation.telegram.TournamentMessages;
+import thor.bridge_tournament.presentation.telegram.session.state.tournament.PairSelectionInput;
 
 import java.util.List;
 
 @RequiredArgsConstructor
 public class AddTournamentEntryOpponentState implements SessionState<AddEntryData> {
-    private final List<UserDto> opponents;
-    private final UserSelectionButtons buttons = new UserSelectionButtons();
+    private final List<PairDto> opponents;
+    private final SessionState<AddEntryData> boardState;
+    private final PairSelectionInput buttons = new PairSelectionInput();
 
     @Override
     public void sendInfo(TelegramClient client, long chatId, AddEntryData data) throws TelegramApiException {
         buttons.sendInfo(client, chatId, "Ваша пара: " + data.getPairSide()
-                + ". Выберите любого игрока пары соперников из участников турнира.", TournamentMessages.sortedUsers(opponents));
+                + ". Сдача " + data.getBoardNumber() + ". Выберите пару соперников.", opponents);
     }
 
     @Override
     public boolean handle(Update update, TelegramClient client, SessionWithState<AddEntryData> session) throws TelegramApiException {
-        var selection = buttons.handle(update, client, TournamentMessages.sortedUsers(opponents));
+        var selection = buttons.handle(update, client, opponents);
         if (selection.cancelled()) {
             session.getData().setCancelled(true);
             return true;
         }
-        if (selection.user() == null) {
+        if (selection.value() == null) {
             return false;
         }
-        session.getData().setOpponent(selection.user());
-        session.updateState(new AddEntryBoardIdState());
+        session.getData().setOpponent(selection.value().firstPlayer());
+        session.updateState(new ContractAddEntryState(boardState));
         return false;
     }
 }

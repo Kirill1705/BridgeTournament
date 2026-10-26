@@ -21,6 +21,17 @@ import java.util.List;
 @Configuration
 public class ServiceConfig {
     @Bean
+    public BoardEntryEditService boardEntryEditService(BoardEntryManager manager, TransactionalManager transactions) {
+        return new BoardEntryEditServiceImpl(manager, transactions);
+    }
+
+    @Bean
+    public TournamentEntryOptionsService tournamentEntryOptionsService(CurrentTournamentManager current,
+            PairRepository pairs, TournamentNodeRepository nodes, TransactionalManager transactions) {
+        return new TournamentEntryOptionsServiceImpl(current, pairs, nodes, transactions);
+    }
+
+    @Bean
     public BoardEntryWorkflow boardEntryWorkflow(UserSettingsRepository settings,
                                                 UserSettingsRegistry registry, @Lazy BoardResultSender sender,
                                                 TransactionalManager transactions) {

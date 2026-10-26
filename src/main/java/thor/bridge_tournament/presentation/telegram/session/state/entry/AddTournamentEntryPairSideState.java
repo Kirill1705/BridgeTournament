@@ -9,20 +9,18 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKe
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.board.PairSide;
-import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.presentation.telegram.session.SessionWithState;
 import thor.bridge_tournament.presentation.telegram.session.state.SessionState;
 import thor.bridge_tournament.presentation.telegram.session.state.entry.data.AddEntryData;
 
-import java.util.List;
 import java.util.UUID;
 
 public class AddTournamentEntryPairSideState implements SessionState<AddEntryData> {
-    private final List<UserDto> opponents;
+    private final SessionState<AddEntryData> nextState;
     private final String token = UUID.randomUUID().toString().substring(0, 8) + ":side:";
 
-    public AddTournamentEntryPairSideState(List<UserDto> opponents) {
-        this.opponents = opponents;
+    public AddTournamentEntryPairSideState(SessionState<AddEntryData> nextState) {
+        this.nextState = nextState;
     }
 
     @Override
@@ -32,7 +30,7 @@ public class AddTournamentEntryPairSideState implements SessionState<AddEntryDat
                 InlineKeyboardButton.builder().text("EW").callbackData(token + "EW").build()))
                 .keyboardRow(new InlineKeyboardRow(InlineKeyboardButton.builder().text("Отмена").callbackData(token + "cancel").build())).build();
         client.execute(SendMessage.builder().chatId(chatId).text("Турнир без движения. Выберите сторону своей пары.\n"
-                + "Соперники займут противоположную сторону. Для исправления ранее введённого результата выберите прежнюю сторону.\nОтмена: /cancel.")
+                + "Соперники займут противоположную сторону. При повторном вводе после отклонения выберите прежнюю сторону.\nОтмена: /cancel.")
                 .replyMarkup(keyboard).build());
     }
 
@@ -52,7 +50,7 @@ public class AddTournamentEntryPairSideState implements SessionState<AddEntryDat
             return false;
         }
         session.getData().setPairSide(value.equals(token + "NS") ? PairSide.NS : PairSide.EW);
-        session.updateState(new AddTournamentEntryOpponentState(opponents));
+        session.updateState(nextState);
         return false;
     }
 }

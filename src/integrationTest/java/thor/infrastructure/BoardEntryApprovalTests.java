@@ -13,6 +13,7 @@ import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.core.domain.settings.SettingKey;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.TournamentEntryConflictException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.*;
 import thor.bridge_tournament.core.port.input.*;
@@ -43,6 +44,8 @@ class BoardEntryApprovalTests {
     @Autowired private BoardEntryService standalone;
     @Autowired private BoardService boards;
     @Autowired private BoardEntryConfirmationService confirmations;
+    @Autowired private BoardEntryEditService edits;
+    @Autowired private TournamentEntryOptionsService options;
     @Autowired private TournamentResultService results;
     @Autowired private CurrentTournamentRepository current;
     @Autowired private BoardEntryRepository entryRepository;
@@ -76,6 +79,108 @@ class BoardEntryApprovalTests {
         tournaments.addPair(td, east, west);
         tournaments.startTournament(td);
         clearInvocations(sender);
+    }
+
+    @Test
+    void directorReplacementSoftDeletesDraftAndMakesItsOldConfirmationButtonsHarmless() {
+        setting(east, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
+        var draft = write();
+        UUID firstNewOpponent = user();
+        UUID secondNewOpponent = user();
+        tournaments.addPair(td, firstNewOpponent, secondNewOpponent);
+        var conflict = assertThrows(TournamentEntryConflictException.class, () -> entries.addTournamentBoardEntryByTd(
+                td, 1, raw, north, firstNewOpponent));
+        clearInvocations(sender);
+        var replacement = entries.addTournamentBoardEntryByTd(td, 1, raw, north, firstNewOpponent, conflict.getConflicts());
+        assertEquals(BoardEntryStatus.APPROVED, replacement.status());
+        assertEquals(true, jdbc.queryForObject("SELECT removed FROM board_entries WHERE id = ?", Boolean.class, draft.entryId()));
+        assertEquals(BoardEntryConfirmationOutcome.ALREADY_PROCESSED, confirmations.confirm(east, draft.entryId(), draft.revision()));
+        verify(sender).sendProtocol(eq(td), argThat(result -> result.entryId().equals(replacement.entryId())));
+        verify(sender, never()).requestConfirmation(any(), any());
+        assertEquals(1, entryRepository.findByTournamentId(tournamentId).size());
+    }
+
+    @Test
+    void fixReusesApprovalWorkflowAndInvalidatesOldButtonsWithoutCreatingAnotherEntry() {
+        setting(east, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
+        setting(west, SettingKey.NOTIFY_OWN_BOARD_RESULTS, true);
+        var original = write();
+        assertTrue(options.getAvailableOpponents(north, 1).isEmpty(), "Drafts reserve both pairs too");
+        assertEquals(BoardEntryConfirmationOutcome.APPROVED, confirmations.confirm(east, original.entryId(), original.revision()));
+        var snapshot = edits.getLastEntry(north);
+        assertEquals(original.entryId(), snapshot.entry().id());
+        clearInvocations(sender);
+        var fixed = edits.updateLastEntry(north, original.entryId(), snapshot.entry().revision(), new RawBoardEntry("3NT", "E", "H10", -1));
+        assertEquals(original.entryId(), fixed.entryId());
+        assertEquals(original.revision() + 1, fixed.revision());
+        assertEquals(BoardEntryStatus.DRAFT, fixed.status());
+        verify(sender).requestConfirmation(eq(east), argThat(result -> result.revision() == fixed.revision()));
+        verify(sender, never()).sendProtocol(any(), any());
+        assertThrows(DomainValidationException.class, () -> confirmations.confirm(east, original.entryId(), original.revision()));
+        assertThrows(DomainValidationException.class, () -> edits.updateLastEntry(north, original.entryId(), original.revision(), raw));
+        assertEquals(BoardEntryConfirmationOutcome.APPROVED, confirmations.confirm(east, fixed.entryId(), fixed.revision()));
+        verify(sender).sendProtocol(eq(north), argThat(result -> result.entryId().equals(original.entryId())));
+        verify(sender).sendFullResult(eq(west), any());
+        assertEquals(1, entryRepository.findByTournamentId(tournamentId).size());
+    }
+
+    @Test
+    void fixTracksLatestSubmissionAcrossStandaloneAndTournamentInputAndNotApprovals() {
+        int board = boards.addBoard(19);
+        standaloneBoards.add(board);
+        var simple = standalone.addBoardEntryImps(north, board, raw, 0.2);
+        standaloneEntries.add(simple.entryId());
+        assertEquals(0.2, entryRepository.findLastSubmission(north).orElseThrow().impTrimFraction());
+        setting(east, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
+        var tournament = write();
+        var oldDialog = edits.getLastEntry(north);
+        assertTrue(oldDialog.tournamentEntry());
+        standalone.addBoardEntryImps(north, board, raw, 0.2);
+        confirmations.confirm(east, tournament.entryId(), tournament.revision());
+        var latest = edits.getLastEntry(north);
+        assertEquals(simple.entryId(), latest.entry().id());
+        assertEquals("IMP", latest.countType());
+        assertFalse(latest.tournamentEntry());
+        assertThrows(DomainValidationException.class, () -> edits.updateLastEntry(north,
+                oldDialog.entry().id(), oldDialog.entry().revision(), raw));
+        var fixed = edits.updateLastEntry(north, latest.entry().id(), latest.entry().revision(), new RawBoardEntry("pass", null, null, 0));
+        assertEquals(simple.entryId(), fixed.entryId());
+        assertEquals("IMP", fixed.countType());
+        assertEquals(0.2, entryRepository.findLastSubmission(north).orElseThrow().impTrimFraction());
+    }
+
+    @Test
+    void fixDirectorKeepsItsRoleAndStopsThePreviousWriterFromEditingOverTheDirector() {
+        var original = write();
+        setting(east, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
+        var byDirector = entries.addTournamentBoardEntryByTd(td, 1, raw, north, east);
+        assertEquals(original.entryId(), byDirector.entryId());
+        assertThrows(DomainValidationException.class, () -> edits.getLastEntry(north));
+        var latest = edits.getLastEntry(td);
+        assertTrue(latest.directorEntry());
+        clearInvocations(sender);
+        var fixed = edits.updateLastEntry(td, latest.entry().id(), latest.entry().revision(), new RawBoardEntry("pass", null, null, 0));
+        assertEquals(byDirector.entryId(), fixed.entryId());
+        assertEquals(BoardEntryStatus.APPROVED, fixed.status());
+        verify(sender, never()).requestConfirmation(any(), any());
+        verify(sender).sendProtocol(eq(td), any());
+        assertEquals(1, entryRepository.findByTournamentId(tournamentId).size());
+        assertThrows(DomainValidationException.class, () -> edits.updateLastEntry(south, latest.entry().id(), latest.entry().revision(), raw));
+    }
+
+    @Test
+    void fixNeverFallsBackToOlderResultAfterRejectionAndCannotEditFinishedTournament() {
+        entries.addTournamentBoardEntryForPlayer(north, 2, raw, east, PairSide.NS);
+        setting(east, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
+        var draft = write();
+        confirmations.reject(east, draft.entryId(), draft.revision());
+        assertThrows(DomainValidationException.class, () -> edits.getLastEntry(north));
+        var replacement = write();
+        tournaments.setPreliminaryResultsStatus(td);
+        tournaments.finishTournament(td);
+        assertThrows(DomainValidationException.class, () -> edits.getLastEntry(north));
+        assertThrows(DomainValidationException.class, () -> edits.updateLastEntry(north, replacement.entryId(), replacement.revision(), raw));
+        assertEquals("DRAFT", status(replacement.entryId()));
     }
 
     @Test

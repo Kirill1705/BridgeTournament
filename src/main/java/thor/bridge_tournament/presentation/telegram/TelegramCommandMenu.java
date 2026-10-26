@@ -33,7 +33,7 @@ import java.util.stream.Collectors;
 @Component
 @RequiredArgsConstructor
 public class TelegramCommandMenu {
-    private static final List<String> COMMAND_ORDER = List.of("addtournamententry", "nextround", "movementcard",
+    private static final List<String> COMMAND_ORDER = List.of("addtournamententry", "fix", "nextround", "movementcard",
             "addtournamententrybytd", "tournamentresults", "tournamentprotocols", "help", "settings");
     private static final List<String> DIRECTOR_COMMANDS = List.of("addtd", "addtournamententrybytd", "addtournamentpair",
             "movementcardbytd", "finishtournament", "preliminaryresults", "removeplayer", "starttournament",
@@ -119,6 +119,7 @@ public class TelegramCommandMenu {
         }
         if (playing || player != null && player.status() == TournamentStatus.PRELIMINARY_RESULTS) {
             names.add("addtournamententry");
+            names.add("fix");
             if (playing && player.withMovement()) {
                 names.addAll(List.of("nextround", "movementcard"));
             }

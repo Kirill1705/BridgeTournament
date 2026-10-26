@@ -65,12 +65,12 @@ class BoardResultMessagesTests {
     }
 
     @Test
-    void protocolOnlyHasTheExistingScoreCaptionAndMeaningfulFilename() throws Exception {
+    void protocolCaptionHasOnlyDuplicatePointsAndMeaningfulFilename() throws Exception {
         messages.sendProtocol(client, chatId, result, result.entry().writer().id());
         var document = ArgumentCaptor.forClass(SendDocument.class);
         verify(client).execute(document.capture());
         assertEquals(Long.toString(chatId), document.getValue().getChatId());
-        assertEquals("Номер сдачи: 7. Очки: 420. IMP: 6.00", document.getValue().getCaption());
+        assertEquals("IMP: 6.00", document.getValue().getCaption());
         assertEquals("board-7-protocol.html", document.getValue().getDocument().getMediaName());
         verify(client, never()).execute(any(SendMessage.class));
         assertTrue(files.stream().noneMatch(Files::exists));
@@ -111,11 +111,11 @@ class BoardResultMessagesTests {
     }
 
     @Test
-    void standaloneCaptionKeepsDatabaseIdWhileFilenameUsesActualBoardNumber() throws Exception {
+    void standaloneCaptionAlsoHasOnlyDuplicatePointsWhileFilenameUsesActualBoardNumber() throws Exception {
         messages.sendProtocol(client, chatId, result, "Идентификатор сдачи", 107, result.entry().writer().id());
         var document = ArgumentCaptor.forClass(SendDocument.class);
         verify(client).execute(document.capture());
-        assertTrue(document.getValue().getCaption().startsWith("Идентификатор сдачи: 107."));
+        assertEquals("IMP: 6.00", document.getValue().getCaption());
         assertEquals("board-7-protocol.html", document.getValue().getDocument().getMediaName());
     }
 
@@ -150,7 +150,7 @@ class BoardResultMessagesTests {
         }
         var document = ArgumentCaptor.forClass(SendDocument.class);
         verify(client).execute(document.capture());
-        assertEquals("Номер сдачи: 7. Очки: 420. " + countType + ": " + expected, document.getValue().getCaption());
+        assertEquals(countType + ": " + expected, document.getValue().getCaption());
         verify(creator).create(same(protocol), eq(countType));
         assertEquals(nsPoints, result.duplicatePoints());
     }

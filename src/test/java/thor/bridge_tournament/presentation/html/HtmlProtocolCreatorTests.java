@@ -67,10 +67,11 @@ class HtmlProtocolCreatorTests {
         assertTrue(cards.getFirst().text().contains("ещё не введены"));
         assertEquals(List.of("107", "N", "Все (NS / EW)", countType.equals("MP") ? "MP (%)" : "IMP"),
                 cards.getLast().select("dd").eachText());
-        assertEquals(List.of("4♠", "N", "♣K", "+1", "450", "62.50", "Иванова Анна & Петров Пётр (@partner)", "", "Петров Пётр (@partner)"),
+        assertEquals(List.of("4♠", "N", "♣K", "+1", "450", "62.50", "Иванова Анна & Петров Пётр", "", "Петров Пётр"),
                 cards.getLast().select("td").stream().map(org.jsoup.nodes.Element::text).toList());
         assertEquals("UTF-8", document.selectFirst("meta[charset]").attr("charset"));
         assertNotNull(document.selectFirst("meta[name=viewport]"));
+        assertFalse(document.outerHtml().contains("@partner"));
         assertTrue(document.select("script, link, img").isEmpty(), "Report must be standalone");
     }
 
@@ -80,7 +81,7 @@ class HtmlProtocolCreatorTests {
         var author = new UserDto(UUID.randomUUID(), "@partner", null, null, 3d);
         var entry = new BoardEntryDto(UUID.randomUUID(), board, null, null, author, "pass", null, null, 0, 0);
         var document = read(creator.create(Map.of(entry, -1.25), "IMP"));
-        assertEquals(List.of("PASS", "", "", "=", "0", "-1.25", "", "", "@partner"),
+        assertEquals(List.of("PASS", "", "", "=", "0", "-1.25", "", "", "Пользователь без имени"),
                 document.select("td").stream().map(org.jsoup.nodes.Element::text).toList());
         assertTrue(document.select("dd").eachText().contains("Никто"));
     }
@@ -111,7 +112,7 @@ class HtmlProtocolCreatorTests {
         assertEquals(tournament.name(), document.selectFirst("h2").text());
         assertEquals(List.of("Завершён", "С движением", countType.equals("MP") ? "MP (%)" : "IMP", "16", "8"), document.select("dd").eachText());
         assertEquals(List.of("Место", "Пара", countType.equals("MP") ? "MP (%)" : "IMP", "МБ"), document.select("th").eachText());
-        assertEquals(List.of("1", "Игрок <script>alert(1)</script> (@evil) — Иванова Анна", "62.50", "4"), document.select("td").eachText());
+        assertEquals(List.of("1", "Игрок <script>alert(1)</script> — Иванова Анна", "62.50", "4"), document.select("td").eachText());
         assertTrue(document.select("script, img").isEmpty(), "User text must not become executable HTML");
     }
 

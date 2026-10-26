@@ -10,6 +10,7 @@ import thor.bridge_tournament.infrastructure.jpa.repository.TournamentNodeJpaRep
 import thor.bridge_tournament.infrastructure.mapping.TournamentNodeMapper;
 
 import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -18,6 +19,16 @@ import java.util.UUID;
 public class TournamentNodeRepositoryImpl implements TournamentNodeRepository {
     private final TournamentNodeJpaRepository repository;
     private final TournamentNodeMapper mapper;
+
+    @Override
+    public List<TournamentNode> findByBoardNumber(UUID tournamentId, int boardNumber) {
+        return repository.findByBoardNumber(tournamentId, boardNumber).stream().map(mapper::toDto).toList();
+    }
+
+    @Override
+    public Set<UUID> findPlayedPairIds(UUID tournamentId, int boardNumber) {
+        return repository.findPlayedPairIds(tournamentId, boardNumber);
+    }
 
     @Override
     @Transactional
@@ -29,6 +40,13 @@ public class TournamentNodeRepositoryImpl implements TournamentNodeRepository {
     @Transactional
     public TournamentNode saveNode(TournamentNode node) {
         return mapper.toDto(repository.save(mapper.toJpa(node)));
+    }
+
+    @Override
+    @Transactional
+    public void removeBoard(UUID nodeId, int boardNumber) {
+        // Keep the meeting and its soft-deleted entries for history; release only this board.
+        repository.findById(nodeId).orElseThrow().getBoards().removeIf(number -> number == boardNumber);
     }
 
     @Override

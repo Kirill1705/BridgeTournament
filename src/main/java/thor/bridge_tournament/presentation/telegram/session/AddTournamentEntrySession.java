@@ -5,10 +5,11 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.input.MovementService;
+import thor.bridge_tournament.core.port.input.TournamentEntryOptionsService;
 import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryContextDto;
 import thor.bridge_tournament.presentation.telegram.session.state.entry.AddTournamentEntryBoardNumberState;
-import thor.bridge_tournament.presentation.telegram.session.state.entry.AddTournamentEntryPairSideState;
+import thor.bridge_tournament.presentation.telegram.session.state.entry.FreeTournamentEntryBoardState;
 import thor.bridge_tournament.presentation.telegram.session.state.entry.data.AddEntryData;
 
 import java.util.UUID;
@@ -17,10 +18,11 @@ public class AddTournamentEntrySession extends AbstractAddEntrySession {
     private final TournamentBoardEntryService service;
 
     public AddTournamentEntrySession(Update update, TelegramClient client, TournamentBoardEntryService service,
-                                     MovementService movements, UUID userId, TournamentEntryContextDto context) {
+                                     MovementService movements, UUID userId, TournamentEntryContextDto context,
+                                     TournamentEntryOptionsService options) {
         super(update, client, userId, context.withMovement()
                 ? new AddTournamentEntryBoardNumberState(movements, userId)
-                : new AddTournamentEntryPairSideState(context.opponents()), createData());
+                : new FreeTournamentEntryBoardState(options, userId, false), createData());
         this.service = service;
     }
 

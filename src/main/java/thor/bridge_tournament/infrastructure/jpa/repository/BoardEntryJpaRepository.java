@@ -10,6 +10,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface BoardEntryJpaRepository extends JpaRepository<BoardEntryEntity, UUID> {
+    @Query("SELECT be.board.id FROM BoardEntryEntity be WHERE be.id = :entryId AND be.removed = false")
+    Optional<Integer> findBoardId(UUID entryId);
+
     @Query("SELECT be.id FROM BoardEntryEntity be WHERE be.writer.id = :writerId AND be.board.id = :boardId AND be.ns IS NULL AND be.ew IS NULL AND be.removed = false")
     Optional<UUID> findEntryIdByWriterIdAndBoardId(UUID writerId, int boardId);
 

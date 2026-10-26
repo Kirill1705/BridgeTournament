@@ -33,8 +33,7 @@ public class BoardResultMessages {
         var file = protocolCreator.create(result.protocol(), result.countType());
         try {
             client.execute(SendDocument.builder().chatId(chatId)
-                    .caption(String.format(Locale.ROOT, "%s: %d. Очки: %d. %s: %.2f",
-                            boardLabel, boardNumber, result.points(), result.countType(), duplicatePointsFor(result, userId)))
+                    .caption(String.format(Locale.ROOT, "%s: %.2f", result.countType(), duplicatePointsFor(result, userId)))
                     .document(new InputFile(file, "board-" + fileBoardNumber + "-protocol.html")).build());
         } finally {
             if (!file.delete()) {

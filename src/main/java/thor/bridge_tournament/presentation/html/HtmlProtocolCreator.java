@@ -208,11 +208,7 @@ public class HtmlProtocolCreator {
     private String formatUser(UserDto user) {
         String fullName = ((user.surname() == null ? "" : user.surname().strip()) + " " +
                 (user.name() == null ? "" : user.name().strip())).strip();
-        String username = user.username() == null ? "" : user.username().strip().replaceFirst("^@+", "");
-        if (username.isEmpty()) {
-            return fullName.isEmpty() ? "Пользователь без имени" : fullName;
-        }
-        return fullName.isEmpty() ? "@" + username : fullName + " (@" + username + ")";
+        return fullName.isEmpty() ? "Пользователь без имени" : fullName;
     }
 
     private Element createStyles(Document document) {

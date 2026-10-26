@@ -30,6 +30,8 @@ import thor.bridge_tournament.core.port.input.MovementService;
 import thor.bridge_tournament.core.port.input.BoardEntryService;
 import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
 import thor.bridge_tournament.core.port.input.TournamentService;
+import thor.bridge_tournament.core.port.input.TournamentEntryOptionsService;
+import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 import thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler;
@@ -75,6 +77,7 @@ class TournamentBoardEntryCommandsTests {
     private static final int INPUT_MESSAGE_ID = 123;
     private final UUID playerId = UUID.randomUUID();
     private final TournamentBoardEntryService entries = mock(TournamentBoardEntryService.class);
+    private final TournamentEntryOptionsService options = mock(TournamentEntryOptionsService.class);
     private final MovementService movements = mock(MovementService.class);
     private final TournamentService tournaments = mock(TournamentService.class);
     private final HtmlProtocolCreator protocols = mock(HtmlProtocolCreator.class);
@@ -135,16 +138,19 @@ class TournamentBoardEntryCommandsTests {
 
     @ParameterizedTest
     @EnumSource(PairSide.class)
-    void freeTournamentWizardSelectsOwnSideAndOpponentThenUsesSharedContractWizard(PairSide side) throws Exception {
+    void freeTournamentWizardAsksBoardBeforeSideAndOpponentAndUsesSharedContractWizard(PairSide side) throws Exception {
         var opponent = new UserDto(UUID.randomUUID(), "opponent", "Игрок", "Оппонент", 5d);
         when(tournaments.getBoardEntryContext(playerId)).thenReturn(new TournamentEntryContextDto(false, List.of(opponent)));
+        var pair = new PairDto(UUID.randomUUID(), opponent, new UserDto(UUID.randomUUID(), "partner", "Пётр", "Петров", 5d));
+        when(options.getAvailableOpponents(playerId, 7)).thenReturn(List.of(pair));
         when(entries.addTournamentBoardEntryForPlayer(eq(playerId), eq(7), any(), eq(opponent.id()), eq(side)))
                 .thenReturn(new PairBoardResult(UUID.randomUUID(), "MP", 420, 50, Map.of()));
         var session = startSession();
+        assertFalse(session.handleMessage(message("7"), client));
+        verify(options).getAvailableOpponents(playerId, 7);
         assertFalse(session.handleMessage(button("old:side:NS"), client));
         assertFalse(session.handleMessage(button(TournamentCommandsTests.selectionButton(client, ":side:" + side)), client));
-        assertFalse(session.handleMessage(button(TournamentCommandsTests.selectionButton(client, ":user:" + opponent.id())), client));
-        assertFalse(session.handleMessage(message("7"), client));
+        assertFalse(session.handleMessage(button(TournamentCommandsTests.selectionButton(client, ":pair:" + pair.id())), client));
         assertTrue(lastEditorMessage().text().contains("Ваша пара: " + side));
         verifyNoInteractions(entries, movements);
         assertFalse(session.handleMessage(button("pass"), client));
@@ -271,7 +277,7 @@ class TournamentBoardEntryCommandsTests {
     }
 
     private MainCommandHandler dispatcher() {
-        return new MainCommandHandler(List.of(new AddTournamentEntryHandler(entries, movements, tournaments)), identities);
+        return new MainCommandHandler(List.of(new AddTournamentEntryHandler(entries, movements, tournaments, options)), identities);
     }
 
     private UserSession startSession() throws Exception {

@@ -2,9 +2,6 @@ package thor.bridge_tournament.core.service;
 
 import lombok.AllArgsConstructor;
 import thor.bridge_tournament.core.domain.BoardEntryManager;
-import thor.bridge_tournament.core.domain.BoardEntryResults;
-import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
-import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.board.Board;
 import thor.bridge_tournament.core.domain.board.PairSide;
@@ -12,10 +9,12 @@ import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.exception.BoardNotFoundException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.TournamentEntryConflictException;
 import thor.bridge_tournament.core.mapping.BoardMapper;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryConflictDto;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
@@ -25,6 +24,7 @@ import thor.bridge_tournament.core.port.output.repository.PairRepository;
 
 import java.util.UUID;
 import java.util.List;
+import java.util.stream.Stream;
 
 @AllArgsConstructor
 public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryService {
@@ -79,6 +79,14 @@ public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryServ
     @Override
     public PairBoardResult addTournamentBoardEntryByTd(UUID tdId, int boardNumber, RawBoardEntry entry,
                                                       UUID firstPairPlayerId, UUID secondPairPlayerId) {
+        return addTournamentBoardEntryByTd(tdId, boardNumber, entry, firstPairPlayerId, secondPairPlayerId, List.of());
+    }
+
+    @Override
+    public PairBoardResult addTournamentBoardEntryByTd(UUID tdId, int boardNumber, RawBoardEntry entry,
+                                                      UUID firstPairPlayerId, UUID secondPairPlayerId,
+                                                      List<TournamentEntryConflictDto> confirmedConflicts) {
+        var confirmed = List.copyOf(confirmedConflicts);
         return transactionalManager.executeTransactional(() -> {
             Tournament tournament = currentTournamentManager.getByTd(tdId);
             if (!tournament.getTds().contains(tdId)) {
@@ -93,6 +101,9 @@ public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryServ
             BoardDto board;
             TournamentNode node;
             if (tournament.isWithMovement()) {
+                if (!confirmed.isEmpty()) {
+                    throw new DomainValidationException("Заменять встречи турнира с движением нельзя");
+                }
                 board = boardEntryManager.getBoardRepository().findByTournament(tournament.getUuid(), boardNumber)
                         .orElseThrow(() -> new BoardNotFoundException(boardNumber));
                 node = tournamentNodeRepository.findNode(firstPairPlayerId, tournament.getUuid(), boardNumber)
@@ -102,7 +113,7 @@ public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryServ
                     throw new DomainValidationException("Вводить результаты за другие пары может только судья турнира");
                 }
                 // The first selected pair is NS only for a newly created free meeting.
-                node = planMeeting(tournament, boardNumber, firstPairPlayerId, secondPairPlayerId, null);
+                node = planDirectorMeeting(tournament, boardNumber, firstPairPlayerId, secondPairPlayerId, confirmed);
                 board = findOrCreateBoard(tournament, boardNumber);
                 if (node.id() == null) {
                     node = tournamentNodeRepository.saveNode(node);
@@ -116,6 +127,43 @@ public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryServ
             var written = boardEntryManager.getBoardEntryRepository().findByMeeting(node.id(), board.id());
             return saveTournamentEntry(tournament, node, board, tdId, written.map(record -> record.id()).orElse(null), entry, false);
         });
+    }
+
+    private TournamentNode planDirectorMeeting(Tournament tournament, int boardNumber, UUID firstPlayerId,
+                                               UUID secondPlayerId, List<TournamentEntryConflictDto> confirmed) {
+        var pairs = pairRepository.filterByIds(currentTournamentManager.getTournamentRepository().getAllPairs(tournament.getUuid()));
+        var firstPair = findPair(pairs, firstPlayerId);
+        var secondPair = findPair(pairs, secondPlayerId);
+        if (firstPair.id().equals(secondPair.id())) {
+            throw new DomainValidationException("Соперник должен представлять другую пару этого турнира");
+        }
+        var first = tournamentNodeRepository.findNode(firstPlayerId, tournament.getUuid(), boardNumber);
+        var second = tournamentNodeRepository.findNode(secondPlayerId, tournament.getUuid(), boardNumber);
+        var meetings = Stream.concat(first.stream(), second.stream()).distinct().toList();
+        var conflicting = meetings.stream().filter(node -> !samePairs(node, firstPair, secondPair)).toList();
+        if (!conflicting.isEmpty()) {
+            var board = boardEntryManager.getBoardRepository().findByTournament(tournament.getUuid(), boardNumber);
+            var conflicts = conflicting.stream().map(node -> new TournamentEntryConflictDto(node.id(), node.ns(), node.ew(),
+                    board.flatMap(value -> boardEntryManager.getBoardEntryRepository().findByMeeting(node.id(), value.id())).orElse(null))).toList();
+            if (!conflicts.equals(confirmed)) {
+                throw new TournamentEntryConflictException(boardNumber, conflicts);
+            }
+            for (var conflict : conflicts) {
+                if (conflict.entry() != null) {
+                    boardEntryManager.getBoardEntryRepository().softDelete(conflict.entry().id());
+                }
+                tournamentNodeRepository.removeBoard(conflict.meetingId(), boardNumber);
+            }
+        } else if (!confirmed.isEmpty()) {
+            throw new DomainValidationException("Состав встреч изменился. Начните судейский ввод заново: прежнее подтверждение больше не действует.");
+        }
+        return meetings.stream().filter(node -> samePairs(node, firstPair, secondPair)).findFirst()
+                .orElseGet(() -> new TournamentNode(null, tournament.getUuid(), 0, 0, List.of(boardNumber), firstPair, secondPair));
+    }
+
+    private boolean samePairs(TournamentNode node, PairDto first, PairDto second) {
+        return node.ns().id().equals(first.id()) && node.ew().id().equals(second.id())
+                || node.ns().id().equals(second.id()) && node.ew().id().equals(first.id());
     }
 
     private boolean contains(PairDto pair, UUID playerId) {
@@ -183,11 +231,6 @@ public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryServ
         PairBoardResult result = boardEntryManager.saveBoardEntry(writerId, board.id(), entryId, entry, calculator,
                 node.ns(), node.ew(), tournament.getCountType().getFormatStandardName(), allowConfirmation);
         tournamentNodeRepository.addEntry(node.id(), result.entryId());
-        var entries = result.status() == BoardEntryStatus.DRAFT ? List.<BoardEntryDto>of()
-                : boardEntryManager.getBoardEntryRepository().findByTournamentId(tournament.getUuid()).stream()
-                        .filter(record -> record.board().id().equals(board.id())).toList();
-        var calculated = BoardEntryResults.calculate(result.entry(), entries, calculator, result.countType());
-        boardEntryManager.getWorkflow().afterSaved(calculated);
-        return calculated;
+        return boardEntryManager.finishTournamentEntry(tournament, result);
     }
 }
