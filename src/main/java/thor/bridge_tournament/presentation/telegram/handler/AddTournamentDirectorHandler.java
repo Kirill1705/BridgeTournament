@@ -35,6 +35,6 @@ public class AddTournamentDirectorHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Добавить судью по @username или фамилии";
+        return "Добавить судью";
     }
 }

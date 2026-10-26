@@ -1,0 +1,9 @@
+spring:
+  main:
+    web-application-type: none
+  datasource:
+    hikari:
+      maximum-pool-size: 3
+      minimum-idle: 1
+  jpa:
+    show-sql: false

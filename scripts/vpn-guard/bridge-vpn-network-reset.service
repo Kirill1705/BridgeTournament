@@ -1,0 +1,8 @@
+[Unit]
+Description=Remove stranded Amnezia network state before retrying VPN
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/bridge-vpn-guard/network_cleanup.py --recover
+TimeoutStartSec=120
+UMask=0077

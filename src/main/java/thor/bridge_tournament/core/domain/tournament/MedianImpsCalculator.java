@@ -7,6 +7,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 public class MedianImpsCalculator implements BoardCalculator {
+    @lombok.Getter
     private final double throwAway;
     private final ImpTranslationScale translationScale;
 
@@ -41,6 +42,7 @@ public class MedianImpsCalculator implements BoardCalculator {
 
     private Collection<List<BoardEntry>> groupByBoard(List<BoardEntry> entries) {
         return entries.stream()
+                .filter(BoardEntry::isApproved)
                 .collect(Collectors.groupingBy(entry -> entry.getBoard().getId()))
                 .values();
     }

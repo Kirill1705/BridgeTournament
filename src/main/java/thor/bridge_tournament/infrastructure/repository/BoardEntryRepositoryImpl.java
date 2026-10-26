@@ -1,9 +1,12 @@
 package thor.bridge_tournament.infrastructure.repository;
 
 import lombok.AllArgsConstructor;
+import jakarta.persistence.EntityManager;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
+import thor.bridge_tournament.core.port.dto.board.LastBoardEntryDto;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
 import thor.bridge_tournament.infrastructure.jpa.repository.BoardEntryJpaRepository;
 import thor.bridge_tournament.infrastructure.mapping.BoardEntryMapper;
@@ -17,6 +20,61 @@ import java.util.UUID;
 public class BoardEntryRepositoryImpl implements BoardEntryRepository {
     private final BoardEntryJpaRepository repository;
     private final BoardEntryMapper mapper;
+    private final EntityManager entityManager;
+    private final JdbcTemplate jdbc;
+
+    @Override
+    public Optional<Integer> findBoardId(UUID entryId) {
+        return repository.findBoardId(entryId);
+    }
+
+    @Override
+    public Optional<LastBoardEntryDto> findLastSubmission(UUID userId) {
+        return jdbc.query("SELECT * FROM last_board_entries WHERE user_id = ?", (row, index) ->
+                new LastBoardEntryDto(row.getObject("board_entry_id", UUID.class), row.getInt("revision"),
+                        row.getString("count_type"), row.getDouble("imp_trim_fraction"), row.getBoolean("director_entry")), userId)
+                .stream().findFirst();
+    }
+
+    @Override
+    public void recordSubmission(UUID userId, LastBoardEntryDto submission) {
+        entityManager.flush();
+        jdbc.update("""
+                INSERT INTO last_board_entries(user_id, board_entry_id, revision, count_type, imp_trim_fraction, director_entry)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT (user_id) DO UPDATE SET board_entry_id = EXCLUDED.board_entry_id,
+                    revision = EXCLUDED.revision, count_type = EXCLUDED.count_type,
+                    imp_trim_fraction = EXCLUDED.imp_trim_fraction, director_entry = EXCLUDED.director_entry
+                """, userId, submission.entryId(), submission.revision(), submission.countType(),
+                submission.impTrimFraction(), submission.directorEntry());
+    }
+
+    @Override
+    @Transactional
+    public Optional<BoardEntryDto> findByIdForUpdate(UUID entryId) {
+        entityManager.flush();
+        return repository.lockEntry(entryId).flatMap(repository::findWithDetails).map(entity -> {
+            entityManager.refresh(entity);
+            return mapper.toDto(entity);
+        });
+    }
+
+    @Override
+    public Optional<UUID> findTournamentId(UUID entryId) {
+        return repository.findTournamentId(entryId);
+    }
+
+    @Override
+    public void lockStandalone(UUID writerId, int boardId) {
+        jdbc.queryForObject("SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(?, 0))",
+                Integer.class, "board-entry:" + writerId + ":" + boardId);
+    }
+
+    @Override
+    @Transactional
+    public void softDelete(UUID entryId) {
+        repository.findById(entryId).orElseThrow().delete();
+    }
 
     @Override
     public Optional<UUID> getEntryId(UUID writerId, int boardId) {

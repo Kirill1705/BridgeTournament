@@ -4,14 +4,71 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import thor.bridge_tournament.core.domain.BoardEntryManager;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
+import thor.bridge_tournament.core.domain.BoardEntryWorkflow;
+import thor.bridge_tournament.core.domain.TournamentStatusNotifications;
+import thor.bridge_tournament.core.port.output.BoardResultSender;
+import org.springframework.context.annotation.Lazy;
+import thor.bridge_tournament.core.domain.settings.BooleanUserSetting;
+import thor.bridge_tournament.core.domain.settings.SettingKey;
+import thor.bridge_tournament.core.domain.settings.UserSettingsRegistry;
 import thor.bridge_tournament.core.port.input.*;
 import thor.bridge_tournament.core.port.output.ConfirmationSender;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.*;
 import thor.bridge_tournament.core.service.*;
 
+import java.util.List;
+
 @Configuration
 public class ServiceConfig {
+    @Bean
+    public TournamentStatusNotifications tournamentStatusNotifications(UserSettingsRepository settings,
+            UserSettingsRegistry registry, @Lazy BoardResultSender sender, TransactionalManager transactions) {
+        return new TournamentStatusNotifications(settings, registry, sender, transactions);
+    }
+
+    @Bean
+    public BoardEntryEditService boardEntryEditService(BoardEntryManager manager, TransactionalManager transactions) {
+        return new BoardEntryEditServiceImpl(manager, transactions);
+    }
+
+    @Bean
+    public TournamentEntryOptionsService tournamentEntryOptionsService(CurrentTournamentManager current,
+            PairRepository pairs, TournamentNodeRepository nodes, TransactionalManager transactions) {
+        return new TournamentEntryOptionsServiceImpl(current, pairs, nodes, transactions);
+    }
+
+    @Bean
+    public BoardEntryWorkflow boardEntryWorkflow(UserSettingsRepository settings,
+                                                UserSettingsRegistry registry, @Lazy BoardResultSender sender,
+                                                TransactionalManager transactions) {
+        return new BoardEntryWorkflow(settings, registry, sender, transactions);
+    }
+
+    @Bean
+    public BoardEntryConfirmationService boardEntryConfirmationService(BoardEntryRepository entries,
+            TournamentRepository tournaments, TransactionalManager transactions, BoardEntryWorkflow workflow) {
+        return new BoardEntryConfirmationServiceImpl(entries, tournaments, transactions, workflow);
+    }
+
+    @Bean
+    public UserSettingsRegistry userSettingsRegistry() {
+        return new UserSettingsRegistry(List.of(
+                new BooleanUserSetting(SettingKey.REQUEST_RESULT_CONFIRMATION,
+                        "Подтверждение результатов", false),
+                new BooleanUserSetting(SettingKey.NOTIFY_OWN_BOARD_RESULTS,
+                        "Уведомления о результатах", false),
+                new BooleanUserSetting(SettingKey.NOTIFY_TOURNAMENT_STATUS,
+                        "Статус турнира", true)
+        ));
+    }
+
+    @Bean
+    public UserSettingsService userSettingsService(UserSettingsRegistry registry, UserSettingsRepository repository,
+                                                  UserRepository users) {
+        return new UserSettingsServiceImpl(registry, repository, users);
+    }
+
     @Bean
     public CurrentTournamentManager currentTournamentManager(UserRepository userRepository, CurrentTournamentRepository currentTournamentRepository, TournamentRepository tournamentRepository) {
         return new CurrentTournamentManager(userRepository, currentTournamentRepository, tournamentRepository);
@@ -53,7 +110,7 @@ public class ServiceConfig {
     }
 
     @Bean
-    public TournamentService tournamentService(PairRepository pairRepository, MovementRepository movementRepository, ConfirmationSender confirmationSender, TournamentNodeRepository tournamentNodeRepository, TransactionalManager transactionalManager, BoardRepository boardRepository, CurrentTournamentManager currentTournamentManager) {
+    public TournamentService tournamentService(PairRepository pairRepository, MovementRepository movementRepository, ConfirmationSender confirmationSender, TournamentNodeRepository tournamentNodeRepository, TransactionalManager transactionalManager, BoardRepository boardRepository, CurrentTournamentManager currentTournamentManager, TournamentStatusNotifications notifications) {
         return new TournamentServiceImpl(
                 currentTournamentManager,
                 confirmationSender,
@@ -61,7 +118,8 @@ public class ServiceConfig {
                 movementRepository,
                 boardRepository,
                 tournamentNodeRepository,
-                pairRepository
+                pairRepository,
+                notifications
         );
     }
 
@@ -77,16 +135,18 @@ public class ServiceConfig {
     }
 
     @Bean
-    public BoardEntryManager boardEntryManager(CurrentTournamentManager currentTournamentManager, BoardEntryRepository boardEntryRepository, BoardRepository boardRepository) {
+    public BoardEntryManager boardEntryManager(CurrentTournamentManager currentTournamentManager, BoardEntryRepository boardEntryRepository,
+                                               BoardRepository boardRepository, BoardEntryWorkflow workflow) {
         return new BoardEntryManager(
                 currentTournamentManager,
                 boardEntryRepository,
-                boardRepository
+                boardRepository,
+                workflow
         );
     }
 
     @Bean
-    public BoardEntryService boardEntryService(BoardEntryManager boardEntryManager) {
-        return new BoardEntryServiceImpl(boardEntryManager);
+    public BoardEntryService boardEntryService(BoardEntryManager boardEntryManager, TransactionalManager transactions) {
+        return new BoardEntryServiceImpl(boardEntryManager, transactions);
     }
 }

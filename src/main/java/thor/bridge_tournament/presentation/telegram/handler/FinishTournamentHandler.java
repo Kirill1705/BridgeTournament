@@ -36,6 +36,6 @@ public class FinishTournamentHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Завершить текущий турнир и закрыть ввод результатов";
+        return "Завершить турнир";
     }
 }

@@ -48,7 +48,7 @@ public class AddEntryBoardIdState implements SessionState<AddEntryData> {
             session.getData().clearEntry();
             session.getData().setBoardNumber(number);
             session.getData().setMessageId(0);
-            session.updateState(new ContractAddEntryState(this));
+            session.updateState(nextState(session.getData()));
         } catch (NumberFormatException e) {
             SendMessage message = SendMessage.builder()
                     .chatId(TelegramUtils.getChatId(update))
@@ -61,5 +61,9 @@ public class AddEntryBoardIdState implements SessionState<AddEntryData> {
 
     protected boolean validateBoard(int number, TelegramClient client, long chatId) throws TelegramApiException {
         return true;
+    }
+
+    protected SessionState<AddEntryData> nextState(AddEntryData data) {
+        return new ContractAddEntryState(this);
     }
 }

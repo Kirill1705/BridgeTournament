@@ -1,6 +1,10 @@
 package thor.bridge_tournament.presentation.telegram;
 
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
 import org.telegram.telegrambots.longpolling.interfaces.LongPollingUpdateConsumer;
@@ -13,7 +17,9 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.presentation.telegram.exception.CommandNotFoundException;
 import thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler;
 import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
+import thor.bridge_tournament.presentation.telegram.handler.BoardEntryConfirmationHandler;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
+import thor.bridge_tournament.presentation.telegram.session.AuditedSession;
 
 import java.util.List;
 import java.util.Locale;
@@ -21,8 +27,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Component
+@Slf4j
 public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSingleThreadUpdateConsumer {
     private static final Set<String> MENU_CHANGING_COMMANDS = Set.of("register", "create", "join", "joinwithoutpartner",
             "addtd", "addtournamentpair", "removeplayer", "starttournament", "preliminaryresults", "finishtournament");
@@ -34,17 +44,32 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
 
     private final ExceptionHandler exceptionHandler;
     private final TelegramCommandMenu commandMenu;
+    private final BoardEntryConfirmationHandler confirmationHandler;
 
     private final Map<SessionKey, UserSession> sessions = new ConcurrentHashMap<>();
     private final Set<SessionKey> menuChangingSessions = ConcurrentHashMap.newKeySet();
+    private final AtomicBoolean stopping = new AtomicBoolean();
 
     public TelegramBotMainClass(@Value("${bot.token}") String botToken, MainCommandHandler handler, ExceptionHandler exceptionHandler,
                                 TelegramCommandMenu commandMenu) {
+        this(botToken, handler, exceptionHandler, commandMenu, new OkHttpTelegramClient(botToken));
+    }
+
+    public TelegramBotMainClass(@Value("${bot.token}") String botToken, MainCommandHandler handler, ExceptionHandler exceptionHandler,
+                                TelegramCommandMenu commandMenu, TelegramClient telegramClient) {
+        this(botToken, handler, exceptionHandler, commandMenu, telegramClient, null);
+    }
+
+    @Autowired
+    public TelegramBotMainClass(@Value("${bot.token}") String botToken, MainCommandHandler handler, ExceptionHandler exceptionHandler,
+                                TelegramCommandMenu commandMenu, TelegramClient telegramClient,
+                                BoardEntryConfirmationHandler confirmationHandler) {
         this.handler = handler;
         this.botToken = botToken;
-        this.telegramClient = new OkHttpTelegramClient(botToken);
+        this.telegramClient = telegramClient;
         this.exceptionHandler = exceptionHandler;
         this.commandMenu = commandMenu;
+        this.confirmationHandler = confirmationHandler;
         commandMenu.initialize(telegramClient, handler.getHandlers());
     }
 
@@ -60,7 +85,19 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
 
     @Override
     public void consume(Update update) {
+        if (stopping.get()) {
+            return;
+        }
         if (!update.hasMessage() && !update.hasCallbackQuery()) {
+            return;
+        }
+        if (confirmationHandler != null && confirmationHandler.canHandle(update)) {
+            try {
+                confirmationHandler.handle(update, telegramClient);
+            } catch (Exception e) {
+                log.warn("Не удалось обработать подтверждение результата пользователем {}", TelegramUtils.getUser(update).getId(), e);
+                sendMessage(TelegramUtils.getChatId(update), exceptionHandler.handle(e));
+            }
             return;
         }
         Optional<String> text = getText(update);
@@ -75,7 +112,10 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
             String name = command.strip().split("\\s+", 2)[0].split("@", 2)[0].toLowerCase(Locale.ROOT);
             boolean changesMenu = MENU_CHANGING_COMMANDS.contains(name);
             try {
-                sessions.remove(sessionKey);
+                var previous = sessions.remove(sessionKey);
+                if (previous instanceof AuditedSession audited) {
+                    audited.cancel(update);
+                }
                 menuChangingSessions.remove(sessionKey);
                 Optional<UserSession> session = handler.handle(update, telegramClient, command);
                 session.ifPresent(userSession -> sessions.put(sessionKey, userSession));
@@ -119,6 +159,38 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
     }
 
     private record SessionKey(long chatId, long telegramUserId) {}
+
+    @EventListener(ContextClosedEvent.class)
+    public void notifyActiveSessionsBeforeShutdown() {
+        if (!stopping.compareAndSet(false, true)) {
+            return;
+        }
+        var chats = sessions.keySet().stream().map(SessionKey::chatId).distinct().toList();
+        log.info("Bot stopping: active_sessions={} notification_chats={}", sessions.size(), chats.size());
+        var notifications = Executors.newVirtualThreadPerTaskExecutor();
+        for (long chatId : chats) {
+            notifications.submit(() -> {
+                try {
+                    sendMessage(chatId, "Бот останавливается. Текущий диалог будет прерван. "
+                            + "После запуска бота повторите команду и введите несохранённые данные заново.");
+                } catch (RuntimeException error) {
+                    log.warn("Не удалось сообщить об остановке бота в чат {}", chatId, error);
+                }
+            });
+        }
+        notifications.shutdown();
+        try {
+            if (!notifications.awaitTermination(5, TimeUnit.SECONDS)) {
+                log.warn("Время отправки уведомлений об остановке бота истекло");
+            }
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+        } finally {
+            notifications.shutdownNow();
+            sessions.clear();
+            menuChangingSessions.clear();
+        }
+    }
 
     private Optional<String> getText(Update update) {
         if (update.hasMessage() && update.getMessage().getText() != null) {

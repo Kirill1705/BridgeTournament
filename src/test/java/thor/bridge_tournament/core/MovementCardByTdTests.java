@@ -1,9 +1,9 @@
 package thor.bridge_tournament.core;
 
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.junit.jupiter.params.provider.EnumSource;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
@@ -92,5 +92,5 @@ class MovementCardByTdTests {
         return new Tournament(tdId, 4, 2, "Tournament", id, directors, CountType.MEDIAN_IMPS, TournamentStatus.STARTED, true);
     }
 
-    private UserDto user() { return new UserDto(UUID.randomUUID(), null, null, null, 5d); }
+    private UserDto user() { return new UserDto(UUID.randomUUID(), null, "Имя", "Фамилия", 5d); }
 }

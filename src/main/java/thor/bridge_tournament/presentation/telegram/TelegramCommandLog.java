@@ -1,0 +1,31 @@
+package thor.bridge_tournament.presentation.telegram;
+
+import lombok.extern.slf4j.Slf4j;
+import org.telegram.telegrambots.meta.api.objects.Update;
+import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.presentation.telegram.exception.CommandNotFoundException;
+
+import java.util.UUID;
+
+@Slf4j
+public final class TelegramCommandLog {
+    private TelegramCommandLog() {}
+
+    public static String failureOutcome(Throwable error) {
+        return error instanceof DomainValidationException || error instanceof CommandNotFoundException ? "rejected" : "failed";
+    }
+
+    public static void write(Update update, UUID userId, String command, String outcome, Throwable error) {
+        var sender = TelegramUtils.getUser(update);
+        var message = update.hasCallbackQuery() ? update.getCallbackQuery().getMessage() : update.getMessage();
+        Long chatId = message == null || message.getChat() == null ? null : message.getChatId();
+        String failure = error == null ? "-" : error.getClass().getSimpleName() + ": " + error.getMessage();
+        log.info("command={} telegram_user_id={} username={} user_id={} chat_id={} outcome={} error={}",
+                clean(command), sender == null ? null : sender.getId(), sender == null ? null : sender.getUserName(),
+                userId, chatId, outcome, clean(failure));
+    }
+
+    private static String clean(String value) {
+        return value == null ? "-" : TournamentMessages.shorten(value.replaceAll("[\\p{Cntrl}]", " "), 300);
+    }
+}

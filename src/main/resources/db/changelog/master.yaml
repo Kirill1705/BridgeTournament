@@ -15,3 +15,11 @@ databaseChangeLog:
       file: db/changelog/changeset/007-tournament-status.sql
   - include:
       file: db/changelog/changeset/008-tournament-movement-mode.sql
+  - include:
+      file: db/changelog/changeset/009-user-settings.sql
+  - include:
+      file: db/changelog/changeset/010-board-entry-approval.sql
+  - include:
+      file: db/changelog/changeset/011-user-single-word-names.sql
+  - include:
+      file: db/changelog/changeset/012-last-board-entry.sql

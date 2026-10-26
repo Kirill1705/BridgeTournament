@@ -61,7 +61,9 @@ public abstract class AbstractAddEntryState implements SessionState<AddEntryData
     protected abstract boolean deleteData(AddEntryData data);
 
     protected void revert(SessionWithState<AddEntryData> session) {
-        session.updateState(previousState);
+        if (previousState != null) {
+            session.updateState(previousState);
+        }
     }
 
     private void sendMessage(TelegramClient client, long chatId, AddEntryData data) throws TelegramApiException {

@@ -1,3 +1,5 @@
+name: bridgetournament-dev
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -18,6 +20,7 @@ services:
       start_period: 10s
 
   app:
+    stop_grace_period: 15s
     build:
       context: .
       dockerfile: Dockerfile

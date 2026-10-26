@@ -20,6 +20,30 @@ target/
 *.ipr
 *.env
 .env.prod
+.env.*
+!.env.example
+!.env.prod.example
+!deploy/.env.example
+
+# Local credentials, dumps, generated protocols and Gradle runtime files.
+/.aws/
+/.codex/
+/.agents/
+/.tmp/
+/backups/
+/deploy/backups/
+/caches/
+/daemon/
+/native/
+/notifications/
+/workers/
+/wrapper/
+/kotlin-profile/
+/protocol.html
+/image.tar.gz
+*.dump
+*.key
+*.pem
 
 ### NetBeans ###
 /nbproject/private/

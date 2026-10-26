@@ -9,24 +9,28 @@ import thor.bridge_tournament.core.domain.tournament.MedianImpsCalculator;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.input.BoardEntryService;
+import thor.bridge_tournament.core.port.output.TransactionalManager;
 
 import java.util.UUID;
 
 @AllArgsConstructor
 public class BoardEntryServiceImpl implements BoardEntryService {
     private final BoardEntryManager boardEntryManager;
+    private final TransactionalManager transactionalManager;
 
     @Override
     public PairBoardResult addBoardEntryImps(UUID userId, int boardId, RawBoardEntry entry, Double throwAwayPercent) {
         if (throwAwayPercent == null) {
             throwAwayPercent = 0d;
         }
-        return boardEntryManager.addBoardEntry(userId, boardId, entry, new MedianImpsCalculator(throwAwayPercent, ImpTranslationScale.createDefault()), null, null, CountType.MEDIAN_IMPS.getFormatStandardName());
+        double percentage = throwAwayPercent;
+        return transactionalManager.executeTransactional(() -> boardEntryManager.addBoardEntry(userId, boardId, entry,
+                new MedianImpsCalculator(percentage, ImpTranslationScale.createDefault()), null, null, CountType.MEDIAN_IMPS.getFormatStandardName()));
     }
 
     @Override
     public PairBoardResult addBoardEntryMp(UUID userId, int boardId, RawBoardEntry entry) {
-        return boardEntryManager.addBoardEntry(userId, boardId, entry, CountType.MP.createCalculator(),
-                null, null, CountType.MP.getFormatStandardName());
+        return transactionalManager.executeTransactional(() -> boardEntryManager.addBoardEntry(userId, boardId, entry,
+                CountType.MP.createCalculator(), null, null, CountType.MP.getFormatStandardName()));
     }
 }

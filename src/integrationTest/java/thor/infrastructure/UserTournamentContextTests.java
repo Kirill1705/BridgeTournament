@@ -2,22 +2,19 @@ package thor.infrastructure;
 
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
-import org.springframework.context.annotation.ComponentScan;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import thor.bridge_tournament.BridgeTournamentApplication;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
+import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
 import thor.bridge_tournament.core.port.input.TournamentService;
@@ -34,11 +31,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-@DataJpaTest
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@ContextConfiguration(classes = BridgeTournamentApplication.class)
-@ActiveProfiles("test")
-@ComponentScan(basePackages = {"thor.bridge_tournament.core.service", "thor.bridge_tournament.infrastructure"})
+@InfrastructureTest
 class UserTournamentContextTests {
     @Autowired private UserIdentityService identities;
     @Autowired private UserService users;
@@ -54,10 +47,13 @@ class UserTournamentContextTests {
         var complete = identity();
         UUID id = register(complete);
         var incomplete = identity();
-        UUID incompleteId = users.register(new UserDto(null, "incomplete_context", "\t", "Фамилия", 5d));
+        UUID incompleteId = users.register(new UserDto(null, "incomplete_context", "Имя", "Фамилия", 5d));
         var removed = identity();
         UUID removedId = register(removed);
         entityManager.flush();
+        // Simulate a profile written before the single-word-name constraint existed.
+        jdbc.execute("ALTER TABLE users DROP CONSTRAINT ck_users_name_single_word");
+        jdbc.update("UPDATE users SET name = E'\\t' WHERE id = ?", incompleteId);
         jdbc.update("INSERT INTO external_accounts(provider, external_id, user_id) VALUES ('TELEGRAM', ?, ?)",
                 incomplete.externalId(), incompleteId);
         jdbc.update("UPDATE users SET removed = true WHERE id = ?", removedId);
@@ -104,6 +100,12 @@ class UserTournamentContextTests {
         assertFalse(actorContext.directorTournament().withMovement());
         assertEquals(playedId, contexts.get(director).directorTournament().id());
         assertEquals(new UserTournamentContextDto(stranger, null, null), contexts.get(outsider));
+        var currentTours = tournaments.getCurrentTournaments(actor);
+        assertEquals(playedId, currentTours.playerTournament().tournament().id());
+        assertEquals(directedId, currentTours.directorTournament().tournament().id());
+        assertEquals(List.of(actor), currentTours.playerTournament().players().playersWithOutPair().stream().map(UserDto::id).toList());
+        assertNull(tournaments.getCurrentTournaments(stranger).playerTournament());
+        assertNull(tournaments.getCurrentTournaments(stranger).directorTournament());
 
         jdbc.update("UPDATE tournaments SET status = 'FINISHED' WHERE id IN (?, ?)", playedId, directedId);
         var finished = identities.getTournamentContexts(List.of(player)).get(player);
@@ -127,10 +129,39 @@ class UserTournamentContextTests {
         assertEquals(tournamentId, context.playerTournament().id());
         assertNull(context.directorTournament());
 
+        tournaments.addTournamentDirector(td, actor);
+        var bothRoles = tournaments.getCurrentTournaments(actor);
+        assertSame(bothRoles.playerTournament(), bothRoles.directorTournament());
+        assertEquals(1, bothRoles.playerTournament().players().pairs().size());
+
         jdbc.update("UPDATE tournaments SET removed = true WHERE id = ?", tournamentId);
+        entityManager.clear();
         var removed = identities.getTournamentContexts(List.of(player, director));
         assertNull(removed.get(player).playerTournament());
         assertNull(removed.get(director).directorTournament());
+        assertNull(tournaments.getCurrentTournaments(actor).playerTournament());
+        assertNull(tournaments.getCurrentTournaments(actor).directorTournament());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TournamentStatus.class, names = {"CREATED", "STARTED", "PRELIMINARY_RESULTS"})
+    void staleDirectorPointerCannotAdvanceTournamentStatus(TournamentStatus status) {
+        UUID owner = register(identity());
+        UUID stranger = register(identity());
+        tournaments.createTournament(owner, null, "MP", "Director permissions", null, false);
+        UUID tournamentId = current.getByTd(owner).getUuid();
+        pointers.switchTd(tournamentId, stranger);
+        entityManager.flush();
+        jdbc.update("UPDATE tournaments SET status = ? WHERE id = ?", status.name(), tournamentId);
+        entityManager.clear();
+        Runnable transition = switch (status) {
+            case CREATED -> () -> tournaments.startTournament(stranger);
+            case STARTED -> () -> tournaments.setPreliminaryResultsStatus(stranger);
+            case PRELIMINARY_RESULTS -> () -> tournaments.finishTournament(stranger);
+            default -> throw new IllegalArgumentException("No next status");
+        };
+        assertThrows(DomainValidationException.class, transition::run);
+        assertEquals(status.name(), jdbc.queryForObject("SELECT status FROM tournaments WHERE id = ?", String.class, tournamentId));
     }
 
     @Test

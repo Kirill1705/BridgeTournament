@@ -10,7 +10,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface BoardEntryJpaRepository extends JpaRepository<BoardEntryEntity, UUID> {
-    @Query("SELECT be.id FROM BoardEntryEntity be WHERE be.writer.id = :writerId AND be.board.id = :boardId AND be.ns IS NULL AND be.ew IS NULL")
+    @Query("SELECT be.board.id FROM BoardEntryEntity be WHERE be.id = :entryId AND be.removed = false")
+    Optional<Integer> findBoardId(UUID entryId);
+
+    @Query("SELECT be.id FROM BoardEntryEntity be WHERE be.writer.id = :writerId AND be.board.id = :boardId AND be.ns IS NULL AND be.ew IS NULL AND be.removed = false")
     Optional<UUID> findEntryIdByWriterIdAndBoardId(UUID writerId, int boardId);
 
     @EntityGraph(attributePaths = {"board", "writer", "ns.firstPlayer", "ns.secondPlayer", "ew.firstPlayer", "ew.secondPlayer"})
@@ -22,13 +25,14 @@ public interface BoardEntryJpaRepository extends JpaRepository<BoardEntryEntity,
     Optional<BoardEntryEntity> findByMeeting(UUID nodeId, int boardId);
 
     @EntityGraph(attributePaths = {"board", "writer", "ns.firstPlayer", "ns.secondPlayer", "ew.firstPlayer", "ew.secondPlayer"})
+    @Query("SELECT be FROM BoardEntryEntity be WHERE be.board.id = :boardId AND be.status = thor.bridge_tournament.core.domain.board.BoardEntryStatus.APPROVED AND be.removed = false")
     List<BoardEntryEntity> findByBoardId(int boardId);
 
     @Query(value = """
             SELECT DISTINCT be.id FROM board_entries be
             JOIN tournament_node_entries tne ON tne.board_entry_id = be.id
             JOIN tournament_nodes tn ON tn.id = tne.node_id
-            WHERE tn.tournament_id = :tournamentId AND be.removed = false
+            WHERE tn.tournament_id = :tournamentId AND be.removed = false AND be.status = 'APPROVED'
             """, nativeQuery = true)
     List<UUID> findIdsByTournamentId(UUID tournamentId);
 
@@ -38,11 +42,24 @@ public interface BoardEntryJpaRepository extends JpaRepository<BoardEntryEntity,
                 SELECT tne.id.boardEntryId FROM TournamentNodeEntryEntity tne
                 JOIN TournamentNodeEntity tn ON tn.id = tne.id.nodeId
                 WHERE tn.tournamentId = :tournamentId
-            ) AND be.removed = false
+            ) AND be.removed = false AND be.status = thor.bridge_tournament.core.domain.board.BoardEntryStatus.APPROVED
             """)
     List<BoardEntryEntity> findByTournamentId(UUID tournamentId);
 
     @Override
     @EntityGraph(attributePaths = {"board", "writer", "ns.firstPlayer", "ns.secondPlayer", "ew.firstPlayer", "ew.secondPlayer"})
     List<BoardEntryEntity> findAllById(Iterable<UUID> ids);
+
+    @Query(value = "SELECT id FROM board_entries WHERE id = :entryId AND removed = false FOR UPDATE", nativeQuery = true)
+    Optional<UUID> lockEntry(UUID entryId);
+
+    @EntityGraph(attributePaths = {"board", "writer", "ns.firstPlayer", "ns.secondPlayer", "ew.firstPlayer", "ew.secondPlayer"})
+    @Query("SELECT be FROM BoardEntryEntity be WHERE be.id = :entryId AND be.removed = false")
+    Optional<BoardEntryEntity> findWithDetails(UUID entryId);
+
+    @Query(value = """
+            SELECT DISTINCT tn.tournament_id FROM tournament_nodes tn
+            JOIN tournament_node_entries tne ON tne.node_id = tn.id WHERE tne.board_entry_id = :entryId
+            """, nativeQuery = true)
+    Optional<UUID> findTournamentId(UUID entryId);
 }

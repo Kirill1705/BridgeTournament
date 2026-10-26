@@ -10,6 +10,8 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.presentation.telegram.exception.CommandNotFoundException;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
+import thor.bridge_tournament.presentation.telegram.session.AuditedSession;
+import thor.bridge_tournament.presentation.telegram.TelegramCommandLog;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.CommandSuggestions;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
@@ -48,23 +50,33 @@ public class MainCommandHandler {
             return Optional.empty();
         }
         String name = command.strip().split("\\s+", 2)[0].split("@", 2)[0].toLowerCase(Locale.ROOT);
-        for (CommandHandler handler: handlers) {
-            if (handler.canHandle(name)) {
-                UUID userId = null;
-                if (!PUBLIC_COMMANDS.contains(name)) {
-                    var sender = TelegramUtils.getUser(update);
-                    var resolvedId = identityService.resolve(
-                            new ExternalIdentity(IdentityProvider.TELEGRAM, sender.getId().toString()), sender.getUserName());
-                    if (resolvedId.isEmpty()) {
-                        telegramClient.execute(SendMessage.builder().chatId(TelegramUtils.getChatId(update))
-                                .text("Сначала зарегистрируйтесь с помощью /register: укажите имя, фамилию и разряд.").build());
-                        return Optional.empty();
+        TelegramCommandLog.write(update, null, name, "received", null);
+        UUID userId = null;
+        try {
+            for (CommandHandler handler: handlers) {
+                if (handler.canHandle(name)) {
+                    if (!PUBLIC_COMMANDS.contains(name)) {
+                        var sender = TelegramUtils.getUser(update);
+                        var resolvedId = identityService.resolve(
+                                new ExternalIdentity(IdentityProvider.TELEGRAM, sender.getId().toString()), sender.getUserName());
+                        if (resolvedId.isEmpty()) {
+                            telegramClient.execute(SendMessage.builder().chatId(TelegramUtils.getChatId(update))
+                                    .text("Сначала зарегистрируйтесь с помощью /register: укажите имя, фамилию и разряд.").build());
+                            TelegramCommandLog.write(update, null, name, "rejected_unregistered", null);
+                            return Optional.empty();
+                        }
+                        userId = resolvedId.get();
                     }
-                    userId = resolvedId.get();
+                    var session = handler.handle(update, telegramClient, userId);
+                    TelegramCommandLog.write(update, userId, name, session.isPresent() ? "dialog_started" : "handled", null);
+                    UUID actorId = userId;
+                    return session.map(value -> new AuditedSession(name, actorId, value));
                 }
-                return handler.handle(update, telegramClient, userId);
             }
+            throw new CommandNotFoundException(command);
+        } catch (RuntimeException | TelegramApiException error) {
+            TelegramCommandLog.write(update, userId, name, TelegramCommandLog.failureOutcome(error), error);
+            throw error;
         }
-        throw new CommandNotFoundException(command);
     }
 }

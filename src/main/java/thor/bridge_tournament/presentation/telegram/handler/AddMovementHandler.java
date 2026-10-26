@@ -49,6 +49,6 @@ public class AddMovementHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Добавить движение для турнира в формате JSON";
+        return "Добавить движение из JSON";
     }
 }

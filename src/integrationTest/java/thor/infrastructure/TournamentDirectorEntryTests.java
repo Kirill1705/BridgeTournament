@@ -1,15 +1,10 @@
 package thor.infrastructure;
 
-import jakarta.persistence.EntityManager;
-import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
+
+import jakarta.persistence.EntityManager;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
-import org.springframework.context.annotation.ComponentScan;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.ContextConfiguration;
-import thor.bridge_tournament.BridgeTournamentApplication;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
@@ -33,11 +28,7 @@ import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@DataJpaTest(properties = "spring.datasource.url=jdbc:tc:postgresql:15-alpine:///director_entries")
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@ContextConfiguration(classes = BridgeTournamentApplication.class)
-@ActiveProfiles("test")
-@ComponentScan(basePackages = {"thor.bridge_tournament.core.service", "thor.bridge_tournament.infrastructure"})
+@InfrastructureTest(properties = "spring.datasource.url=jdbc:tc:postgresql:15-alpine:///director_entries")
 class TournamentDirectorEntryTests {
     @Autowired private UserService users;
     @Autowired private TournamentService tournaments;
@@ -53,11 +44,11 @@ class TournamentDirectorEntryTests {
     @ParameterizedTest
     @ValueSource(strings = {"IMP", "MP"})
     void directorCanCorrectPlayerAndWriteSameBoardElsewhereWithoutCollisions(String countType) {
-        UUID td = users.register(new UserDto(null, "director", null, null, 5d));
+        UUID td = users.register(new UserDto(null, "director", "Имя", "Фамилия", 5d));
         tournaments.createTournament(td, 2, countType, "Director entries", 1, true);
         UUID tournamentId = current.getByTd(td).getUuid();
         var players = IntStream.rangeClosed(1, 8)
-                .mapToObj(i -> users.register(new UserDto(null, "p" + i, null, null, 5d))).toList();
+                .mapToObj(i -> users.register(new UserDto(null, "p" + i, "Имя", "Фамилия", 5d))).toList();
         for (int i = 0; i < 8; i += 2) {
             tournaments.addPair(td, players.get(i), players.get(i + 1));
         }
@@ -68,6 +59,8 @@ class TournamentDirectorEntryTests {
                 new TournamentNode(null, tournamentId, 1, 1, List.of(1), otherNs, otherEw)));
         int boardId = boards.addBoard(1);
         tournaments.addBoardToTournament(boardId, td);
+        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryByTd(td, 1,
+                new RawBoardEntry("pass", null, null, 0), ns.firstPlayer().id(), ew.firstPlayer().id()));
         var tournament = tournamentRepository.getById(tournamentId);
         tournamentRepository.save(new TournamentDto(tournamentId, td, tournament.tds(), tournament.countType(), 2, 1, tournament.name(), TournamentStatus.STARTED, true));
         var original = new RawBoardEntry("4S", "N", "CK", 0);
@@ -96,5 +89,10 @@ class TournamentDirectorEntryTests {
         assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(ns.firstPlayer().id(), 1, original, null));
         assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryByTd(td, 1, original,
                 ns.firstPlayer().id(), otherEw.firstPlayer().id()));
+        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryByTd(td, 1, original,
+                ns.firstPlayer().id(), ns.secondPlayer().id()));
+        current.getCurrentTournamentRepository().switchTd(tournamentId, ns.firstPlayer().id());
+        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryByTd(ns.firstPlayer().id(), 1, original,
+                ns.firstPlayer().id(), ew.firstPlayer().id()));
     }
 }

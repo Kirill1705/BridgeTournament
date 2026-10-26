@@ -2,16 +2,36 @@ package thor.bridge_tournament.infrastructure.jpa.repository;
 
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.infrastructure.jpa.TournamentNodeEntity;
 
 import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNodeEntity, UUID> {
+    @EntityGraph(attributePaths = {
+            "ns.firstPlayer", "ns.secondPlayer", "ew.firstPlayer", "ew.secondPlayer", "boards"})
+    @Query("""
+        SELECT DISTINCT tn FROM TournamentNodeEntity tn JOIN tn.boards board
+        WHERE tn.tournamentId = :tournamentId AND board = :boardNumber
+        """)
+    List<TournamentNodeEntity> findByBoardNumber(UUID tournamentId, int boardNumber);
+
+    @Query(value = """
+        SELECT DISTINCT pair_id FROM tournament_nodes tn
+        CROSS JOIN LATERAL (VALUES (tn.ns), (tn.ew)) AS participant(pair_id)
+        JOIN tournament_node_entries tne ON tne.node_id = tn.id
+        JOIN board_entries be ON be.id = tne.board_entry_id
+        JOIN boards b ON b.id = be.board_id
+        WHERE tn.tournament_id = :tournamentId AND b.number = :boardNumber AND be.removed = false
+        """, nativeQuery = true)
+    Set<UUID> findPlayedPairIds(UUID tournamentId, int boardNumber);
+
     @Query("""
         SELECT DISTINCT tn FROM TournamentNodeEntity tn
         LEFT JOIN FETCH tn.ns pns
@@ -48,7 +68,8 @@ public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNod
         WHERE tn.id = :nodeId AND NOT EXISTS (
             SELECT tne.id.boardEntryId FROM TournamentNodeEntryEntity tne
             JOIN BoardEntryEntity be ON be.id = tne.id.boardEntryId
-            WHERE tne.id.nodeId = tn.id AND be.board.number = tnb
+            WHERE tne.id.nodeId = tn.id AND be.board.number = tnb AND be.removed = false
+                AND be.status = thor.bridge_tournament.core.domain.board.BoardEntryStatus.APPROVED
         )
         ORDER BY tnb
         """)
@@ -68,7 +89,8 @@ public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNod
             WHERE pendingNode.id = tn.id AND NOT EXISTS (
                 SELECT tne.id.boardEntryId FROM TournamentNodeEntryEntity tne
                 JOIN BoardEntryEntity be ON be.id = tne.id.boardEntryId
-                WHERE tne.id.nodeId = tn.id AND be.board.number = tnb
+                WHERE tne.id.nodeId = tn.id AND be.board.number = tnb AND be.removed = false
+                    AND be.status = thor.bridge_tournament.core.domain.board.BoardEntryStatus.APPROVED
             )
         )
         ORDER BY tn.round

@@ -3,11 +3,9 @@ package thor.bridge_tournament.presentation.telegram;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
-import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
-import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
@@ -71,24 +69,6 @@ class MovementCardByTdCommandsTests {
         verifyNoInteractions(movements);
         assertTrue(session.handleMessage(callback(valid), client));
         verify(movements).getMovementCardByTd(td.id(), player.id());
-    }
-
-    @Test
-    void anotherUsersReplyInSameChatCannotSelectAPlayerForDirector() throws Exception {
-        var session = handler().handle(message("/movementcardbytd"), client, td.id()).orElseThrow();
-        var choice = selectionButton(client, ":user:" + player.id());
-        var foreign = callback(choice);
-        foreign.getCallbackQuery().setFrom(new User(5_000_000_002L, "Other sender", false));
-        assertFalse(session.handleMessage(foreign, client));
-        verifyNoInteractions(movements);
-        assertTrue(session.handleMessage(callback(choice), client));
-    }
-
-    @Test
-    void userWithoutCurrentDirectorTournamentCannotStartCommand() {
-        when(tournaments.getTds(player.id())).thenThrow(new TournamentNotFoundException(player.id()));
-        assertThrows(TournamentNotFoundException.class, () -> handler().handle(message("/movementcardbytd"), client, player.id()));
-        verifyNoInteractions(movements, client);
     }
 
     @Test

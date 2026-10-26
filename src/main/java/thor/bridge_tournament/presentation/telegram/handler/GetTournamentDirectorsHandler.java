@@ -34,6 +34,6 @@ public class GetTournamentDirectorsHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Показать судей текущего турнира";
+        return "Судьи турнира";
     }
 }

@@ -8,10 +8,10 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.input.MovementService;
 import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
 import thor.bridge_tournament.core.port.input.TournamentService;
+import thor.bridge_tournament.core.port.input.TournamentEntryOptionsService;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
-import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 import thor.bridge_tournament.presentation.telegram.session.AddTournamentEntrySession;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
@@ -25,8 +25,8 @@ public class AddTournamentEntryHandler implements CommandHandler {
     private final String name = "addtournamententry";
     private final TournamentBoardEntryService service;
     private final MovementService movements;
-    private final HtmlProtocolCreator creator;
     private final TournamentService tournaments;
+    private final TournamentEntryOptionsService options;
 
     @Override
     public boolean canHandle(String command) {
@@ -40,11 +40,11 @@ public class AddTournamentEntryHandler implements CommandHandler {
             TournamentMessages.send(client, TelegramUtils.getChatId(update), "В турнире пока нет другой пары для ввода результата.");
             return Optional.empty();
         }
-        return Optional.of(new AddTournamentEntrySession(update, client, service, movements, creator, userId, context));
+        return Optional.of(new AddTournamentEntrySession(update, client, service, movements, userId, context, options));
     }
 
     @Override
     public String getDescription() {
-        return "Ввести результат сдачи текущего турнира по номеру";
+        return "Ввести результат сдачи";
     }
 }

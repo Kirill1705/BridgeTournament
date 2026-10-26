@@ -3,7 +3,9 @@ package thor.bridge_tournament.core.port.input;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.domain.board.PairSide;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryConflictDto;
 
+import java.util.List;
 import java.util.UUID;
 
 public interface TournamentBoardEntryService {
@@ -31,4 +33,12 @@ public interface TournamentBoardEntryService {
      * @return результат и пересчитанный протокол сдачи в этом турнире
      */
     PairBoardResult addTournamentBoardEntryByTd(UUID tdId, int boardNumber, RawBoardEntry entry, UUID firstPairPlayerId, UUID secondPairPlayerId);
+
+    /**
+     * Replaces conflicting free-tournament meetings only if they still match the snapshot confirmed by the director.
+     * A changed snapshot produces a new TournamentEntryConflictException; no changes are committed.
+     */
+    PairBoardResult addTournamentBoardEntryByTd(UUID tdId, int boardNumber, RawBoardEntry entry,
+                                               UUID firstPairPlayerId, UUID secondPairPlayerId,
+                                               List<TournamentEntryConflictDto> confirmedConflicts);
 }

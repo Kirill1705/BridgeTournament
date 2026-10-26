@@ -4,7 +4,7 @@ SELECT pg_advisory_xact_lock(hashtextextended('usernames:TELEGRAM', 0));
 
 INSERT INTO users (id, created_at, updated_at, name, surname, username, sport_category, registration_provider)
 SELECT gen_random_uuid(), CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
-       'Тестовый', 'Игрок ' || n, 'test_user_' || n, 5.0, 'TELEGRAM'
+       'Тестовый', 'Игрок' || n, 'test_user_' || n, 5.0, 'TELEGRAM'
 FROM generate_series(1, 10) AS n
 WHERE NOT EXISTS (
     SELECT 1 FROM external_accounts ea

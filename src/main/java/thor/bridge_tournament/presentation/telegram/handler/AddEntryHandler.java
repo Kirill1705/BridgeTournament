@@ -10,7 +10,6 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.input.BoardEntryService;
 import thor.bridge_tournament.core.port.input.MovementService;
-import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 import thor.bridge_tournament.presentation.telegram.TelegramFileUtils;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.session.AddEntrySession;
@@ -26,7 +25,6 @@ public class AddEntryHandler implements CommandHandler {
     private final String name = "addentry";
 
     private final BoardEntryService service;
-    private final HtmlProtocolCreator creator;
 
     @Override
     public boolean canHandle(String command) {
@@ -35,12 +33,12 @@ public class AddEntryHandler implements CommandHandler {
 
     @Override
     public Optional<UserSession> handle(Update update, TelegramClient telegramClient, UUID userId) {
-        AddEntrySession session = new AddEntrySession(update, telegramClient, service, creator, userId);
+        AddEntrySession session = new AddEntrySession(update, telegramClient, service, userId);
         return Optional.of(session);
     }
 
     @Override
     public String getDescription() {
-        return "Ввести результат сдачи по её идентификатору (не в турнире)";
+        return "Результат сдачи вне турнира";
     }
 }

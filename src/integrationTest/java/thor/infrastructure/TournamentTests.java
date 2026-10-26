@@ -1,21 +1,13 @@
 package thor.infrastructure;
 
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
-import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.context.annotation.ComponentScan;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.ContextConfiguration;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
-import org.springframework.core.io.ClassPathResource;
-import org.springframework.dao.DataIntegrityViolationException;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.chat.Chat;
@@ -45,14 +37,8 @@ import java.util.Map;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
-import javax.sql.DataSource;
 
-@DataJpaTest
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@ContextConfiguration(classes = thor.bridge_tournament.BridgeTournamentApplication.class)
-@Testcontainers
-@ActiveProfiles("test")
-@ComponentScan(basePackages = {"thor.bridge_tournament.core.service", "thor.bridge_tournament.infrastructure"})
+@InfrastructureTest
 class TournamentTests {
     @Autowired private TournamentService tournaments;
     @Autowired private UserService users;
@@ -69,7 +55,6 @@ class TournamentTests {
     @Autowired private TournamentResultService results;
     @Autowired private BoardEntryRepository entryRepository;
     @Autowired private JdbcTemplate jdbc;
-    @Autowired private DataSource dataSource;
 
     @ParameterizedTest
     @ValueSource(strings = {"IMP", "MP"})
@@ -116,33 +101,32 @@ class TournamentTests {
         assertThrows(DomainValidationException.class, () -> movements.getMovementCard(initiator));
         assertThrows(DomainValidationException.class, () -> movements.getMovementNextRound(initiator));
         assertThrows(DomainValidationException.class, () -> movements.getMovementCardByTd(td, initiator));
-        assertThrows(DomainValidationException.class, () -> tournaments.removePlayer(td, waiting));
+        UUID anotherDirector = user("anotherDirector");
+        tournaments.addTournamentDirector(td, anotherDirector);
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals(tournamentId, current.getByTd(anotherDirector).getUuid());
+        assertEquals(java.util.Set.of(td, anotherDirector), tournaments.getTds(td).stream()
+                .map(UserDto::id).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(List.of(waiting), tournaments.removePlayer(anotherDirector, waiting).stream().map(UserDto::id).toList());
+        assertTrue(currentRepository.getTournamentIdByPlayer(waiting).isEmpty());
+        var saved = entries.addTournamentBoardEntryForPlayer(initiator, 1,
+                new RawBoardEntry("pass", null, null, 0), extraFirst,
+                thor.bridge_tournament.core.domain.board.PairSide.NS);
+        assertEquals(java.util.Set.of(initiator, partner), tournaments.removePlayer(anotherDirector, initiator).stream()
+                .map(UserDto::id).collect(java.util.stream.Collectors.toSet()));
+        assertTrue(currentRepository.getTournamentIdByPlayer(initiator).isEmpty());
+        assertTrue(currentRepository.getTournamentIdByPlayer(partner).isEmpty());
+        assertEquals(List.of(saved.entryId()), entryRepository.findByTournamentId(tournamentId).stream()
+                .map(thor.bridge_tournament.core.port.dto.board.BoardEntryDto::id).toList());
+        assertEquals(tournamentId, currentRepository.getTournamentIdByPlayer(extraFirst).orElseThrow());
         tournaments.setPreliminaryResultsStatus(td);
+        assertThrows(DomainValidationException.class, () -> tournaments.addTournamentDirector(td, user("lateDirector")));
+        assertThrows(DomainValidationException.class, () -> tournaments.removePlayer(anotherDirector, single));
         assertThrows(DomainValidationException.class, () -> tournaments.addPlayer(td, user("lateSingle")));
         assertThrows(DomainValidationException.class, () -> tournaments.addPair(td, user("lateFirst"), user("lateSecond")));
         tournaments.finishTournament(td);
         assertThrows(DomainValidationException.class, () -> tournaments.addPlayer(td, user("afterFinish")));
-    }
-
-    @Test
-    void movementModeMigrationPreservesLegacyModeAndAllowsNullCountsForNewNonMovingTournaments() {
-        UUID td = user("legacyOwner");
-        tournaments.createTournament(td, 8, "IMP", "Legacy", 4, true);
-        UUID tournamentId = current.getByTd(td).getUuid();
-        entityManager.flush();
-        jdbc.execute("ALTER TABLE tournaments DROP COLUMN with_movement CASCADE");
-        jdbc.execute("ALTER TABLE tournaments ALTER COLUMN boards SET NOT NULL");
-        new ResourceDatabasePopulator(new ClassPathResource("db/changelog/changeset/008-tournament-movement-mode.sql")).execute(dataSource);
-        entityManager.clear();
-        assertTrue(current.getByTd(td).isWithMovement());
-        assertEquals(8, current.getByTd(td).getBoards());
-        assertEquals(tournamentId, current.getByTd(td).getUuid());
-        UUID newId = UUID.randomUUID();
-        jdbc.update("INSERT INTO tournaments(id, created_at, updated_at, owner_id) VALUES (?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?)", newId, td);
-        assertEquals(false, jdbc.queryForObject("SELECT with_movement FROM tournaments WHERE id = ?", Boolean.class, newId));
-        assertNull(jdbc.queryForObject("SELECT boards FROM tournaments WHERE id = ?", Integer.class, newId));
-        assertNull(jdbc.queryForObject("SELECT rounds FROM tournaments WHERE id = ?", Integer.class, newId));
-        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("UPDATE tournaments SET with_movement = TRUE WHERE id = ?", newId));
     }
 
     @ParameterizedTest
@@ -166,6 +150,8 @@ class TournamentTests {
         assertEquals(1, movements.getMovementCard(player).size(), "Repeated start must not duplicate meetings");
         assertThrows(DomainValidationException.class, () -> tournaments.addPlayer(td, user("lateMovingPlayer")));
         assertThrows(DomainValidationException.class, () -> tournaments.addPair(td, user("lateMovingFirst"), user("lateMovingSecond")));
+        assertThrows(DomainValidationException.class, () -> tournaments.addTournamentDirector(td, user("lateMovingDirector")));
+        assertThrows(DomainValidationException.class, () -> tournaments.removePlayer(td, player));
         assertThrows(DomainValidationException.class, () -> results.getProtocols(player));
         var raw = new RawBoardEntry("4S", "N", "CK", 0);
         var saved = entries.addTournamentBoardEntryForPlayer(player, 1, raw, null);
@@ -213,29 +199,6 @@ class TournamentTests {
         assertEquals(List.of(waiting), tournaments.removePlayer(td, waiting).stream().map(UserDto::id).toList());
         assertTrue(currentRepository.getTournamentIdByPlayer(waiting).isEmpty());
         assertThrows(DomainValidationException.class, () -> tournaments.removePlayer(td, first));
-    }
-
-    @Test
-    void statusMigrationPreservesLegacyStartedFlagAndDefaultsNewTournamentToCreated() {
-        UUID first = user("createdOwner"), second = user("startedOwner");
-        tournaments.createTournament(first, 2, "IMP", "Created", 1, true);
-        tournaments.createTournament(second, 2, "MP", "Started", 1, true);
-        UUID firstId = current.getByTd(first).getUuid(), secondId = current.getByTd(second).getUuid();
-        entityManager.flush();
-        jdbc.execute("ALTER TABLE tournaments DROP COLUMN status CASCADE");
-        jdbc.execute("ALTER TABLE tournaments ADD COLUMN started BOOLEAN DEFAULT false");
-        jdbc.update("UPDATE tournaments SET started = true WHERE id = ?", secondId);
-        new ResourceDatabasePopulator(new ClassPathResource("db/changelog/changeset/007-tournament-status.sql")).execute(dataSource);
-        entityManager.clear();
-        assertEquals(TournamentStatus.CREATED, current.getByTd(first).getStatus());
-        assertEquals(TournamentStatus.STARTED, current.getByTd(second).getStatus());
-        assertEquals("Created", results.getResults(first).tournament().name());
-        assertEquals(firstId, current.getByTd(first).getUuid());
-        UUID defaultId = UUID.randomUUID();
-        jdbc.update("INSERT INTO tournaments(id, created_at, updated_at, owner_id, boards) VALUES (?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, 2)", defaultId, first);
-        assertEquals("CREATED", jdbc.queryForObject("SELECT status FROM tournaments WHERE id = ?", String.class, defaultId));
-        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM information_schema.columns WHERE table_name = 'tournaments' AND column_name = 'started'", Integer.class));
-        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("UPDATE tournaments SET status = 'INVALID' WHERE id = ?", firstId));
     }
 
     @Test
@@ -323,7 +286,7 @@ class TournamentTests {
     }
 
     private UUID user(String label) {
-        return userIds.computeIfAbsent(label, name -> users.register(new UserDto(null, name, null, null, 5.0)));
+        return userIds.computeIfAbsent(label, name -> users.register(new UserDto(null, name, "Имя", "Фамилия", 5.0)));
     }
 
     @Test

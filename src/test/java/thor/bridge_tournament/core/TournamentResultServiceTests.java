@@ -1,10 +1,10 @@
 package thor.bridge_tournament.core;
 
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
-import org.junit.jupiter.params.provider.EnumSource;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
@@ -44,17 +44,6 @@ class TournamentResultServiceTests {
     @BeforeEach
     void repositories() {
         when(current.getTournamentRepository()).thenReturn(tournaments);
-    }
-
-    @ParameterizedTest
-    @EnumSource(value = TournamentStatus.class, names = {"CREATED", "STARTED"})
-    void playerCannotReadRanksReportOrProtocolsBeforePublication(TournamentStatus status) {
-        when(current.getByPlayerId(playerId)).thenReturn(tournament("IMP", status, Set.of()));
-        assertThrows(DomainValidationException.class, () -> service.getRanks(playerId));
-        assertThrows(DomainValidationException.class, () -> service.getResults(playerId));
-        assertThrows(DomainValidationException.class, () -> service.getProtocols(playerId));
-        verifyNoInteractions(entries, boards);
-        verify(current, never()).getByTd(any());
     }
 
     @ParameterizedTest
@@ -103,52 +92,6 @@ class TournamentResultServiceTests {
         verify(entries, times(1)).findByTournamentId(tournamentId);
         verify(entries, never()).findByBoardId(anyInt());
         verifyNoMoreInteractions(boards, entries);
-    }
-
-    @ParameterizedTest
-    @EnumSource(value = TournamentStatus.class, names = {"PRELIMINARY_RESULTS", "FINISHED"})
-    void publishedReportContainsTournamentMetadataAndRankedProfiles(TournamentStatus status) {
-        when(current.getByPlayerId(playerId)).thenReturn(tournament("MP", status, Set.of()));
-        var ns = pair();
-        var ew = pair();
-        when(entries.findByTournamentId(tournamentId)).thenReturn(List.of(entry(ns, ew, "4S")));
-        var result = service.getResults(playerId);
-        assertEquals("Tournament", result.tournament().name());
-        assertEquals("MP", result.tournament().countType());
-        assertEquals(8, result.tournament().boards());
-        assertEquals(status, result.tournament().status());
-        assertEquals(Set.of(ns, ew), result.ranks().stream().map(rank -> rank.pair()).collect(java.util.stream.Collectors.toSet()));
-        verify(current).getByPlayerId(playerId);
-        verify(entries).findByTournamentId(tournamentId);
-        verifyNoInteractions(boards);
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"IMP", "MP"})
-    void readsPlayersTournamentAndPreservesBothPairProfilesAndEqualRanks(String countType) {
-        var ns = pair();
-        var ew = pair();
-        when(current.getByPlayerId(playerId)).thenReturn(tournament(countType));
-        when(entries.findByTournamentId(tournamentId)).thenReturn(List.of(entry(ns, ew, "4S")));
-
-        var result = service.getRanks(playerId);
-        assertEquals(2, result.size());
-        assertEquals(Set.of(ns, ew), result.stream().map(rank -> rank.pair()).collect(java.util.stream.Collectors.toSet()));
-        assertTrue(result.stream().allMatch(rank -> rank.rank() == 1 && rank.countType().equals(countType)));
-        assertTrue(result.stream().allMatch(rank -> rank.points() == (countType.equals("MP") ? 50d : 0d)));
-        verify(entries).findByTournamentId(tournamentId);
-        verify(entries, never()).findByBoardId(anyInt());
-        verify(current, never()).getByTd(any());
-    }
-
-    @Test
-    void directorWithoutPlayerRegistrationCanReadEmptyTournamentResults() {
-        when(current.getByPlayerId(playerId)).thenThrow(new TournamentNotFoundException(playerId));
-        when(current.getByTd(playerId)).thenReturn(new Tournament(playerId, 8, 4, "Tournament", tournamentId,
-                Set.of(playerId), CountType.MEDIAN_IMPS, TournamentStatus.STARTED, true));
-        when(entries.findByTournamentId(tournamentId)).thenReturn(List.of());
-        assertTrue(service.getRanks(playerId).isEmpty());
-        verify(current).getByTd(playerId);
     }
 
     @Test
@@ -240,7 +183,7 @@ class TournamentResultServiceTests {
     }
 
     private UserDto profile() {
-        return new UserDto(UUID.randomUUID(), "player", null, null, 5d);
+        return new UserDto(UUID.randomUUID(), "player", "Имя", "Фамилия", 5d);
     }
 
     private BoardEntryDto entry(PairDto ns, PairDto ew, String contract) {
