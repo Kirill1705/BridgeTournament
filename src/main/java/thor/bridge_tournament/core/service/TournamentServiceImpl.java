@@ -24,6 +24,7 @@ import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryContextDto
 import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.output.ConfirmationSender;
+import thor.bridge_tournament.core.domain.TournamentStatusNotifications;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.*;
 
@@ -46,6 +47,7 @@ public class TournamentServiceImpl implements TournamentService {
     private final BoardRepository boardRepository;
     private final TournamentNodeRepository tournamentGamesRepository;
     private final PairRepository pairRepository;
+    private final TournamentStatusNotifications notifications;
 
     @Override
     public void createTournament(UUID ownerId, Integer boards, String countType, String name, Integer rounds, boolean withMovement) {
@@ -286,9 +288,16 @@ public class TournamentServiceImpl implements TournamentService {
     }
 
     private void saveStatus(Tournament tournament, UUID actorId, TournamentStatus previousStatus) {
-        currentTournamentManager.getTournamentRepository().save(TournamentMapper.toDto(tournament));
+        var repository = currentTournamentManager.getTournamentRepository();
+        var stored = TournamentMapper.fromDto(repository.getByIdForUpdate(tournament.getUuid()));
+        stored.checkDirector(actorId);
+        if (stored.getStatus() != previousStatus) {
+            throw new DomainValidationException("Состояние турнира уже изменилось. Повторите команду для текущего состояния.");
+        }
+        repository.save(TournamentMapper.toDto(tournament));
         transactionalManager.afterCommit(() -> log.info("tournament_status_changed tournament_id={} actor_id={} from={} to={}",
                 tournament.getUuid(), actorId, previousStatus, tournament.getStatus()));
+        notifications.statusChanged(tournament, repository.getAllPlayerIds(tournament.getUuid()));
     }
 
     private void addPairToTournament(UUID tournamentId, UserDto firstPlayer, UserDto secondPlayer) {

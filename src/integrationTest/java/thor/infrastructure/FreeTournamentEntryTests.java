@@ -10,21 +10,32 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
+import thor.bridge_tournament.core.domain.settings.SettingKey;
+import thor.bridge_tournament.core.domain.movement.MovementBodyNode;
+import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.TournamentEntryConflictException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
+import thor.bridge_tournament.core.port.dto.movement.MovementDto;
 import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
 import thor.bridge_tournament.core.port.input.TournamentResultService;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserService;
+import thor.bridge_tournament.core.port.input.UserSettingsService;
+import thor.bridge_tournament.core.port.input.MovementService;
+import thor.bridge_tournament.core.port.output.BoardResultSender;
+import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentNodeRepository;
 
 import java.util.List;
+import java.util.Collection;
+import java.util.ArrayList;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -32,6 +43,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 @InfrastructureTest(properties = "spring.datasource.url=jdbc:tc:postgresql:15-alpine:///free_tournament_entries")
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -47,7 +59,79 @@ class FreeTournamentEntryTests {
     @Autowired private BoardEntryRepository records;
     @Autowired private TournamentNodeRepository nodes;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private UserSettingsService settings;
+    @Autowired private MovementService movements;
+    @Autowired private BoardResultSender sender;
+    @Autowired private TransactionalManager transactions;
     private final RawBoardEntry raw = new RawBoardEntry("4S", "N", "CK", 0);
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void statusNotificationsFollowPreferencesCommitAndActualParticipantsInBothTournamentModes(boolean withMovement) throws Exception {
+        UUID td = user();
+        var players = IntStream.range(0, 4).mapToObj(_ -> user()).toList();
+        UUID waiting = user();
+        tournaments.createTournament(td, withMovement ? 2 : null, "MP", "Рассылка", withMovement ? 1 : null, withMovement);
+        tournaments.addPair(td, players.get(0), players.get(1));
+        tournaments.addPair(td, players.get(2), players.get(3));
+        tournaments.addPlayer(td, waiting);
+        settings.setSetting(players.get(0), SettingKey.NOTIFY_TOURNAMENT_STATUS.name(), "false");
+        settings.setSetting(players.get(1), SettingKey.NOTIFY_OWN_BOARD_RESULTS.name(), "false");
+        settings.setSetting(players.get(2), SettingKey.REQUEST_RESULT_CONFIRMATION.name(), "true");
+        if (withMovement) {
+            movements.addMovement(new MovementDto("howell", 1, 2, List.of(new MovementBodyNode(1, 2, 1, 1, 0))));
+        }
+        var recipients = new ArrayList<>(players.subList(1, 4));
+        if (!withMovement) {
+            recipients.add(waiting);
+        }
+        clearInvocations(sender);
+        tournaments.startTournament(td);
+        expectStatusMessage(recipients, "начался", "/addtournamententry");
+        assertThrows(DomainValidationException.class, () -> tournaments.startTournament(td));
+        verifyNoInteractions(sender);
+        var start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var calls = IntStream.range(0, 2).mapToObj(_ -> executor.submit(() -> {
+                assertTrue(start.await(10, TimeUnit.SECONDS));
+                try {
+                    tournaments.setPreliminaryResultsStatus(td);
+                    return true;
+                } catch (DomainValidationException expected) {
+                    return false;
+                }
+            })).toList();
+            start.countDown();
+            int successful = 0;
+            for (var call : calls) {
+                if (call.get(30, TimeUnit.SECONDS)) {
+                    successful++;
+                }
+            }
+            assertEquals(1, successful);
+        }
+        expectStatusMessage(recipients, "предварительные результаты", "/tournamentresults", "/tournamentprotocols");
+        assertThrows(IllegalStateException.class, () -> transactions.executeTransactional(() -> {
+            tournaments.finishTournament(td);
+            throw new IllegalStateException("rollback");
+        }));
+        assertEquals(TournamentStatus.PRELIMINARY_RESULTS, current.getByTd(td).getStatus());
+        verifyNoInteractions(sender);
+        tournaments.finishTournament(td);
+        expectStatusMessage(recipients, "Ввод и коррекция результатов завершены");
+        assertThrows(DomainValidationException.class, () -> tournaments.finishTournament(td));
+        verifyNoInteractions(sender);
+    }
+
+    private void expectStatusMessage(List<UUID> recipients, String... fragments) {
+        var text = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(sender).sendMessage(argThat((Collection<UUID> selected) -> Set.copyOf(selected).equals(Set.copyOf(recipients))), text.capture());
+        for (String fragment : fragments) {
+            assertTrue(text.getValue().contains(fragment));
+        }
+        verifyNoMoreInteractions(sender);
+        clearInvocations(sender);
+    }
 
     @ParameterizedTest
     @ValueSource(ints = {1, 2})

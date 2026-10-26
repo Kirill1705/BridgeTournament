@@ -6,7 +6,8 @@ import java.util.Locale;
 
 public enum SettingKey {
     REQUEST_RESULT_CONFIRMATION,
-    NOTIFY_OWN_BOARD_RESULTS;
+    NOTIFY_OWN_BOARD_RESULTS,
+    NOTIFY_TOURNAMENT_STATUS;
 
     public static SettingKey fromString(String key) {
         if (key != null) {

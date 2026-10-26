@@ -70,6 +70,11 @@ public class TournamentRepositoryImpl implements TournamentRepository {
     }
 
     @Override
+    public List<UUID> getAllPlayerIds(UUID tournamentId) {
+        return repository.getAllPlayerIds(tournamentId);
+    }
+
+    @Override
     @Transactional
     public void removePlayersWithOutPairs(UUID tournamentId) {
         repository.removeAllPlayers(tournamentId);

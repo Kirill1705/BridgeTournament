@@ -40,4 +40,18 @@ public interface TournamentJpaRepository extends JpaRepository<TournamentEntity,
 
     @Query(value = "SELECT p.id FROM pairs p JOIN tournament_pairs tp ON p.id = tp.pair_id WHERE tp.tournament_id = :tournamentId", nativeQuery = true)
     List<UUID> getAllPairs(UUID tournamentId);
+
+    @Query(value = """
+            SELECT u.id FROM users u
+            WHERE u.removed = false AND u.id IN (
+                SELECT player_id FROM tournament_players WHERE tournament_id = :tournamentId
+                UNION
+                SELECT p.first_player_id FROM pairs p JOIN tournament_pairs tp ON tp.pair_id = p.id
+                WHERE tp.tournament_id = :tournamentId
+                UNION
+                SELECT p.second_player_id FROM pairs p JOIN tournament_pairs tp ON tp.pair_id = p.id
+                WHERE tp.tournament_id = :tournamentId
+            )
+            """, nativeQuery = true)
+    List<UUID> getAllPlayerIds(UUID tournamentId);
 }

@@ -7,6 +7,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.exception.BoardResultDeliveryException;
@@ -21,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class TelegramBoardResultSenderTests {
-    private enum Delivery { PROTOCOL, CONFIRMATION, FULL, REJECTION }
+    private enum Delivery { PROTOCOL, CONFIRMATION, FULL, REJECTION, MESSAGE }
 
     private final UUID recipient = UUID.randomUUID();
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
@@ -55,6 +56,14 @@ class TelegramBoardResultSenderTests {
                 var entry = mock(thor.bridge_tournament.core.port.dto.board.BoardEntryDto.class);
                 sender.sendRejection(recipient, entry);
                 verify(messages).sendRejection(client, 5_000_000_001L, entry);
+            }
+            case MESSAGE -> {
+                sender.sendMessage(recipient, "Турнир начался");
+                var sent = org.mockito.ArgumentCaptor.forClass(SendMessage.class);
+                verify(client).execute(sent.capture());
+                assertEquals("5000000001", sent.getValue().getChatId());
+                assertEquals("Турнир начался", sent.getValue().getText());
+                assertNull(sent.getValue().getReplyMarkup());
             }
         }
         verifyNoMoreInteractions(messages);

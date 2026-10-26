@@ -6,8 +6,11 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.PreparedStatementCreator;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import thor.bridge_tournament.core.exception.BoardResultDeliveryException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
@@ -20,6 +23,8 @@ import thor.bridge_tournament.presentation.telegram.BoardResultMessages;
 
 import java.util.Map;
 import java.util.UUID;
+import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -35,6 +40,33 @@ class BoardResultDeliveryTests {
     @BeforeEach
     void configureSenderWithoutARealTelegramClient() {
         sender = new TelegramBoardResultSender(jdbc, client, new BoardResultMessages(new HtmlProtocolCreator()));
+    }
+
+    @Test
+    void bulkTextUsesOneAccountQueryAndContinuesAfterBlockedOrMissingRecipients() throws Exception {
+        UUID blocked = user();
+        UUID reachable = user();
+        UUID missing = user();
+        link(blocked, "TELEGRAM", "5000000051");
+        link(reachable, "TELEGRAM", "5000000052");
+        link(reachable, "WEB", "5000000053");
+        var observedJdbc = spy(jdbc);
+        sender = new TelegramBoardResultSender(observedJdbc, client, new BoardResultMessages(new HtmlProtocolCreator()));
+        doAnswer(call -> {
+            SendMessage message = call.getArgument(0);
+            if (message.getChatId().equals("5000000051")) {
+                throw new TelegramApiException("simulated blocked bot");
+            }
+            return null;
+        }).when(client).execute(any(SendMessage.class));
+        assertDoesNotThrow(() -> sender.sendMessage(List.of(blocked, missing, reachable, reachable), "Турнир начался"));
+        var sent = ArgumentCaptor.forClass(SendMessage.class);
+        verify(client, times(2)).execute(sent.capture());
+        assertEquals(Set.of("5000000051", "5000000052"), sent.getAllValues().stream().map(SendMessage::getChatId)
+                .collect(java.util.stream.Collectors.toSet()));
+        assertTrue(sent.getAllValues().stream().allMatch(message -> message.getText().equals("Турнир начался")));
+        verify(observedJdbc, times(1)).query(any(PreparedStatementCreator.class), any(RowCallbackHandler.class));
+        verify(observedJdbc, never()).queryForList(anyString(), eq(String.class), any(UUID.class));
     }
 
     @Test

@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Configuration;
 import thor.bridge_tournament.core.domain.BoardEntryManager;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.BoardEntryWorkflow;
+import thor.bridge_tournament.core.domain.TournamentStatusNotifications;
 import thor.bridge_tournament.core.port.output.BoardResultSender;
 import org.springframework.context.annotation.Lazy;
 import thor.bridge_tournament.core.domain.settings.BooleanUserSetting;
@@ -20,6 +21,12 @@ import java.util.List;
 
 @Configuration
 public class ServiceConfig {
+    @Bean
+    public TournamentStatusNotifications tournamentStatusNotifications(UserSettingsRepository settings,
+            UserSettingsRegistry registry, @Lazy BoardResultSender sender, TransactionalManager transactions) {
+        return new TournamentStatusNotifications(settings, registry, sender, transactions);
+    }
+
     @Bean
     public BoardEntryEditService boardEntryEditService(BoardEntryManager manager, TransactionalManager transactions) {
         return new BoardEntryEditServiceImpl(manager, transactions);
@@ -50,7 +57,9 @@ public class ServiceConfig {
                 new BooleanUserSetting(SettingKey.REQUEST_RESULT_CONFIRMATION,
                         "Подтверждение результатов", false),
                 new BooleanUserSetting(SettingKey.NOTIFY_OWN_BOARD_RESULTS,
-                        "Уведомления о результатах", false)
+                        "Уведомления о результатах", false),
+                new BooleanUserSetting(SettingKey.NOTIFY_TOURNAMENT_STATUS,
+                        "Статус турнира", true)
         ));
     }
 
@@ -101,7 +110,7 @@ public class ServiceConfig {
     }
 
     @Bean
-    public TournamentService tournamentService(PairRepository pairRepository, MovementRepository movementRepository, ConfirmationSender confirmationSender, TournamentNodeRepository tournamentNodeRepository, TransactionalManager transactionalManager, BoardRepository boardRepository, CurrentTournamentManager currentTournamentManager) {
+    public TournamentService tournamentService(PairRepository pairRepository, MovementRepository movementRepository, ConfirmationSender confirmationSender, TournamentNodeRepository tournamentNodeRepository, TransactionalManager transactionalManager, BoardRepository boardRepository, CurrentTournamentManager currentTournamentManager, TournamentStatusNotifications notifications) {
         return new TournamentServiceImpl(
                 currentTournamentManager,
                 confirmationSender,
@@ -109,7 +118,8 @@ public class ServiceConfig {
                 movementRepository,
                 boardRepository,
                 tournamentNodeRepository,
-                pairRepository
+                pairRepository,
+                notifications
         );
     }
 

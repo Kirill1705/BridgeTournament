@@ -1,8 +1,11 @@
 package thor.bridge_tournament.infrastructure;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.exception.BoardResultDeliveryException;
@@ -14,7 +17,13 @@ import thor.bridge_tournament.presentation.telegram.BoardResultMessages;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.Collection;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.List;
+import java.util.ArrayList;
 
+@Slf4j
 @RequiredArgsConstructor
 public class TelegramBoardResultSender implements BoardResultSender {
     @FunctionalInterface
@@ -25,6 +34,35 @@ public class TelegramBoardResultSender implements BoardResultSender {
     private final JdbcTemplate jdbc;
     private final TelegramClient client;
     private final BoardResultMessages messages;
+
+    @Override
+    public void sendMessage(UUID userId, String text) {
+        deliver(userId, chatId -> client.execute(SendMessage.builder().chatId(chatId).text(text).build()));
+    }
+
+    @Override
+    public void sendMessage(Collection<UUID> userIds, String text) {
+        var recipients = userIds.stream().distinct().toList();
+        if (recipients.isEmpty()) {
+            return;
+        }
+        Map<UUID, List<String>> accounts = new HashMap<>();
+        new NamedParameterJdbcTemplate(jdbc).query("""
+                SELECT ea.user_id, ea.external_id FROM external_accounts ea
+                JOIN users u ON u.id = ea.user_id
+                WHERE ea.user_id IN (:users) AND ea.provider = 'TELEGRAM' AND u.removed = false
+                """, Map.of("users", recipients), row -> {
+                    accounts.computeIfAbsent(row.getObject(1, UUID.class), _ -> new ArrayList<>()).add(row.getString(2));
+                });
+        for (UUID userId : recipients) {
+            try {
+                long chatId = resolveChatId(userId, accounts.getOrDefault(userId, List.of()));
+                client.execute(SendMessage.builder().chatId(chatId).text(text).build());
+            } catch (TelegramApiException | RuntimeException error) {
+                log.warn("Не удалось доставить сообщение игроку {}", userId, error);
+            }
+        }
+    }
 
     @Override
     public void sendProtocol(UUID userId, PairBoardResult result) {
@@ -57,11 +95,16 @@ public class TelegramBoardResultSender implements BoardResultSender {
     }
 
     private long resolveChatId(UUID userId) {
-        var ids = jdbc.queryForList("""
+        var accounts = jdbc.queryForList("""
                 SELECT ea.external_id FROM external_accounts ea
                 JOIN users u ON u.id = ea.user_id
                 WHERE ea.user_id = ? AND ea.provider = 'TELEGRAM' AND u.removed = false
-                """, String.class, userId).stream().map(this::telegramId).flatMap(Optional::stream).distinct().toList();
+                """, String.class, userId);
+        return resolveChatId(userId, accounts);
+    }
+
+    private long resolveChatId(UUID userId, List<String> accounts) {
+        var ids = accounts.stream().map(this::telegramId).flatMap(Optional::stream).distinct().toList();
         if (ids.isEmpty()) {
             throw new BoardResultDeliveryException(userId, "нет привязанного Telegram-аккаунта для отправки");
         }

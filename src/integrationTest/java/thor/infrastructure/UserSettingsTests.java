@@ -31,10 +31,11 @@ class UserSettingsTests {
         UUID second = user();
         var confirmation = SettingKey.REQUEST_RESULT_CONFIRMATION.name();
         var notification = SettingKey.NOTIFY_OWN_BOARD_RESULTS.name();
-        assertEquals(List.of(SettingKey.REQUEST_RESULT_CONFIRMATION, SettingKey.NOTIFY_OWN_BOARD_RESULTS),
+        assertEquals(List.of(SettingKey.REQUEST_RESULT_CONFIRMATION, SettingKey.NOTIFY_OWN_BOARD_RESULTS, SettingKey.NOTIFY_TOURNAMENT_STATUS),
                 settings.getSettings().stream().map(UserSetting::key).toList());
         assertEquals(false, settings.getSetting(first, confirmation).value());
         assertEquals(false, settings.getSetting(first, notification).value());
+        assertEquals(true, settings.getSetting(first, SettingKey.NOTIFY_TOURNAMENT_STATUS.name()).value());
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM user_settings", Integer.class));
 
         settings.setSetting(first, confirmation, "true");
@@ -50,6 +51,9 @@ class UserSettingsTests {
         settings.setSetting(first, confirmation, "false");
         assertEquals(false, settings.getSetting(first, confirmation).value());
         assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM user_settings WHERE user_id = ?", Integer.class, first));
+        settings.setSetting(first, SettingKey.NOTIFY_TOURNAMENT_STATUS.name(), "false");
+        assertEquals(false, settings.getSetting(first, SettingKey.NOTIFY_TOURNAMENT_STATUS.name()).value());
+        assertEquals(true, settings.getSetting(second, SettingKey.NOTIFY_TOURNAMENT_STATUS.name()).value());
     }
 
     @Test
