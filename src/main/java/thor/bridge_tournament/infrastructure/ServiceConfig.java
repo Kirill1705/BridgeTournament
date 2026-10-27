@@ -110,7 +110,7 @@ public class ServiceConfig {
     }
 
     @Bean
-    public TournamentService tournamentService(PairRepository pairRepository, MovementRepository movementRepository, ConfirmationSender confirmationSender, TournamentNodeRepository tournamentNodeRepository, TransactionalManager transactionalManager, BoardRepository boardRepository, CurrentTournamentManager currentTournamentManager, TournamentStatusNotifications notifications) {
+    public TournamentService tournamentService(PairRepository pairRepository, MovementRepository movementRepository, ConfirmationSender confirmationSender, TournamentNodeRepository tournamentNodeRepository, TransactionalManager transactionalManager, BoardRepository boardRepository, CurrentTournamentManager currentTournamentManager, TournamentStatusNotifications notifications, BoardEntryManager boardEntryManager) {
         return new TournamentServiceImpl(
                 currentTournamentManager,
                 confirmationSender,
@@ -119,7 +119,8 @@ public class ServiceConfig {
                 boardRepository,
                 tournamentNodeRepository,
                 pairRepository,
-                notifications
+                notifications,
+                boardEntryManager
         );
     }
 

@@ -10,6 +10,7 @@ import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 
 import java.util.List;
+import java.util.function.BiFunction;
 
 public class UserLookupInput {
     private static final String INPUT_HINT = "Введите @username для поиска по username или фамилию без @.";
@@ -27,8 +28,29 @@ public class UserLookupInput {
     }
 
     public UserSelectionButtons.Selection handle(Update update, TelegramClient client, UserService users) throws TelegramApiException {
+        return handle(update, client, (username, value) -> username
+                ? users.findByUsername(IdentityProvider.TELEGRAM, value) : users.findBySurname(value), matches, false);
+    }
+
+    public void sendInfo(TelegramClient client, long chatId, String prompt, List<UserDto> candidates) throws TelegramApiException {
+        buttons.sendInfo(client, chatId, prompt + "\n" + INPUT_HINT, visible(candidates));
+    }
+
+    public UserSelectionButtons.Selection handle(Update update, TelegramClient client, List<UserDto> candidates) throws TelegramApiException {
+        return handle(update, client, (username, value) -> candidates.stream().filter(user -> {
+            String actual = username ? user.username() : user.surname();
+            return actual != null && (username ? actual.replaceFirst("^@+", "") : actual).equalsIgnoreCase(value);
+        }).toList(), visible(candidates), true);
+    }
+
+    private List<UserDto> visible(List<UserDto> candidates) {
+        return matches.isEmpty() ? candidates : matches.stream().filter(candidates::contains).toList();
+    }
+
+    private UserSelectionButtons.Selection handle(Update update, TelegramClient client,
+            BiFunction<Boolean, String, List<UserDto>> search, List<UserDto> candidates, boolean restricted) throws TelegramApiException {
         if (update.hasCallbackQuery()) {
-            return buttons.handle(update, client, matches);
+            return buttons.handle(update, client, candidates);
         }
         if (!update.hasMessage() || !update.getMessage().hasText()) {
             return NONE;
@@ -41,10 +63,11 @@ public class UserLookupInput {
             TournamentMessages.send(client, TelegramUtils.getChatId(update), INPUT_HINT);
             return NONE;
         }
-        matches = TournamentMessages.sortedUsers(byUsername
-                ? users.findByUsername(IdentityProvider.TELEGRAM, value) : users.findBySurname(value));
+        matches = TournamentMessages.sortedUsers(search.apply(byUsername, value));
         if (matches.isEmpty()) {
-            TournamentMessages.send(client, TelegramUtils.getChatId(update), byUsername
+            TournamentMessages.send(client, TelegramUtils.getChatId(update), restricted
+                    ? "Среди участников вашего турнира такого игрока нет. Проверьте ввод или выберите игрока кнопкой."
+                    : byUsername
                     ? "Пользователь с таким username не найден. Проверьте написание и попросите его обратиться к боту."
                     : "Игроки с такой фамилией не найдены. Проверьте фамилию и попросите игрока заполнить профиль: /register.");
         } else if (byUsername && matches.size() == 1) {

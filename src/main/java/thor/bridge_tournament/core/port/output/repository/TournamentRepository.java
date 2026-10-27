@@ -27,4 +27,6 @@ public interface TournamentRepository {
     void removePlayersWithOutPairs(UUID tournamentId);
 
     void removePlayersWithoutPair(UUID tournamentId, List<UUID> playerIds);
+
+    void changePlayer(UUID tournamentId, UUID playerId, UUID replacementId);
 }

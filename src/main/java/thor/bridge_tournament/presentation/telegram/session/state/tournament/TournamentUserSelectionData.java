@@ -11,7 +11,7 @@ import java.util.List;
 @Getter
 @RequiredArgsConstructor
 public class TournamentUserSelectionData {
-    public enum Action { DIRECTOR, PLAYER, PAIR, DIRECTOR_PAIR, REMOVE_PLAYER }
+    public enum Action { DIRECTOR, PLAYER, PAIR, DIRECTOR_PAIR, REMOVE_PLAYER, CHANGE_PLAYER }
 
     private final Action action;
     private final List<UserDto> candidates;
@@ -22,7 +22,7 @@ public class TournamentUserSelectionData {
     private boolean cancelled;
 
     public int requiredUsers() {
-        return action == Action.PAIR || action == Action.DIRECTOR_PAIR ? 2 : 1;
+        return action == Action.PAIR || action == Action.DIRECTOR_PAIR || action == Action.CHANGE_PLAYER ? 2 : 1;
     }
 
     public boolean isComplete() {

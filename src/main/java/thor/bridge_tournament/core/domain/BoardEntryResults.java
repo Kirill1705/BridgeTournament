@@ -8,6 +8,9 @@ import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.stream.Collectors;
 
 public final class BoardEntryResults {
@@ -21,10 +24,19 @@ public final class BoardEntryResults {
         }
         var approved = entries.stream().filter(row -> row.status() == BoardEntryStatus.APPROVED)
                 .map(BoardEntryMapper::fromDto).toList();
-        var protocol = calculator.calculate(approved).entrySet().stream().collect(Collectors.toMap(
-                row -> BoardEntryMapper.toDto(row.getKey()), Map.Entry::getValue));
+        var protocol = sortProtocol(calculator.calculate(approved).entrySet().stream().collect(Collectors.toMap(
+                row -> BoardEntryMapper.toDto(row.getKey()), Map.Entry::getValue)));
         double points = protocol.entrySet().stream().filter(row -> row.getKey().id().equals(entry.id()))
                 .findFirst().orElseThrow().getValue();
         return new PairBoardResult(entry.id(), countType, actual.points(), points, protocol, actual);
+    }
+
+    public static Map<BoardEntryDto, Double> sortProtocol(Map<BoardEntryDto, Double> protocol) {
+        var ordered = new LinkedHashMap<BoardEntryDto, Double>();
+        protocol.entrySet().stream().sorted(Comparator
+                .comparingDouble((Map.Entry<BoardEntryDto, Double> row) -> row.getValue()).reversed()
+                .thenComparing(row -> row.getKey().id()))
+                .forEach(row -> ordered.put(row.getKey(), row.getValue()));
+        return Collections.unmodifiableMap(ordered);
     }
 }

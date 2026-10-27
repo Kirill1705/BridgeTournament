@@ -3,6 +3,7 @@ package thor.bridge_tournament.core.service;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import thor.bridge_tournament.core.domain.board.Board;
+import thor.bridge_tournament.core.domain.BoardEntryManager;
 import thor.bridge_tournament.core.domain.movement.AverageBoardSelector;
 import thor.bridge_tournament.core.domain.movement.Movement;
 import thor.bridge_tournament.core.domain.tournament.CountType;
@@ -48,6 +49,7 @@ public class TournamentServiceImpl implements TournamentService {
     private final TournamentNodeRepository tournamentGamesRepository;
     private final PairRepository pairRepository;
     private final TournamentStatusNotifications notifications;
+    private final BoardEntryManager boardEntryManager;
 
     @Override
     public void createTournament(UUID ownerId, Integer boards, String countType, String name, Integer rounds, boolean withMovement) {
@@ -133,6 +135,38 @@ public class TournamentServiceImpl implements TournamentService {
             repository.removePlayersWithoutPair(tournament.getUuid(), removedIds);
             currentTournamentManager.getCurrentTournamentRepository().clearPlayers(tournament.getUuid(), removedIds);
             return currentTournamentManager.getUserRepository().filterByIds(removedIds);
+        });
+    }
+
+    @Override
+    public void changePlayer(UUID tdId, UUID playerId, UUID replacementId) {
+        transactionalManager.executeTransactional(() -> {
+            var repository = currentTournamentManager.getTournamentRepository();
+            var tournament = TournamentMapper.fromDto(repository.getByIdForUpdate(currentTournamentManager.getByTd(tdId).getUuid()));
+            tournament.checkDirector(tdId);
+            tournament.checkPlayerCanBeReplaced();
+            if (playerId.equals(replacementId)) {
+                throw new DomainValidationException("Нельзя заменить игрока самим собой");
+            }
+            var participants = repository.getAllPlayerIds(tournament.getUuid());
+            if (!participants.contains(playerId)) {
+                throw new DomainValidationException("Заменяемый игрок не участвует в текущем турнире");
+            }
+            if (participants.contains(replacementId)) {
+                throw new DomainValidationException("Новый игрок уже участвует в этом турнире");
+            }
+            if (currentTournamentManager.getUserRepository().filterByIds(List.of(replacementId)).isEmpty()) {
+                throw new DomainValidationException("Новый игрок не найден. Сначала ему нужно зарегистрироваться");
+            }
+            repository.changePlayer(tournament.getUuid(), playerId, replacementId);
+            var current = currentTournamentManager.getCurrentTournamentRepository();
+            current.clearPlayers(tournament.getUuid(), List.of(playerId));
+            current.switchPlayer(tournament.getUuid(), replacementId);
+            boardEntryManager.getWorkflow().afterPlayerReplaced(replacementId,
+                    boardEntryManager.getBoardEntryRepository().findDraftsForPlayer(tournament.getUuid(), replacementId),
+                    tournament.getCountType());
+            transactionalManager.afterCommit(() -> log.info("tournament_player_changed tournament_id={} actor_id={} player_id={} replacement_id={}",
+                    tournament.getUuid(), tdId, playerId, replacementId));
         });
     }
 

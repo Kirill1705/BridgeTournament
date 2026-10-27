@@ -22,12 +22,28 @@ import java.io.File;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class HtmlProtocolCreatorTests {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void protocolPreservesTheOrderProvidedByTheBackend(boolean tournament) throws Exception {
+        var board = new BoardDto(1, 1, "N", "-");
+        var first = new BoardEntryDto(new UUID(0, 2), board, null, null, named, "4S", "N", "cK", 1, 450);
+        var last = new BoardEntryDto(new UUID(0, 1), board, null, null, username, "4S", "N", "cK", -1, -50);
+        var protocol = new LinkedHashMap<BoardEntryDto, Double>();
+        protocol.put(first, 10d);
+        protocol.put(last, -10d);
+        var document = read(tournament ? creator.create(List.of(new TournamentProtocolDto(board, protocol, "IMP")))
+                : creator.create(protocol, "IMP"));
+        assertEquals(List.of("10.00", "-10.00"), document.select("tr:has(td)").stream()
+                .map(row -> row.select("td").get(5).text()).toList());
+    }
+
     @Test
     void draftEntryNeverAppearsInHtmlProtocol() throws Exception {
         var writer = new UserDto(UUID.randomUUID(), null, "Анна", "Иванова", 5d);

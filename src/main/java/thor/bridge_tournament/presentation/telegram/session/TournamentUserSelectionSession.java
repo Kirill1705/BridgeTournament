@@ -4,6 +4,7 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.UserDto;
+import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.port.input.TournamentService;
@@ -15,6 +16,7 @@ import thor.bridge_tournament.presentation.telegram.session.state.tournament.Tou
 import thor.bridge_tournament.presentation.telegram.session.state.tournament.TournamentDirectorSelectionState;
 import thor.bridge_tournament.presentation.telegram.session.state.tournament.TournamentRegistrationState;
 import thor.bridge_tournament.presentation.telegram.session.state.tournament.TournamentPairManagementState;
+import thor.bridge_tournament.presentation.telegram.session.state.tournament.TournamentPlayerReplacementState;
 
 import java.util.List;
 import java.util.Optional;
@@ -36,6 +38,7 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
             case DIRECTOR -> new TournamentDirectorSelectionState(tournaments, users, userId);
             case PLAYER, PAIR -> new TournamentRegistrationState(tournaments, users);
             case DIRECTOR_PAIR, REMOVE_PLAYER -> new TournamentPairManagementState(tournaments, users, userId);
+            case CHANGE_PLAYER -> new TournamentPlayerReplacementState(tournaments, users, userId);
         }, update, client, data);
         this.tournaments = tournaments;
         this.users = users;
@@ -67,6 +70,12 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
                     "Эта команда доступна создателю или судье своего текущего турнира.");
             return Optional.empty();
         }
+        if (action == Action.CHANGE_PLAYER) {
+            var current = tournaments.getCurrentTournaments(userId).directorTournament();
+            if (current == null || current.tournament().status() == TournamentStatus.FINISHED) {
+                throw new DomainValidationException("Заменять игроков можно только в своём незавершённом турнире.");
+            }
+        }
         return Optional.of(new TournamentUserSelectionSession(tournaments, users, userId, update, client,
                 new TournamentUserSelectionData(action, List.of())));
     }
@@ -87,6 +96,7 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
                     case PAIR -> tournaments.addPair(data.getDirector().id(), userId, data.getSelected().getLast().id());
                     case DIRECTOR_PAIR -> tournaments.addPair(userId, first.id(), data.getSelected().getLast().id());
                     case REMOVE_PLAYER -> removedUsers = tournaments.removePlayer(userId, first.id());
+                    case CHANGE_PLAYER -> tournaments.changePlayer(userId, first.id(), data.getSelected().getLast().id());
                 }
             } catch (DomainValidationException e) {
                 if (data.getAction() == Action.DIRECTOR) {
@@ -95,6 +105,9 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
                 } else if (data.getAction() == Action.DIRECTOR_PAIR || data.getAction() == Action.REMOVE_PLAYER) {
                     data.getSelected().clear();
                     updateState(new TournamentPairManagementState(tournaments, users, userId));
+                } else if (data.getAction() == Action.CHANGE_PLAYER) {
+                    data.getSelected().clear();
+                    updateState(new TournamentPlayerReplacementState(tournaments, users, userId));
                 }
                 throw e;
             }
@@ -110,6 +123,8 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
                     + " — " + TournamentMessages.user(data.getSelected().getLast());
             case REMOVE_PLAYER -> (removedUsers.size() == 1 ? "Из турнира удалён игрок без пары: " : "Из турнира удалена пара: ")
                     + removedUsers.stream().map(TournamentMessages::user).collect(Collectors.joining(" — "));
+            case CHANGE_PLAYER -> "Игрок заменён: " + TournamentMessages.user(first)
+                    + " → " + TournamentMessages.user(data.getSelected().getLast());
         };
         TournamentMessages.send(client, chatId, message);
     }

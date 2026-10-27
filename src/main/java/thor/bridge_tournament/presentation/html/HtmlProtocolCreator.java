@@ -11,7 +11,6 @@ import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocol
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentResultsDto;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
-import java.util.stream.Collectors;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -93,8 +92,7 @@ public class HtmlProtocolCreator {
     }
 
     private void createBoardProtocol(Document document, BoardDto board, Map<BoardEntryDto, Double> protocol, String countType) {
-        protocol = protocol.entrySet().stream().filter(row -> row.getKey().status() == BoardEntryStatus.APPROVED)
-                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        var rows = protocol.entrySet().stream().filter(row -> row.getKey().status() == BoardEntryStatus.APPROVED).toList();
         Element boardElement = document.body().appendElement("div").addClass("board-card");
         Element information = boardElement.appendElement("aside").addClass("board-info");
         information.appendElement("h2").text("Сдача " + board.number());
@@ -110,7 +108,7 @@ public class HtmlProtocolCreator {
         });
         addMetadata(metadata, "Подсчёт", countType.equalsIgnoreCase("MP") ? "MP (%)" : countType);
         Element tableContainer = boardElement.appendElement("div").addClass("protocol-table");
-        if (protocol.isEmpty()) {
+        if (rows.isEmpty()) {
             tableContainer.appendElement("p").addClass("empty-protocol").text("Результаты этой сдачи ещё не введены.");
             return;
         }
@@ -121,10 +119,6 @@ public class HtmlProtocolCreator {
         for (String header: headerNames) {
             headers.appendElement("th").text(header);
         }
-        var rows = protocol.entrySet().stream().sorted(Comparator
-                .comparing((Map.Entry<BoardEntryDto, Double> entry) -> convertPair(entry.getKey().ns()), String.CASE_INSENSITIVE_ORDER)
-                .thenComparing(entry -> convertPair(entry.getKey().ew()), String.CASE_INSENSITIVE_ORDER)
-                .thenComparing(entry -> entry.getKey().id())).toList();
         for (Map.Entry<BoardEntryDto, Double> entry: rows) {
             createRow(entry.getKey(), table, entry.getValue());
         }

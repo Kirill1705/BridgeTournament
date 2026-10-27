@@ -107,6 +107,12 @@ public class Tournament {
         }
     }
 
+    public void checkPlayerCanBeReplaced() {
+        if (status == TournamentStatus.FINISHED) {
+            throw new DomainValidationException("Турнир завершён. Заменять игроков больше нельзя.");
+        }
+    }
+
     public void checkEntryAllowed() {
         checkHasStarted();
         if (status == TournamentStatus.FINISHED) {

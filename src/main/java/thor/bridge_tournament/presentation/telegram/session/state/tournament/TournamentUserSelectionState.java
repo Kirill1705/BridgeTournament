@@ -27,7 +27,7 @@ public class TournamentUserSelectionState implements SessionState<TournamentUser
         return switch (data.getAction()) {
             case DIRECTOR -> "Выберите нового судью турнира.\nНет нужного пользователя? Попросите его заполнить профиль: /register.";
             case PLAYER -> "Выберите игрока, которого нужно добавить без пары.";
-            case PAIR, DIRECTOR_PAIR -> throw new IllegalStateException("This action uses username input");
+            case PAIR, DIRECTOR_PAIR, CHANGE_PLAYER -> throw new IllegalStateException("This action uses username input");
             case REMOVE_PLAYER -> "Выберите участника вашего турнира. Игрок без пары будет удалён один; если он в паре, будут удалены оба игрока пары.";
         };
     }

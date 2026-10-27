@@ -1,6 +1,7 @@
 package thor.bridge_tournament.core.service;
 
 import lombok.AllArgsConstructor;
+import thor.bridge_tournament.core.domain.BoardEntryResults;
 import thor.bridge_tournament.core.domain.board.BoardEntry;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.PairWithResult;
@@ -86,7 +87,7 @@ public class TournamentResultServiceImpl implements TournamentResultService {
             protocols.computeIfAbsent(boardEntry.board().id(), id -> new HashMap<>()).put(boardEntry, entry.getValue());
         }
         return boards.stream().sorted(Comparator.comparingInt(BoardDto::number).thenComparing(BoardDto::id))
-                .map(board -> new TournamentProtocolDto(board, Map.copyOf(protocols.getOrDefault(board.id(), Map.of())),
+                .map(board -> new TournamentProtocolDto(board, BoardEntryResults.sortProtocol(protocols.getOrDefault(board.id(), Map.of())),
                         tournament.getCountType().getFormatStandardName()))
                 .toList();
     }
