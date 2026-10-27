@@ -87,8 +87,9 @@ public class BoardEntryEditServiceImpl implements BoardEntryEditService {
             if (last.directorEntry()) {
                 tournament.checkDirector(userId);
             } else {
-                var pair = entry.ns().firstPlayer().id().equals(userId) || entry.ns().secondPlayer().id().equals(userId)
-                        ? entry.ns() : entry.ew();
+                var pair = java.util.stream.Stream.of(entry.ns(), entry.ew()).filter(candidate ->
+                        candidate.firstPlayer().id().equals(userId) || candidate.secondPlayer().id().equals(userId))
+                        .findFirst().orElseThrow(() -> new DomainValidationException("Вы больше не участвуете в этой встрече"));
                 if (!manager.getCurrentTournamentManager().getTournamentRepository().getAllPairs(tournament.getUuid()).contains(pair.id())) {
                     throw new DomainValidationException("Ваша пара больше не участвует в этом турнире");
                 }

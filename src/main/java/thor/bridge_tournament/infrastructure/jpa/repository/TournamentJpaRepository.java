@@ -54,4 +54,30 @@ public interface TournamentJpaRepository extends JpaRepository<TournamentEntity,
             )
             """, nativeQuery = true)
     List<UUID> getAllPlayerIds(UUID tournamentId);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = """
+            UPDATE pairs SET
+                first_player_id = CASE WHEN first_player_id = :playerId THEN :replacementId ELSE first_player_id END,
+                second_player_id = CASE WHEN second_player_id = :playerId THEN :replacementId ELSE second_player_id END
+            WHERE id IN (SELECT pair_id FROM tournament_pairs WHERE tournament_id = :tournamentId)
+                AND (first_player_id = :playerId OR second_player_id = :playerId)
+            """, nativeQuery = true)
+    void changePairPlayer(UUID tournamentId, UUID playerId, UUID replacementId);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = "UPDATE tournament_players SET player_id = :replacementId WHERE tournament_id = :tournamentId AND player_id = :playerId", nativeQuery = true)
+    void changeUnpairedPlayer(UUID tournamentId, UUID playerId, UUID replacementId);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = """
+            UPDATE board_entries be SET writer_id = :replacementId
+            WHERE be.writer_id = :playerId AND be.status = 'DRAFT' AND be.removed = false
+                AND EXISTS (
+                    SELECT 1 FROM tournament_node_entries tne
+                    JOIN tournament_nodes tn ON tn.id = tne.node_id
+                    WHERE tne.board_entry_id = be.id AND tn.tournament_id = :tournamentId
+                )
+            """, nativeQuery = true)
+    void changeDraftWriter(UUID tournamentId, UUID playerId, UUID replacementId);
 }

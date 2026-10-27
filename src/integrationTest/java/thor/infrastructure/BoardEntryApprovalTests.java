@@ -3,6 +3,8 @@ package thor.infrastructure;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -79,6 +81,56 @@ class BoardEntryApprovalTests {
         tournaments.addPair(td, east, west);
         tournaments.startTournament(td);
         clearInvocations(sender);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"NS,true,true", "EW,true,true", "NS,false,true", "EW,false,true", "NS,true,false", "EW,true,false"})
+    void playerReplacementTransfersDraftAuthorshipAndPreservesConfirmationButtons(PairSide side, boolean replaceWriter, boolean approve) {
+        setting(east, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
+        setting(south, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
+        UUID writer = side == PairSide.NS ? north : west;
+        UUID confirmer = side == PairSide.NS ? east : south;
+        var draft = entries.addTournamentBoardEntryForPlayer(writer, 1, raw, confirmer, side);
+        assertEquals(BoardEntryStatus.DRAFT, draft.status());
+        setting(confirmer, SettingKey.REQUEST_RESULT_CONFIRMATION, false);
+        var approved = entries.addTournamentBoardEntryForPlayer(writer, 2, raw, confirmer, side);
+        assertEquals(BoardEntryStatus.APPROVED, approved.status());
+        setting(confirmer, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
+        UUID replacement = user();
+        setting(replacement, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
+        clearInvocations(sender);
+        tournaments.changePlayer(td, replaceWriter ? writer : confirmer, replacement);
+        var inherited = transactions.executeTransactional(() -> entryRepository.findByIdForUpdate(draft.entryId()).orElseThrow());
+        assertEquals(BoardEntryStatus.DRAFT, inherited.status());
+        UUID expectedWriter = replaceWriter ? replacement : writer;
+        assertEquals(expectedWriter, inherited.writer().id());
+        assertEquals(draft.revision(), inherited.revision());
+        assertEquals(draft.entry().ns().id(), inherited.ns().id());
+        assertEquals(draft.entry().ew().id(), inherited.ew().id());
+        assertEquals(writer, transactions.executeTransactional(() -> entryRepository.findByIdForUpdate(approved.entryId()).orElseThrow()).writer().id());
+        assertThrows(DomainValidationException.class, () -> confirmations.confirm(replaceWriter ? writer : confirmer, draft.entryId(), draft.revision()));
+        if (replaceWriter) {
+            assertThrows(DomainValidationException.class, () -> edits.getLastEntry(writer));
+            verify(sender, never()).requestConfirmation(any(), any());
+        } else {
+            verify(sender).requestConfirmation(eq(replacement), argThat(result -> result.entryId().equals(draft.entryId())));
+        }
+        if (!approve) {
+            assertEquals(BoardEntryConfirmationOutcome.REJECTED, confirmations.reject(confirmer, draft.entryId(), draft.revision()));
+            verify(sender).sendRejection(eq(expectedWriter), argThat(entry -> entry.id().equals(draft.entryId())));
+            verify(sender, never()).sendRejection(eq(writer), any());
+            verify(sender, never()).sendProtocol(any(), any());
+            return;
+        }
+        assertEquals(BoardEntryConfirmationOutcome.APPROVED,
+                confirmations.confirm(replaceWriter ? confirmer : replacement, draft.entryId(), draft.revision()));
+        var sent = ArgumentCaptor.forClass(PairBoardResult.class);
+        verify(sender).sendProtocol(eq(expectedWriter), sent.capture());
+        assertEquals(expectedWriter, sent.getValue().entry().writer().id());
+        assertEquals(BoardEntryStatus.APPROVED, sent.getValue().status());
+        if (replaceWriter) {
+            verify(sender, never()).sendProtocol(eq(writer), any());
+        }
     }
 
     @Test

@@ -35,7 +35,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Slf4j
 public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSingleThreadUpdateConsumer {
     private static final Set<String> MENU_CHANGING_COMMANDS = Set.of("register", "create", "join", "joinwithoutpartner",
-            "addtd", "addtournamentpair", "removeplayer", "starttournament", "preliminaryresults", "finishtournament");
+            "addtd", "addtournamentpair", "removeplayer", "changeplayer", "starttournament", "preliminaryresults", "finishtournament");
 
     private final String botToken;
     private final TelegramClient telegramClient;

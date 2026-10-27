@@ -19,6 +19,9 @@ public interface TournamentService {
 
     List<UserDto> removePlayer(UUID tdId, UUID playerId);
 
+    /** Replaces a participant in the director's current tournament, preserving pairs and results; unavailable in FINISHED. */
+    void changePlayer(UUID tdId, UUID playerId, UUID replacementId);
+
     List<UserDto> getTds(UUID tdId);
 
     TournamentPlayers getAllPlayers(UUID tdId);

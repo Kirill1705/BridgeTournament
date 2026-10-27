@@ -49,6 +49,21 @@ import static org.mockito.Mockito.*;
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class FreeTournamentEntryTests {
+    @ParameterizedTest
+    @ValueSource(strings = {"IMP", "MP"})
+    void resultAndWholeTournamentProtocolsAreOrderedByDescendingDuplicatePoints(String countType) {
+        var fixture = fixture(countType);
+        var low = entries.addTournamentBoardEntryForPlayer(fixture.player(0), 1,
+                new RawBoardEntry("4S", "N", "cK", -1), fixture.player(2), PairSide.NS);
+        var high = entries.addTournamentBoardEntryForPlayer(fixture.player(4), 1,
+                new RawBoardEntry("4S", "N", "cK", 1), fixture.player(6), PairSide.NS);
+        var protocol = results.getProtocols(fixture.td()).getFirst().protocol();
+        assertEquals(List.of(high.entryId(), low.entryId()), protocol.keySet().stream().map(entry -> entry.id()).toList());
+        assertEquals(List.copyOf(protocol.keySet()), List.copyOf(high.protocol().keySet()));
+        var points = List.copyOf(protocol.values());
+        assertTrue(points.getFirst() > points.getLast());
+    }
+
     @Autowired private UserService users;
     @Autowired private TournamentService tournaments;
     @Autowired private TournamentBoardEntryService entries;

@@ -85,4 +85,12 @@ public class TournamentRepositoryImpl implements TournamentRepository {
     public void removePlayersWithoutPair(UUID tournamentId, List<UUID> playerIds) {
         repository.removePlayers(tournamentId, playerIds);
     }
+
+    @Override
+    @Transactional
+    public void changePlayer(UUID tournamentId, UUID playerId, UUID replacementId) {
+        repository.changeDraftWriter(tournamentId, playerId, replacementId);
+        repository.changePairPlayer(tournamentId, playerId, replacementId);
+        repository.changeUnpairedPlayer(tournamentId, playerId, replacementId);
+    }
 }

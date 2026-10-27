@@ -34,6 +34,36 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class TournamentCommandsTests {
+    @ParameterizedTest
+    @ValueSource(strings = {"button", "username", "surname"})
+    void changePlayerSelectsCurrentParticipantAndLooksUpExternalReplacement(String input) throws Exception {
+        var participants = new TournamentPlayers(List.of(alice), List.of());
+        when(tournaments.getAllPlayers(ownerId)).thenReturn(participants);
+        var tournament = new TournamentDto(UUID.randomUUID(), ownerId, List.of(ownerId), "MP", null, null,
+                "Замена", TournamentStatus.PRELIMINARY_RESULTS, false);
+        when(tournaments.getCurrentTournaments(ownerId)).thenReturn(new CurrentTournamentsDto(null,
+                new CurrentTournamentsDto.TournamentDetails(tournament, participants)));
+        var session = new ChangeTournamentPlayerHandler(tournaments, users)
+                .handle(message("/changeplayer"), client, ownerId).orElseThrow();
+        String oldButton = userButton(alice);
+        assertFalse(buttons().stream().anyMatch(button -> button.getCallbackData().endsWith(bob.id().toString())));
+        if (input.equals("surname")) {
+            assertFalse(session.handleMessage(message(alice.surname()), client));
+            assertFalse(session.handleMessage(callback(userButton(alice)), client));
+        } else {
+            assertFalse(session.handleMessage(input.equals("button") ? callback(oldButton) : message("@same_username"), client));
+        }
+        assertTrue(lastMessage().getText().contains("Укажите нового игрока"));
+        assertFalse(session.handleMessage(callback(oldButton), client));
+        assertFalse(session.handleMessage(message(bob.surname()), client));
+        assertTrue(session.handleMessage(callback(userButton(bob)), client));
+        verify(tournaments).changePlayer(ownerId, alice.id(), bob.id());
+        assertTrue(lastMessage().getText().contains("Игрок заменён"));
+        assertFalse(TelegramCommandMenu.commandNames(new thor.bridge_tournament.core.port.dto.UserTournamentContextDto(ownerId,
+                null, new thor.bridge_tournament.core.port.dto.tournament.TournamentContextDto(tournament.id(),
+                TournamentStatus.PRELIMINARY_RESULTS, false))).contains("changeplayer"));
+    }
+
     private final UUID ownerId = UUID.randomUUID();
     private final UserDto owner = new UserDto(ownerId, "owner", "Судья", "Орлов", 1.0);
     private final UserDto alice = new UserDto(UUID.randomUUID(), "same_username", "Анна", "Иванова", 2.0);

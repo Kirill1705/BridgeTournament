@@ -3,6 +3,7 @@ package thor.bridge_tournament.core.domain;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
+import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.settings.BooleanUserSetting;
 import thor.bridge_tournament.core.domain.settings.SettingKey;
 import thor.bridge_tournament.core.domain.settings.UserSettingsRegistry;
@@ -15,6 +16,7 @@ import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.UserSettingsRepository;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -50,10 +52,24 @@ public class BoardEntryWorkflow {
     }
 
     public boolean isOpponent(BoardEntryDto entry, UUID userId) {
+        if (entry.writer().id().equals(userId)) {
+            return false;
+        }
         var ns = players(entry.ns());
         var ew = players(entry.ew());
         UUID writer = entry.writer().id();
         return ns.contains(writer) && ew.contains(userId) || ew.contains(writer) && ns.contains(userId);
+    }
+
+    public void afterPlayerReplaced(UUID userId, List<BoardEntryDto> drafts, CountType countType) {
+        var awaitingConfirmation = drafts.stream().filter(entry -> isOpponent(entry, userId)).toList();
+        if (awaitingConfirmation.isEmpty() || !enabled(Set.of(userId), SettingKey.REQUEST_RESULT_CONFIRMATION).contains(userId)) {
+            return;
+        }
+        for (var entry : awaitingConfirmation) {
+            afterDraftSaved(BoardEntryResults.calculate(entry, List.of(), countType.createCalculator(), countType.getFormatStandardName()),
+                    Set.of(userId));
+        }
     }
 
     public void afterApproved(PairBoardResult result) {
