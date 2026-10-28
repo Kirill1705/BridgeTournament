@@ -86,12 +86,16 @@ public class ServiceConfig {
     }
 
     @Bean
-    public MovementService movementService(TournamentNodeRepository tournamentNodeRepository, TransactionalManager transactionalManager, CurrentTournamentManager currentTournamentManager, MovementRepository movementRepository) {
+    public MovementService movementService(TournamentNodeRepository tournamentNodeRepository, TransactionalManager transactionalManager, CurrentTournamentManager currentTournamentManager, MovementRepository movementRepository,
+                                           PairRepository pairRepository, BoardRepository boardRepository, BoardEntryRepository boardEntryRepository) {
         return new MovementServiceImpl(
                 currentTournamentManager,
                 tournamentNodeRepository,
                 transactionalManager,
-                movementRepository
+                movementRepository,
+                pairRepository,
+                boardRepository,
+                boardEntryRepository
                 );
     }
 

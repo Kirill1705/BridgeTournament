@@ -135,6 +135,16 @@ class TelegramCommandMenuTests {
     }
 
     @ParameterizedTest
+    @EnumSource(TournamentStatus.class)
+    void removeEntryIsOnlyInAnOpenMovingDirectorsMenu(TournamentStatus status) {
+        var commands = TelegramCommandMenu.commandNames(context(null, tournament(status, true)));
+        boolean available = status == TournamentStatus.STARTED || status == TournamentStatus.PRELIMINARY_RESULTS;
+        assertEquals(available, commands.contains("removeentry"));
+        if (available) assertTrue(commands.indexOf("removeentry") < commands.indexOf("addpbn"));
+        assertFalse(TelegramCommandMenu.commandNames(context(tournament(status, true), null)).contains("removeentry"));
+    }
+
+    @ParameterizedTest
     @EnumSource(value = TournamentStatus.class, names = {"CREATED", "STARTED", "PRELIMINARY_RESULTS"})
     void bothActiveRolesAreCombinedWithoutDuplicatesOrIdleCommands(TournamentStatus directorStatus) {
         var expected = new ArrayList<>(List.of("addtournamententry", "fix", "nextround", "movementcard"));

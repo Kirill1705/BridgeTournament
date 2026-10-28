@@ -25,3 +25,5 @@ databaseChangeLog:
       file: db/changelog/changeset/012-last-board-entry.sql
   - include:
       file: db/changelog/changeset/013-board-hands.sql
+  - include:
+      file: db/changelog/changeset/014-withdrawn-movement-boards.sql

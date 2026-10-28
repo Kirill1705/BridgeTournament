@@ -157,8 +157,13 @@ public final class TournamentMessages {
 
     public static void movementNextRound(TelegramClient client, long chatId, PairMovementNextRoundInfo next) throws TelegramApiException {
         var lines = new ArrayList<String>();
-        lines.add("Ближайший незавершённый игровой тур вашей пары (туры отдыха пропущены)");
-        addMovementLines(lines, next.movementEntry());
+        if (next.movementEntry() == null) {
+            lines.add("Основное расписание пройдено. Снятые сдачи для доигрывания:");
+            next.withdrawnMeetings().forEach(meeting -> addMovementLines(lines, meeting));
+        } else {
+            lines.add("Ближайший незавершённый игровой тур вашей пары (туры отдыха пропущены)");
+            addMovementLines(lines, next.movementEntry());
+        }
         lines.add("Осталось записать: " + boardNumbers(next.dealsNotPlayed()));
         if (!next.dealsNotPlayed().isEmpty()) {
             lines.add("\nДля ввода результата сдачи используйте /addtournamententry.");

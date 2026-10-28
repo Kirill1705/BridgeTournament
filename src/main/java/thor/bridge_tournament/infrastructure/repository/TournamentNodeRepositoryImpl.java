@@ -10,6 +10,9 @@ import thor.bridge_tournament.infrastructure.jpa.repository.TournamentNodeJpaRep
 import thor.bridge_tournament.infrastructure.mapping.TournamentNodeMapper;
 
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.Set;
 import java.util.Optional;
 import java.util.UUID;
@@ -45,8 +48,23 @@ public class TournamentNodeRepositoryImpl implements TournamentNodeRepository {
     @Override
     @Transactional
     public void removeBoard(UUID nodeId, int boardNumber) {
-        // Keep the meeting and its soft-deleted entries for history; release only this board.
-        repository.findById(nodeId).orElseThrow().getBoards().removeIf(number -> number == boardNumber);
+        // Delete exactly one link: rewriting the collection would lose other boards' withdrawal flags.
+        repository.removeBoard(nodeId, boardNumber);
+    }
+
+    @Override
+    public void withdrawBoard(UUID nodeId, int boardNumber) {
+        repository.withdrawBoard(nodeId, boardNumber);
+    }
+
+    @Override
+    public Map<UUID, List<Integer>> findWithdrawnUnplayedBoards(List<UUID> nodeIds) {
+        Map<UUID, List<Integer>> result = new HashMap<>();
+        if (!nodeIds.isEmpty()) {
+            repository.findWithdrawnUnplayedBoards(nodeIds).forEach(row ->
+                    result.computeIfAbsent((UUID) row[0], ignored -> new ArrayList<>()).add((Integer) row[1]));
+        }
+        return result;
     }
 
     @Override

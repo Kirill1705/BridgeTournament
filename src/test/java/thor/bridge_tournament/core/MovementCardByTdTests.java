@@ -15,6 +15,9 @@ import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.MovementRepository;
+import thor.bridge_tournament.core.port.output.repository.PairRepository;
+import thor.bridge_tournament.core.port.output.repository.BoardRepository;
+import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentNodeRepository;
 import thor.bridge_tournament.core.service.MovementServiceImpl;
 
@@ -33,7 +36,8 @@ class MovementCardByTdTests {
     private final CurrentTournamentManager current = mock(CurrentTournamentManager.class);
     private final TournamentNodeRepository nodes = mock(TournamentNodeRepository.class);
     private final MovementServiceImpl service = new MovementServiceImpl(current, nodes,
-            mock(TransactionalManager.class), mock(MovementRepository.class));
+            mock(TransactionalManager.class), mock(MovementRepository.class),
+            mock(PairRepository.class), mock(BoardRepository.class), mock(BoardEntryRepository.class));
 
     @ParameterizedTest
     @EnumSource(TournamentStatus.class)
@@ -110,4 +114,5 @@ class MovementCardByTdTests {
     }
 
     private UserDto user() { return new UserDto(UUID.randomUUID(), null, "Имя", "Фамилия", 5d); }
+
 }

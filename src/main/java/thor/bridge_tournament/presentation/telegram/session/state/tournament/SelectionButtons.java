@@ -15,11 +15,11 @@ import java.util.UUID;
 import java.util.function.Function;
 
 public class SelectionButtons<T> {
-    private final Function<T, UUID> id;
+    private final Function<T, ?> id;
     private final Function<T, String> label;
     private final String kind;
 
-    public SelectionButtons(Function<T, UUID> id, Function<T, String> label, String kind) {
+    public SelectionButtons(Function<T, ?> id, Function<T, String> label, String kind) {
         this.id = id;
         this.label = label;
         this.kind = kind;
@@ -78,10 +78,10 @@ public class SelectionButtons<T> {
                     page = requestedPage;
                 }
             } else if (action.startsWith(kind + ":")) {
-                UUID selectedId = UUID.fromString(action.substring(kind.length() + 1));
+                String selectedId = action.substring(kind.length() + 1);
                 int start = Math.min(page * PAGE_SIZE, users.size());
                 return users.subList(start, Math.min(start + PAGE_SIZE, users.size())).stream()
-                        .filter(user -> id.apply(user).equals(selectedId)).findFirst()
+                        .filter(user -> id.apply(user).toString().equals(selectedId)).findFirst()
                         .map(user -> new Selection<>(user, false)).orElseGet(() -> new Selection<>(null, false));
             }
         } catch (IllegalArgumentException ignored) {

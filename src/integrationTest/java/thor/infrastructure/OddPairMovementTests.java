@@ -17,7 +17,9 @@ import thor.bridge_tournament.core.domain.settings.SettingKey;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.BoardWithdrawalConfirmationRequiredException;
 import thor.bridge_tournament.core.exception.MovementNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryConfirmationOutcome;
@@ -211,6 +213,105 @@ class OddPairMovementTests {
     }
 
     private record PlayedBoard(int round, int table, int board) {}
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void withdrawnBoardIsPlayedAtTheEndButConfirmedRemovalOfSavedResultNeverReturns(boolean draft) throws Exception {
+        UUID td = user();
+        tournaments.createTournament(td, 9, "MP", "Снятые сдачи", 4, true);
+        UUID tournament = current.getByTd(td).getUuid();
+        for (int i = 0; i < 5; i++) tournaments.addPair(td, user(), user());
+        var pairs = tournaments.getAllPlayers(td).pairs();
+        movements.addMovement(readMovement(6, 4));
+        tournaments.startTournament(td);
+        assertEquals(Set.copyOf(pairs), Set.copyOf(movements.getPairsForWithdrawal(td)));
+        var games = expectedGames(readMovement(6, 4), pairs, tournament);
+        var first = games.getFirst();
+        UUID writer = first.ns().firstPlayer().id();
+        UUID opponent = first.ew().firstPlayer().id();
+        var raw = new RawBoardEntry("4S", "N", "cK", 0);
+        if (draft) settings.setSetting(opponent, SettingKey.REQUEST_RESULT_CONFIRMATION.name(), "true");
+        var saved = draft ? entries.addTournamentBoardEntryForPlayer(writer, 1, raw, null)
+                : entries.addTournamentBoardEntryByTd(td, 1, raw, writer, opponent);
+        assertEquals(draft ? BoardEntryStatus.DRAFT : BoardEntryStatus.APPROVED, saved.status());
+        assertThrows(DomainValidationException.class, () -> movements.withdrawBoard(td, user(), 2));
+        assertThrows(TournamentNotFoundException.class, () -> movements.withdrawBoard(writer, writer, 2));
+
+        assertFalse(movements.withdrawBoard(td, writer, 2));
+        assertFalse(movements.withdrawBoard(td, opponent, 2)); // Repeating the same deferral is harmless.
+        for (var pair : List.of(first.ns(), first.ew())) {
+            for (var player : List.of(pair.firstPlayer(), pair.secondPlayer())) {
+                var next = movements.getMovementNextRound(player.id());
+                assertEquals(first.round(), next.movementEntry().round());
+                assertEquals(draft ? List.of(1, 3) : List.of(3), next.dealsNotPlayed());
+                assertTrue(next.withdrawnMeetings().isEmpty());
+            }
+        }
+        var warning = assertThrows(BoardWithdrawalConfirmationRequiredException.class,
+                () -> movements.withdrawBoard(td, writer, 1));
+        assertEquals(saved.entryId(), warning.getEntry().id());
+        assertEquals(saved.status(), warning.getEntry().status());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM board_entries WHERE id = ? AND removed", Integer.class, saved.entryId()));
+        assertEquals(List.of(1, 2, 3), movements.getMovementCard(writer).stream()
+                .filter(row -> row.round() == first.round()).findFirst().orElseThrow().boards());
+
+        // A correction between the warning and 'yes' must require a new confirmation.
+        var correction = new RawBoardEntry("pass", null, null, 0);
+        var corrected = draft ? entries.addTournamentBoardEntryForPlayer(writer, 1, correction, null)
+                : entries.addTournamentBoardEntryByTd(td, 1, correction, writer, opponent);
+        var freshWarning = assertThrows(BoardWithdrawalConfirmationRequiredException.class,
+                () -> movements.withdrawBoard(td, writer, 1, warning.getEntry()));
+        assertEquals(corrected.entry(), freshWarning.getEntry());
+        assertTrue(movements.withdrawBoard(td, writer, 1, freshWarning.getEntry()));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM board_entries WHERE id = ? AND removed", Integer.class, saved.entryId()));
+        if (draft) assertEquals(BoardEntryConfirmationOutcome.ALREADY_PROCESSED,
+                approvals.confirm(opponent, corrected.entryId(), corrected.revision()));
+        // Targeted deletion must preserve the deferred flag on board 2 in the same meeting.
+        assertEquals(List.of(3), movements.getMovementNextRound(writer).dealsNotPlayed());
+        assertEquals(List.of(2, 3), movements.getMovementCard(writer).stream()
+                .filter(row -> row.round() == first.round()).findFirst().orElseThrow().boards());
+        assertThrows(DomainValidationException.class, () -> movements.withdrawBoard(td, writer, 1));
+        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(writer, 1, raw, null));
+
+        for (var game : games) {
+            for (int board : game.boards()) {
+                if (game.equals(first) && board <= 2) continue;
+                entries.addTournamentBoardEntryByTd(td, board, raw, game.ns().firstPlayer().id(), game.ew().firstPlayer().id());
+                if (game.equals(first)) assertTrue(movements.getMovementNextRound(writer).movementEntry().round() > first.round());
+            }
+        }
+        tournaments.setPreliminaryResultsStatus(td);
+        assertFalse(movements.withdrawBoard(td, writer, 2)); // Also available in PRELIMINARY_RESULTS.
+        var affected = Set.of(first.ns().firstPlayer().id(), first.ns().secondPlayer().id(),
+                first.ew().firstPlayer().id(), first.ew().secondPlayer().id());
+        for (var pair : pairs) {
+            for (var player : List.of(pair.firstPlayer(), pair.secondPlayer())) {
+                if (!affected.contains(player.id())) {
+                    assertThrows(DomainValidationException.class, () -> movements.getMovementNextRound(player.id()));
+                    continue;
+                }
+                var next = movements.getMovementNextRound(player.id());
+                assertNull(next.movementEntry());
+                assertEquals(List.of(2), next.dealsNotPlayed());
+                assertEquals(List.of(new PairMovementEntryDto(first.round(), pair.equals(first.ns()) ? first.ew() : first.ns(),
+                        first.table(), List.of(2))), next.withdrawnMeetings());
+            }
+        }
+        var remainingEntries = results.getProtocols(td).stream().flatMap(protocol -> protocol.protocol().keySet().stream()).toList();
+        assertEquals(games.stream().mapToInt(game -> game.boards().size()).sum() - 2, remainingEntries.size());
+        assertTrue(remainingEntries.stream().noneMatch(entry -> entry.id().equals(saved.entryId())));
+
+        var replay = entries.addTournamentBoardEntryForPlayer(writer, 2, raw, null);
+        if (draft) {
+            assertEquals(BoardEntryStatus.DRAFT, replay.status());
+            assertEquals(List.of(2), movements.getMovementNextRound(writer).dealsNotPlayed());
+            approvals.confirm(opponent, replay.entryId(), replay.revision());
+        }
+        affected.forEach(player -> assertThrows(DomainValidationException.class, () -> movements.getMovementNextRound(player)));
+        tournaments.finishTournament(td);
+        assertThrows(DomainValidationException.class, () -> movements.getPairsForWithdrawal(td));
+        assertThrows(DomainValidationException.class, () -> movements.withdrawBoard(td, writer, 3));
+    }
 
     @ParameterizedTest
     @ValueSource(ints = {1, 7})

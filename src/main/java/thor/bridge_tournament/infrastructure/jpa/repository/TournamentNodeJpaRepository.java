@@ -69,6 +69,9 @@ public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNod
         SELECT tnb FROM TournamentNodeEntity tn
         JOIN tn.boards tnb
         WHERE tn.id = :nodeId AND NOT EXISTS (
+            SELECT skipped.id FROM TournamentNodeBoardEntity skipped
+            WHERE skipped.id.nodeId = tn.id AND skipped.id.boardNumber = tnb AND skipped.withdrawn = true
+        ) AND NOT EXISTS (
             SELECT tne.id.boardEntryId FROM TournamentNodeEntryEntity tne
             JOIN BoardEntryEntity be ON be.id = tne.id.boardEntryId
             WHERE tne.id.nodeId = tn.id AND be.board.number = tnb AND be.removed = false
@@ -90,6 +93,9 @@ public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNod
             SELECT tnb FROM TournamentNodeEntity pendingNode
             JOIN pendingNode.boards tnb
             WHERE pendingNode.id = tn.id AND NOT EXISTS (
+                SELECT skipped.id FROM TournamentNodeBoardEntity skipped
+                WHERE skipped.id.nodeId = tn.id AND skipped.id.boardNumber = tnb AND skipped.withdrawn = true
+            ) AND NOT EXISTS (
                 SELECT tne.id.boardEntryId FROM TournamentNodeEntryEntity tne
                 JOIN BoardEntryEntity be ON be.id = tne.id.boardEntryId
                 WHERE tne.id.nodeId = tn.id AND be.board.number = tnb AND be.removed = false
@@ -99,6 +105,27 @@ public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNod
         ORDER BY tn.round
         """)
     List<TournamentNodeEntity> findByPlayersTournamentAndNotPlayed(UUID playerId, UUID tournamentId, Pageable pageable);
+
+    @Query("""
+        SELECT skipped.id.nodeId, skipped.id.boardNumber FROM TournamentNodeBoardEntity skipped
+        WHERE skipped.id.nodeId IN :nodeIds AND skipped.withdrawn = true AND NOT EXISTS (
+            SELECT tne.id.boardEntryId FROM TournamentNodeEntryEntity tne
+            JOIN BoardEntryEntity be ON be.id = tne.id.boardEntryId
+            WHERE tne.id.nodeId = skipped.id.nodeId AND be.board.number = skipped.id.boardNumber
+                AND be.removed = false AND be.status = thor.bridge_tournament.core.domain.board.BoardEntryStatus.APPROVED
+        ) ORDER BY skipped.id.boardNumber
+        """)
+    List<Object[]> findWithdrawnUnplayedBoards(List<UUID> nodeIds);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Transactional
+    @Query(value = "UPDATE tournament_node_boards SET withdrawn = true WHERE node_id = :nodeId AND board_number = :boardNumber", nativeQuery = true)
+    void withdrawBoard(UUID nodeId, int boardNumber);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Transactional
+    @Query(value = "DELETE FROM tournament_node_boards WHERE node_id = :nodeId AND board_number = :boardNumber", nativeQuery = true)
+    void removeBoard(UUID nodeId, int boardNumber);
 
     @Modifying
     @Transactional

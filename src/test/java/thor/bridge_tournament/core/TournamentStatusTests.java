@@ -88,4 +88,13 @@ class TournamentStatusTests {
     private Tournament tournament(TournamentStatus status) {
         return new Tournament(director, 8, 4, "Club", UUID.randomUUID(), Set.of(director), CountType.MP, status, true);
     }
+
+    @ParameterizedTest
+    @CsvSource({"CREATED,false,false", "STARTED,false,false", "PRELIMINARY_RESULTS,false,false", "FINISHED,false,false",
+            "CREATED,true,false", "STARTED,true,true", "PRELIMINARY_RESULTS,true,true", "FINISHED,true,false"})
+    void withdrawalIsLimitedToStartedOrPreliminaryMovingTournaments(TournamentStatus status, boolean moving, boolean allowed) {
+        var tournament = new Tournament(director, 4, 2, "Турнир", UUID.randomUUID(), Set.of(director), CountType.MP, status, moving);
+        if (allowed) assertDoesNotThrow(tournament::checkBoardCanBeWithdrawn);
+        else assertThrows(DomainValidationException.class, tournament::checkBoardCanBeWithdrawn);
+    }
 }

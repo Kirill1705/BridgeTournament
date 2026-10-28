@@ -124,6 +124,13 @@ public class Tournament {
         }
     }
 
+    public void checkBoardCanBeWithdrawn() {
+        checkWithMovement();
+        if (status != TournamentStatus.STARTED && status != TournamentStatus.PRELIMINARY_RESULTS) {
+            throw new DomainValidationException("Снимать сдачи можно только в турнире с движением в STARTED или PRELIMINARY_RESULTS. Сейчас: " + status);
+        }
+    }
+
     public void checkResultsAvailable(UUID userId) {
         if (!tds.contains(userId) && (status == TournamentStatus.CREATED || status == TournamentStatus.STARTED)) {
             throw new DomainValidationException("Результаты и протоколы будут доступны игрокам после публикации предварительных результатов.");

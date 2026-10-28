@@ -130,6 +130,10 @@ public class TelegramCommandMenu {
         if (resultsAvailable(player) || resultsAvailable(director)) {
             names.addAll(List.of("tournamentprotocols", "tournamentresults"));
         }
+        if (director != null && director.withMovement()
+                && (director.status() == TournamentStatus.STARTED || director.status() == TournamentStatus.PRELIMINARY_RESULTS)) {
+            names.add("removeentry");
+        }
         if (director != null) names.add("addpbn");
         return names.stream().sorted(Comparator.comparingInt(name -> {
             int index = COMMAND_ORDER.indexOf(name);
