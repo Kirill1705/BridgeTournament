@@ -20,6 +20,8 @@ public interface TournamentNodeRepository {
 
     List<TournamentNode> getAllMovementsForPlayer(UUID playerId, UUID tournamentId);
 
+    int getRoundsCount(UUID tournamentId);
+
     Optional<TournamentNode> findNextNodeForPlayer(UUID playerId, UUID tournamentId);
 
     Optional<TournamentNode> findNode(UUID playerId, UUID tournamentId, int boardNumber);

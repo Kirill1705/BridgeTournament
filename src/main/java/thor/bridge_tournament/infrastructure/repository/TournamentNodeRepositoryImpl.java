@@ -55,6 +55,11 @@ public class TournamentNodeRepositoryImpl implements TournamentNodeRepository {
     }
 
     @Override
+    public int getRoundsCount(UUID tournamentId) {
+        return repository.getRoundsCount(tournamentId);
+    }
+
+    @Override
     public Optional<TournamentNode> findNextNodeForPlayer(UUID playerId, UUID tournamentId) {
         return repository.findByPlayersTournamentAndNotPlayed(playerId, tournamentId, Pageable.ofSize(1)).stream().findAny().map(mapper::toDto);
     }

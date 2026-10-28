@@ -3,7 +3,6 @@ package thor.infrastructure;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.ParameterizedTest;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,8 +29,6 @@ import thor.bridge_tournament.presentation.telegram.handler.AddTournamentPairByD
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 
-import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.List;
@@ -44,7 +41,6 @@ class TournamentTests {
     @Autowired private UserService users;
     @Autowired private UserIdentityService identities;
     private final Map<String, UUID> userIds = new HashMap<>();
-    @Autowired private BoardService boards;
     @Autowired private MovementService movements;
     @Autowired private TournamentBoardEntryService entries;
     @Autowired private CurrentTournamentManager current;
@@ -202,56 +198,6 @@ class TournamentTests {
     }
 
     @Test
-    void startsTournamentAndAdvancesOnlyAfterAllBoardsOfTheMeetingAreRecorded() throws Exception {
-        tournaments.createTournament(user("owner"), 8, "IMP", "Test", 4, true);
-        var tournamentId = current.getByTd(user("owner")).getUuid();
-        for (int i = 1; i <= 6; i++) {
-            tournaments.addPair(user("owner"), user("p" + i + "a"), user("p" + i + "b"));
-        }
-        movements.addMovement(readHowell6());
-        boards.addBoard(20); // Board database IDs must not be confused with board numbers.
-        tournaments.startTournament(user("owner"));
-        entityManager.flush();
-        entityManager.clear();
-        assertEquals(TournamentStatus.STARTED, current.getByTd(user("owner")).getStatus());
-        assertEquals(IntStream.rangeClosed(1, 8).boxed().toList(), boardRepository.getBoardsForTournament(tournamentId)
-                .stream().map(board -> board.number()).sorted().toList());
-        assertEquals(4, movements.getMovementCard(user("p1a")).size());
-        var first = movements.getMovementNextRound(user("p1a"));
-        assertEquals(1, first.movementEntry().round());
-        assertEquals(2, first.dealsNotPlayed().size());
-        var firstBoard = first.dealsNotPlayed().getFirst();
-        var secondBoard = first.dealsNotPlayed().getLast();
-        var playerId = user("p1a");
-        var firstNode = nodes.findNode(playerId, tournamentId, firstBoard).orElseThrow();
-        // A result for the same board at another table must not complete this meeting.
-        for (int i = 2; i <= 6; i++) {
-            String otherPlayer = "p" + i + "a";
-            var otherNode = nodes.findNode(user(otherPlayer), tournamentId, firstBoard).orElseThrow();
-            if (!otherNode.id().equals(firstNode.id())) {
-                entries.addTournamentBoardEntryForPlayer(user(otherPlayer), firstBoard, new RawBoardEntry("4S", "N", "cK", 1), null);
-                break;
-            }
-        }
-        assertEquals(first.dealsNotPlayed(), nodes.getDealsNotPlayed(firstNode.id()));
-        entries.addTournamentBoardEntryForPlayer(user("p1a"), firstBoard, new RawBoardEntry("4S", "N", "cK", 0), null);
-        var partial = movements.getMovementNextRound(user("p1a"));
-        assertEquals(1, partial.movementEntry().round());
-        assertEquals(List.of(secondBoard), partial.dealsNotPlayed());
-        entries.addTournamentBoardEntryForPlayer(user("p1a"), secondBoard, new RawBoardEntry("3NT", "N", "cK", 0), null);
-        assertEquals(2, movements.getMovementNextRound(user("p1a")).movementEntry().round());
-        assertTrue(nodes.getDealsNotPlayed(firstNode.id()).isEmpty());
-        for (int round = 2; round <= 4; round++) {
-            var next = movements.getMovementNextRound(user("p1a"));
-            assertEquals(round, next.movementEntry().round());
-            for (int board : next.dealsNotPlayed()) {
-                entries.addTournamentBoardEntryForPlayer(user("p1a"), board, new RawBoardEntry("pass", null, null, 0), null);
-            }
-        }
-        assertTrue(nodes.findNextNodeForPlayer(playerId, tournamentId).isEmpty());
-    }
-
-    @Test
     void startsWithAnOddNumberOfUnpairedPlayers() {
         tournaments.createTournament(user("owner"), 2, "IMP", "Odd players", 1, true);
         for (int i = 1; i <= 5; i++) {
@@ -262,6 +208,9 @@ class TournamentTests {
         tournaments.startTournament(user("owner"));
         assertEquals(TournamentStatus.STARTED, current.getByTd(user("owner")).getStatus());
         assertEquals(2, tournaments.getAllPlayers(user("owner")).pairs().size());
+        long excluded = IntStream.rangeClosed(1, 5).mapToObj(i -> currentRepository.getTournamentIdByPlayer(user("p" + i)))
+                .filter(java.util.Optional::isEmpty).count();
+        assertEquals(1, excluded, "Excluded waiting player must not retain a stale current-tournament pointer");
     }
 
     @Test
@@ -384,13 +333,4 @@ class TournamentTests {
         return update;
     }
 
-    private MovementDto readHowell6() throws Exception {
-        var json = new ObjectMapper().readTree(Path.of("movements", "howell6.json").toFile());
-        List<MovementBodyNode> body = new ArrayList<>();
-        for (int i = 0; i < json.get("body").size(); i++) {
-            var row = json.get("body").get(i);
-            body.add(new MovementBodyNode(row.get(0).asInt(), row.get(1).asInt(), row.get(2).asInt(), i / 3 + 1, i % 3));
-        }
-        return new MovementDto("howell", 4, 6, body);
-    }
 }

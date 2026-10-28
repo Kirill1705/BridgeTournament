@@ -87,6 +87,16 @@ class MovementCommandsTests {
     }
 
     @Test
+    void restHasNoTableOpponentsOrInventedBoards() throws Exception {
+        TournamentMessages.movementCard(client, 100L, List.of(PairMovementEntryDto.rest(3)));
+        String text = replies().getFirst().getText();
+        assertTrue(text.contains("Тур 3 — отдых"));
+        assertFalse(text.contains("стол"));
+        assertFalse(text.contains("Соперники:"));
+        assertFalse(text.contains("Сдачи:"));
+    }
+
+    @Test
     void longCardIsSortedAndSplitWithoutLosingMeetings() throws Exception {
         var card = IntStream.rangeClosed(1, 100).mapToObj(round ->
                 new PairMovementEntryDto(round, opponents, round, List.of(2 * round, 2 * round - 1))).toList().reversed();

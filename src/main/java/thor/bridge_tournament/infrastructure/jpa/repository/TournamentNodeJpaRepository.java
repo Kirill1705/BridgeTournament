@@ -14,6 +14,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNodeEntity, UUID> {
+    @Query("SELECT coalesce(max(tn.round), 0) FROM TournamentNodeEntity tn WHERE tn.tournamentId = :tournamentId")
+    int getRoundsCount(UUID tournamentId);
+
     @EntityGraph(attributePaths = {
             "ns.firstPlayer", "ns.secondPlayer", "ew.firstPlayer", "ew.secondPlayer", "boards"})
     @Query("""

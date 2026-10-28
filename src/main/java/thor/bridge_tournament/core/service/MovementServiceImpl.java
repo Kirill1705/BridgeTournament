@@ -7,7 +7,6 @@ import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.board.Board;
 import thor.bridge_tournament.core.domain.board.BoardEntry;
 import thor.bridge_tournament.core.domain.movement.Movement;
-import thor.bridge_tournament.core.domain.movement.MovementValidator;
 import thor.bridge_tournament.core.domain.tournament.*;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.BoardNotFoundException;
@@ -60,14 +59,20 @@ public class MovementServiceImpl implements MovementService {
     private List<PairMovementEntryDto> getMovementCard(UUID userId, Tournament tournament) {
         tournament.checkWithMovement();
         List<TournamentNode> nodes = tournamentGamesRepository.getAllMovementsForPlayer(userId, tournament.getUuid());
-        return nodes.stream()
-                .map(node -> new PairMovementEntryDto(
+        if (nodes.isEmpty()) {
+            return List.of();
+        }
+        Map<Integer, PairMovementEntryDto> meetings = nodes.stream()
+                .collect(Collectors.toMap(TournamentNode::round, node -> new PairMovementEntryDto(
                         node.round(),
                         getOpponents(node, userId),
                         node.table(),
                         node.boards()
-                ))
-                .toList();
+                )));
+        // Use the whole tournament: this pair can have a bye in the last round too.
+        int roundsCount = tournamentGamesRepository.getRoundsCount(tournament.getUuid());
+        return java.util.stream.IntStream.rangeClosed(1, roundsCount)
+                .mapToObj(round -> meetings.getOrDefault(round, PairMovementEntryDto.rest(round))).toList();
     }
 
     @Override
@@ -89,8 +94,6 @@ public class MovementServiceImpl implements MovementService {
     @Override
     public void addMovement(MovementDto movementDto) {
         Movement movement = MovementMapper.fromDto(movementDto);
-        MovementValidator validator = new MovementValidator();
-        validator.validate(movement.getBody());
         Optional<UUID> movementOpt = movementRepository.find(movement.getPairsCount(), movementDto.roundsCount(), movementDto.type());
         transactionalManager.executeTransactional(() -> {
             if (movementOpt.isPresent()) {

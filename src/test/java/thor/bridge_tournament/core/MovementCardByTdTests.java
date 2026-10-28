@@ -59,6 +59,7 @@ class MovementCardByTdTests {
                 new TournamentNode(UUID.randomUUID(), tournamentId, 1, 2, List.of(1, 2), ns, ew),
                 new TournamentNode(UUID.randomUUID(), tournamentId, 2, 3, List.of(3, 4),
                         northSouth ? otherOpponents : ew, northSouth ? ns : otherOpponents)));
+        when(nodes.getRoundsCount(tournamentId)).thenReturn(2);
 
         var card = service.getMovementCardByTd(tdId, playerId);
 
@@ -71,6 +72,22 @@ class MovementCardByTdTests {
         verify(current).getByTd(tdId);
         verify(current, never()).getByPlayerId(any());
         verify(nodes).getAllMovementsForPlayer(playerId, tournamentId);
+    }
+
+    @Test
+    void cardIncludesFirstMiddleAndLastRestRoundsFromWholeTournament() {
+        UUID player = ns.firstPlayer().id();
+        when(current.getByPlayerId(player)).thenReturn(tournament(Set.of(tdId), tournamentId));
+        when(nodes.getAllMovementsForPlayer(player, tournamentId)).thenReturn(List.of(
+                new TournamentNode(UUID.randomUUID(), tournamentId, 2, 1, List.of(1, 2), ns, ew),
+                new TournamentNode(UUID.randomUUID(), tournamentId, 4, 2, List.of(3, 4), ns, ew)));
+        when(nodes.getRoundsCount(tournamentId)).thenReturn(5);
+        var card = service.getMovementCard(player);
+        assertEquals(List.of(1, 2, 3, 4, 5), card.stream().map(row -> row.round()).toList());
+        assertEquals(List.of(1, 3, 5), card.stream().filter(row -> row.isRest()).map(row -> row.round()).toList());
+        assertTrue(card.stream().filter(row -> row.isRest()).allMatch(row -> row.opponents() == null
+                && row.table() == null && row.boards().isEmpty()));
+        verify(nodes, times(1)).getRoundsCount(tournamentId);
     }
 
     @Test

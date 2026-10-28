@@ -150,14 +150,14 @@ public final class TournamentMessages {
         if (card.isEmpty()) {
             lines.add(emptyMessage);
         }
-        card.stream().sorted(Comparator.comparingInt(PairMovementEntryDto::round).thenComparingInt(PairMovementEntryDto::table))
+        card.stream().sorted(Comparator.comparingInt(PairMovementEntryDto::round))
                 .forEach(meeting -> addMovementLines(lines, meeting));
         sendLines(client, chatId, lines);
     }
 
     public static void movementNextRound(TelegramClient client, long chatId, PairMovementNextRoundInfo next) throws TelegramApiException {
         var lines = new ArrayList<String>();
-        lines.add("Ближайший незавершённый тур вашей пары");
+        lines.add("Ближайший незавершённый игровой тур вашей пары (туры отдыха пропущены)");
         addMovementLines(lines, next.movementEntry());
         lines.add("Осталось записать: " + boardNumbers(next.dealsNotPlayed()));
         if (!next.dealsNotPlayed().isEmpty()) {
@@ -167,6 +167,10 @@ public final class TournamentMessages {
     }
 
     private static void addMovementLines(List<String> lines, PairMovementEntryDto meeting) {
+        if (meeting.isRest()) {
+            lines.add("\nТур " + meeting.round() + " — отдых. Встречи и сдач нет.");
+            return;
+        }
         lines.add("\nТур " + meeting.round() + ", стол " + meeting.table());
         lines.add("Соперники: " + (meeting.opponents() == null ? "нет"
                 : user(meeting.opponents().firstPlayer()) + " — " + user(meeting.opponents().secondPlayer())));
