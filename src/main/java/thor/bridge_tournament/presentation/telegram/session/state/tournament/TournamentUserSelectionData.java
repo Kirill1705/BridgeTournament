@@ -4,6 +4,7 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import thor.bridge_tournament.core.port.dto.UserDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentSummaryDto;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -19,6 +20,8 @@ public class TournamentUserSelectionData {
     @Setter
     private UserDto director;
     @Setter
+    private TournamentSummaryDto tournament;
+    @Setter
     private boolean cancelled;
 
     public int requiredUsers() {
@@ -27,7 +30,11 @@ public class TournamentUserSelectionData {
 
     public boolean isComplete() {
         return cancelled || (selected.size() == requiredUsers()
-                && (action != Action.PLAYER && action != Action.PAIR || director != null));
+                && (action != Action.PLAYER && action != Action.PAIR || hasTournament()));
+    }
+
+    public boolean hasTournament() {
+        return director != null || tournament != null;
     }
 
     public List<UserDto> remaining() {

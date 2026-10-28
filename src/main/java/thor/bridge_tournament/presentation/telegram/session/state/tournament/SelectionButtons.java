@@ -30,6 +30,11 @@ public class SelectionButtons<T> {
 
     public record Selection<T>(T value, boolean cancelled) {}
 
+    public boolean handles(Update update) {
+        return update.hasCallbackQuery() && update.getCallbackQuery().getData() != null
+                && update.getCallbackQuery().getData().startsWith(token);
+    }
+
     public void sendInfo(TelegramClient client, long chatId, String prompt, List<T> users) throws TelegramApiException {
         int pages = Math.max(1, (users.size() + PAGE_SIZE - 1) / PAGE_SIZE);
         page = Math.min(page, pages - 1);

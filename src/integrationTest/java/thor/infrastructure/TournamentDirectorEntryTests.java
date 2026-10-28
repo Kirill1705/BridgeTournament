@@ -14,11 +14,11 @@ import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.input.BoardEntryService;
-import thor.bridge_tournament.core.port.input.BoardService;
 import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
+import thor.bridge_tournament.core.port.output.repository.BoardRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentNodeRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentRepository;
 
@@ -34,7 +34,7 @@ class TournamentDirectorEntryTests {
     @Autowired private TournamentService tournaments;
     @Autowired private TournamentBoardEntryService service;
     @Autowired private BoardEntryService standalone;
-    @Autowired private BoardService boards;
+    @Autowired private BoardRepository boards;
     @Autowired private CurrentTournamentManager current;
     @Autowired private TournamentNodeRepository nodes;
     @Autowired private TournamentRepository tournamentRepository;
@@ -57,8 +57,7 @@ class TournamentDirectorEntryTests {
         nodes.addNodes(List.of(
                 new TournamentNode(null, tournamentId, 1, 0, List.of(1), ns, ew),
                 new TournamentNode(null, tournamentId, 1, 1, List.of(1), otherNs, otherEw)));
-        int boardId = boards.addBoard(1);
-        tournaments.addBoardToTournament(boardId, td);
+        int boardId = boards.findByTournament(tournamentId, 1).orElseThrow().id();
         assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryByTd(td, 1,
                 new RawBoardEntry("pass", null, null, 0), ns.firstPlayer().id(), ew.firstPlayer().id()));
         var tournament = tournamentRepository.getById(tournamentId);

@@ -6,6 +6,9 @@ import jakarta.persistence.LockModeType;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentSummaryDto;
+
+import java.time.Instant;
 import thor.bridge_tournament.core.port.output.repository.TournamentRepository;
 import thor.bridge_tournament.infrastructure.jpa.repository.TournamentJpaRepository;
 import thor.bridge_tournament.infrastructure.mapping.TournamentMapper;
@@ -29,6 +32,11 @@ public class TournamentRepositoryImpl implements TournamentRepository {
     @Override
     public TournamentDto getById(UUID uuid) {
         return mapper.toDto(repository.findById(uuid).get());
+    }
+
+    @Override
+    public List<TournamentSummaryDto> findCreatedBetween(Instant from, Instant to) {
+        return repository.findCreatedBetween(from, to);
     }
 
     @Override

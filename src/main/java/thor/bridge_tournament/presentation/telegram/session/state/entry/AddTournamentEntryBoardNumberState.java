@@ -17,7 +17,7 @@ import java.util.stream.Collectors;
 public class AddTournamentEntryBoardNumberState extends AddEntryBoardIdState {
     private final MovementService movements;
     private final UUID userId;
-    private final SelectionButtons<Integer> withdrawnButtons = new SelectionButtons<>(number -> number, number -> "Сдача " + number, "board");
+    private final SelectionButtons<Integer> boardButtons = new SelectionButtons<>(number -> number, number -> "Сдача " + number, "board");
 
     @Override
     public void sendInfo(TelegramClient client, long chatId, AddEntryData data) throws TelegramApiException {
@@ -25,22 +25,22 @@ public class AddTournamentEntryBoardNumberState extends AddEntryBoardIdState {
         var meeting = next.movementEntry();
         if (meeting == null) {
             TournamentMessages.movementNextRound(client, chatId, next);
-            withdrawnButtons.sendInfo(client, chatId, "Выберите снятую сдачу для доигрывания или введите её номер.", next.dealsNotPlayed());
+            boardButtons.sendInfo(client, chatId, "Выберите снятую сдачу для доигрывания или введите её номер.", next.dealsNotPlayed().stream().sorted().toList());
             return;
         }
         String opponents = meeting.opponents() == null ? "нет"
                 : TournamentMessages.user(meeting.opponents().firstPlayer()) + " — " + TournamentMessages.user(meeting.opponents().secondPlayer());
         String boards = next.dealsNotPlayed().stream().sorted().map(String::valueOf).collect(Collectors.joining(", "));
-        TournamentMessages.send(client, chatId, "Тур " + meeting.round() + ", стол " + meeting.table()
+        boardButtons.sendInfo(client, chatId, "Тур " + meeting.round() + ", стол " + meeting.table()
                 + ".\nСоперники: " + opponents + ".\nДоступные сдачи: " + boards
-                + ".\nВведите номер сдачи из этого списка. Отмена: /cancel.");
+                + ".\nВыберите сдачу кнопкой или введите её номер.", next.dealsNotPlayed().stream().sorted().toList());
     }
 
     @Override
     public boolean handle(Update update, TelegramClient client, SessionWithState<AddEntryData> session) throws TelegramApiException {
         if (update.hasCallbackQuery()) {
             var next = movements.getMovementNextRound(userId);
-            var selection = withdrawnButtons.handle(update, client, next.movementEntry() == null ? next.dealsNotPlayed() : java.util.List.of());
+            var selection = boardButtons.handle(update, client, next.dealsNotPlayed().stream().sorted().toList());
             if (selection.cancelled()) {
                 session.getData().setCancelled(true);
                 return true;

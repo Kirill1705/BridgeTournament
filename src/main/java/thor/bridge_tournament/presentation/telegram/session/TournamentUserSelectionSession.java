@@ -92,8 +92,12 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
             try {
                 switch (data.getAction()) {
                     case DIRECTOR -> tournaments.addTournamentDirector(userId, first.id());
-                    case PLAYER -> tournaments.addPlayer(data.getDirector().id(), userId);
-                    case PAIR -> tournaments.addPair(data.getDirector().id(), userId, data.getSelected().getLast().id());
+                    case PLAYER, PAIR -> {
+                        UUID partnerId = data.getAction() == Action.PAIR ? data.getSelected().getLast().id() : null;
+                        if (data.getTournament() != null) tournaments.joinTournament(data.getTournament().id(), userId, partnerId);
+                        else if (partnerId == null) tournaments.addPlayer(data.getDirector().id(), userId);
+                        else tournaments.addPair(data.getDirector().id(), userId, partnerId);
+                    }
                     case DIRECTOR_PAIR -> tournaments.addPair(userId, first.id(), data.getSelected().getLast().id());
                     case REMOVE_PLAYER -> removedUsers = tournaments.removePlayer(userId, first.id());
                     case CHANGE_PLAYER -> tournaments.changePlayer(userId, first.id(), data.getSelected().getLast().id());
@@ -108,6 +112,11 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
                 } else if (data.getAction() == Action.CHANGE_PLAYER) {
                     data.getSelected().clear();
                     updateState(new TournamentPlayerReplacementState(tournaments, users, userId));
+                } else if (data.getAction() == Action.PLAYER || data.getAction() == Action.PAIR) {
+                    data.setDirector(null);
+                    data.setTournament(null);
+                    data.getSelected().subList(1, data.getSelected().size()).clear();
+                    updateState(new TournamentRegistrationState(tournaments, users));
                 }
                 throw e;
             }
@@ -116,9 +125,9 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
         }
         String message = switch (data.getAction()) {
             case DIRECTOR -> "Судья добавлен: " + TournamentMessages.user(first);
-            case PLAYER -> "Вы записаны без пары в турнир судьи " + TournamentMessages.user(data.getDirector()) + ".";
+            case PLAYER -> "Вы записаны без пары в " + registrationTarget(data) + ".";
             case PAIR -> "Вы и " + TournamentMessages.user(data.getSelected().getLast())
-                    + " записаны парой в турнир судьи " + TournamentMessages.user(data.getDirector()) + ".";
+                    + " записаны парой в " + registrationTarget(data) + ".";
             case DIRECTOR_PAIR -> "Пара добавлена в ваш турнир: " + TournamentMessages.user(first)
                     + " — " + TournamentMessages.user(data.getSelected().getLast());
             case REMOVE_PLAYER -> (removedUsers.size() == 1 ? "Из турнира удалён игрок без пары: " : "Из турнира удалена пара: ")
@@ -127,5 +136,10 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
                     + " → " + TournamentMessages.user(data.getSelected().getLast());
         };
         TournamentMessages.send(client, chatId, message);
+    }
+
+    private String registrationTarget(TournamentUserSelectionData data) {
+        return data.getTournament() != null ? "турнир «" + data.getTournament().name() + "»"
+                : "турнир судьи " + TournamentMessages.user(data.getDirector());
     }
 }

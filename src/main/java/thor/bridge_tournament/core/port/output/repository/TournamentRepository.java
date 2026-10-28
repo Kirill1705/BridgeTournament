@@ -1,6 +1,9 @@
 package thor.bridge_tournament.core.port.output.repository;
 
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentSummaryDto;
+
+import java.time.Instant;
 
 import java.util.List;
 import java.util.UUID;
@@ -11,6 +14,8 @@ public interface TournamentRepository {
     TournamentDto getById(UUID uuid);
 
     TournamentDto getByIdForUpdate(UUID uuid);
+
+    List<TournamentSummaryDto> findCreatedBetween(Instant from, Instant to);
 
     void addPlayerWithoutPair(UUID playerId, UUID tournamentId);
 
