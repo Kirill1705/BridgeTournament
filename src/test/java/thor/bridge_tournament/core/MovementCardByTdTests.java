@@ -15,6 +15,9 @@ import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.MovementRepository;
+import thor.bridge_tournament.core.port.output.repository.PairRepository;
+import thor.bridge_tournament.core.port.output.repository.BoardRepository;
+import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentNodeRepository;
 import thor.bridge_tournament.core.service.MovementServiceImpl;
 
@@ -33,7 +36,8 @@ class MovementCardByTdTests {
     private final CurrentTournamentManager current = mock(CurrentTournamentManager.class);
     private final TournamentNodeRepository nodes = mock(TournamentNodeRepository.class);
     private final MovementServiceImpl service = new MovementServiceImpl(current, nodes,
-            mock(TransactionalManager.class), mock(MovementRepository.class));
+            mock(TransactionalManager.class), mock(MovementRepository.class),
+            mock(PairRepository.class), mock(BoardRepository.class), mock(BoardEntryRepository.class));
 
     @ParameterizedTest
     @EnumSource(TournamentStatus.class)
@@ -59,6 +63,7 @@ class MovementCardByTdTests {
                 new TournamentNode(UUID.randomUUID(), tournamentId, 1, 2, List.of(1, 2), ns, ew),
                 new TournamentNode(UUID.randomUUID(), tournamentId, 2, 3, List.of(3, 4),
                         northSouth ? otherOpponents : ew, northSouth ? ns : otherOpponents)));
+        when(nodes.getRoundsCount(tournamentId)).thenReturn(2);
 
         var card = service.getMovementCardByTd(tdId, playerId);
 
@@ -71,6 +76,22 @@ class MovementCardByTdTests {
         verify(current).getByTd(tdId);
         verify(current, never()).getByPlayerId(any());
         verify(nodes).getAllMovementsForPlayer(playerId, tournamentId);
+    }
+
+    @Test
+    void cardIncludesFirstMiddleAndLastRestRoundsFromWholeTournament() {
+        UUID player = ns.firstPlayer().id();
+        when(current.getByPlayerId(player)).thenReturn(tournament(Set.of(tdId), tournamentId));
+        when(nodes.getAllMovementsForPlayer(player, tournamentId)).thenReturn(List.of(
+                new TournamentNode(UUID.randomUUID(), tournamentId, 2, 1, List.of(1, 2), ns, ew),
+                new TournamentNode(UUID.randomUUID(), tournamentId, 4, 2, List.of(3, 4), ns, ew)));
+        when(nodes.getRoundsCount(tournamentId)).thenReturn(5);
+        var card = service.getMovementCard(player);
+        assertEquals(List.of(1, 2, 3, 4, 5), card.stream().map(row -> row.round()).toList());
+        assertEquals(List.of(1, 3, 5), card.stream().filter(row -> row.isRest()).map(row -> row.round()).toList());
+        assertTrue(card.stream().filter(row -> row.isRest()).allMatch(row -> row.opponents() == null
+                && row.table() == null && row.boards().isEmpty()));
+        verify(nodes, times(1)).getRoundsCount(tournamentId);
     }
 
     @Test
@@ -93,4 +114,5 @@ class MovementCardByTdTests {
     }
 
     private UserDto user() { return new UserDto(UUID.randomUUID(), null, "Имя", "Фамилия", 5d); }
+
 }

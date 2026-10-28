@@ -75,6 +75,25 @@ class TournamentBoardEntryCommandsTests {
     }
 
     private static final int INPUT_MESSAGE_ID = 123;
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void deferredBoardCanBeSelectedByButtonOrNumberThenUsesNormalEntryWizard(boolean button) throws Exception {
+        var pair = new PairDto(UUID.randomUUID(), new UserDto(UUID.randomUUID(), null, "Анна", "Иванова", 5d),
+                new UserDto(UUID.randomUUID(), null, "Пётр", "Петров", 5d));
+        when(movements.getMovementNextRound(playerId)).thenReturn(new PairMovementNextRoundInfo(null, List.of(7),
+                List.of(new PairMovementEntryDto(1, pair, 2, List.of(7)))));
+        var session = startSession();
+        assertTrue(lastEditorMessage().text().contains("снятую сдачу"));
+        assertFalse(session.handleMessage(message("8"), client));
+        assertFalse(session.handleMessage(callback("old:board:7"), client));
+        var choice = button ? callback(TournamentCommandsTests.selectionButton(client, ":board:7")) : message("7");
+        assertFalse(session.handleMessage(choice, client));
+        assertTrue(buttons().contains("SPADES"));
+        assertFalse(session.handleMessage(button("pass"), client));
+        assertTrue(session.handleMessage(button("ok"), client));
+        verify(entries).addTournamentBoardEntryForPlayer(playerId, 7, new RawBoardEntry("pass", null, null, 0), null);
+    }
     private final UUID playerId = UUID.randomUUID();
     private final TournamentBoardEntryService entries = mock(TournamentBoardEntryService.class);
     private final TournamentEntryOptionsService options = mock(TournamentEntryOptionsService.class);

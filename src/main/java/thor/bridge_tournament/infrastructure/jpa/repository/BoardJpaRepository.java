@@ -1,6 +1,7 @@
 package thor.bridge_tournament.infrastructure.jpa.repository;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.transaction.annotation.Transactional;
@@ -11,10 +12,16 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface BoardJpaRepository extends JpaRepository<BoardEntity, Integer> {
-    @Query(value = "SELECT b.* FROM boards b JOIN tournament_boards tb ON tb.board_id = b.id WHERE tb.tournament_id = :tournamentId AND b.removed = false", nativeQuery = true)
+    @Override
+    @EntityGraph(attributePaths = "hands")
+    Optional<BoardEntity> findById(Integer id);
+
+    @EntityGraph(attributePaths = "hands")
+    @Query("SELECT b FROM BoardEntity b WHERE b.removed = false AND b.id IN (SELECT tb.id.boardId FROM TournamentBoardEntity tb WHERE tb.id.tournamentId = :tournamentId)")
     List<BoardEntity> getAllTournamentBoards(UUID tournamentId);
 
-    @Query(value = "SELECT b.* FROM boards b JOIN tournament_boards tb ON tb.board_id = b.id WHERE tb.tournament_id = :tournamentId AND b.number = :number", nativeQuery = true)
+    @EntityGraph(attributePaths = "hands")
+    @Query("SELECT b FROM BoardEntity b WHERE b.removed = false AND b.number = :number AND b.id IN (SELECT tb.id.boardId FROM TournamentBoardEntity tb WHERE tb.id.tournamentId = :tournamentId)")
     Optional<BoardEntity> findTournamentBoard(UUID tournamentId, int number);
 
     @Modifying

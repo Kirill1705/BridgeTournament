@@ -87,6 +87,31 @@ class MovementCommandsTests {
     }
 
     @Test
+    void nextRoundAfterRegularScheduleListsDeferredMeetingsAndTheirOpponents() throws Exception {
+        TournamentMessages.movementNextRound(client, 100L, new PairMovementNextRoundInfo(null, List.of(2, 8), List.of(
+                new PairMovementEntryDto(1, opponents, 3, List.of(2)),
+                new PairMovementEntryDto(4, opponents, 1, List.of(8)))));
+        String text = replies().getFirst().getText();
+        assertTrue(text.contains("Основное расписание пройдено"));
+        assertTrue(text.contains("Тур 1, стол 3"));
+        assertTrue(text.contains("Тур 4, стол 1"));
+        assertTrue(text.contains("Сдачи: 2"));
+        assertTrue(text.contains("Сдачи: 8"));
+        assertTrue(text.contains("Соперники: Анна Иванова (@opponent1)"));
+        assertTrue(text.contains("/addtournamententry"));
+    }
+
+    @Test
+    void restHasNoTableOpponentsOrInventedBoards() throws Exception {
+        TournamentMessages.movementCard(client, 100L, List.of(PairMovementEntryDto.rest(3)));
+        String text = replies().getFirst().getText();
+        assertTrue(text.contains("Тур 3 — отдых"));
+        assertFalse(text.contains("стол"));
+        assertFalse(text.contains("Соперники:"));
+        assertFalse(text.contains("Сдачи:"));
+    }
+
+    @Test
     void longCardIsSortedAndSplitWithoutLosingMeetings() throws Exception {
         var card = IntStream.rangeClosed(1, 100).mapToObj(round ->
                 new PairMovementEntryDto(round, opponents, round, List.of(2 * round, 2 * round - 1))).toList().reversed();

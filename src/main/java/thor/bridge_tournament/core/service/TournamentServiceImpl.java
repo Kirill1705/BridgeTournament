@@ -234,39 +234,42 @@ public class TournamentServiceImpl implements TournamentService {
 
     @Override
     public void startTournament(UUID ownerId) {
-        Tournament tournament = currentTournamentManager.getByTd(ownerId);
-        tournament.checkDirector(ownerId);
-        var previousStatus = tournament.getStatus();
-        tournament.start();
-        if (!tournament.isWithMovement()) {
-            transactionalManager.executeTransactional(() ->
-                    saveStatus(tournament, ownerId, previousStatus));
-            return;
-        }
-        List<UserDto> playersWithOutPair = new ArrayList<>(currentTournamentManager.getUserRepository().filterByIds(currentTournamentManager.getTournamentRepository().getPlayersWithoutPair(tournament.getUuid())));
-        if (playersWithOutPair.size() % 2 != 0) {
-            confirmationSender.oddNumberOfPlayers(playersWithOutPair.removeLast().id(), tournament.getName());
-        }
         transactionalManager.executeTransactional(() -> {
+            var repository = currentTournamentManager.getTournamentRepository();
+            Tournament tournament = TournamentMapper.fromDto(repository.getByIdForUpdate(currentTournamentManager.getByTd(ownerId).getUuid()));
+            tournament.checkDirector(ownerId);
+            var previousStatus = tournament.getStatus();
+            tournament.start();
+            if (!tournament.isWithMovement()) {
+                saveStatus(tournament, ownerId, previousStatus);
+                return;
+            }
+            List<UserDto> playersWithOutPair = new ArrayList<>(currentTournamentManager.getUserRepository().filterByIds(repository.getPlayersWithoutPair(tournament.getUuid())));
+            if (playersWithOutPair.size() % 2 != 0) {
+                UUID excludedPlayer = playersWithOutPair.removeLast().id();
+                currentTournamentManager.getCurrentTournamentRepository().clearPlayers(tournament.getUuid(), List.of(excludedPlayer));
+                transactionalManager.afterCommit(() -> confirmationSender.oddNumberOfPlayers(excludedPlayer, tournament.getName()));
+            }
             for (int i = 0; i < playersWithOutPair.size(); i += 2) {
                 addPairToTournament(tournament.getUuid(), playersWithOutPair.get(i), playersWithOutPair.get(i + 1));
             }
-            currentTournamentManager.getTournamentRepository().removePlayersWithOutPairs(tournament.getUuid());
-        });
+            repository.removePlayersWithOutPairs(tournament.getUuid());
 
-        List<PairDto> pairs = pairRepository.filterByIds(currentTournamentManager.getTournamentRepository().getAllPairs(tournament.getUuid()));
-        int pairsCount = pairs.size() % 2 == 0 ? pairs.size() : pairs.size() + 1;
-        Optional<MovementDto> movementDto = movementRepository.find(pairsCount, tournament.getPossibleRoundsQuantity());
-        if (movementDto.isEmpty()) {
-            throw new MovementNotFoundException(pairsCount);
-        }
-        Movement movement = MovementMapper.fromDto(movementDto.get());
-        List<TournamentNode> tournamentNodes = movement.scheduleTournament(
-                new AverageBoardSelector(getBoards(tournament), movement.getRoundsCount()),
-                pairs,
-                tournament.getUuid()
-        );
-        transactionalManager.executeTransactional(() -> {
+            List<PairDto> pairs = pairRepository.filterByIds(repository.getAllPairs(tournament.getUuid()));
+            if (pairs.size() < 2) {
+                throw new DomainValidationException("Для начала турнира с движением нужны хотя бы две пары");
+            }
+            int pairsCount = pairs.size() % 2 == 0 ? pairs.size() : pairs.size() + 1;
+            Optional<MovementDto> movementDto = movementRepository.find(pairsCount, tournament.getPossibleRoundsQuantity());
+            if (movementDto.isEmpty()) {
+                throw new MovementNotFoundException(pairsCount);
+            }
+            Movement movement = MovementMapper.fromDto(movementDto.get());
+            List<TournamentNode> tournamentNodes = movement.scheduleTournament(
+                    new AverageBoardSelector(getBoards(tournament), movement.getRoundsCount()),
+                    pairs,
+                    tournament.getUuid()
+            );
             tournamentGamesRepository.addNodes(tournamentNodes);
             saveStatus(tournament, ownerId, previousStatus);
             for (PairDto pair : pairs) {

@@ -9,6 +9,8 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.input.BoardService;
+import thor.bridge_tournament.presentation.telegram.PbnFiles;
+import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.session.AddBoardSession;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
@@ -22,6 +24,7 @@ public class AddBoardHandler implements CommandHandler{
     private final String name = "addboard";
 
     private final BoardService boardService;
+    private final PbnFiles pbnFiles;
 
     @Override
     public boolean canHandle(String command) {
@@ -39,7 +42,7 @@ public class AddBoardHandler implements CommandHandler{
         } catch (TelegramApiException e) {
             throw new RuntimeException(e);
         }
-        AddBoardSession session = new AddBoardSession(boardService);
+        AddBoardSession session = new AddBoardSession(boardService, pbnFiles, TelegramUtils.getUser(update).getId(), TelegramUtils.getChatId(update));
         return Optional.of(session);
     }
 

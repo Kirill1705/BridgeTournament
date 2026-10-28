@@ -30,6 +30,23 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class HtmlProtocolCreatorTests {
     @ParameterizedTest
+    @ValueSource(strings = {"N", "E", "S", "W"})
+    void displaysFourHandsAsACompassWithColoredSuitsEvenWithoutResults(String dealer) throws Exception {
+        var deal = new thor.bridge_tournament.core.port.dto.board.DealDto(Map.of(
+                "N", "AQ95.Q852.KQ4.Q4", "E", "KT4.J3.T9653.A97", "S", "876.AKT97.AJ8.J5", "W", "J32.64.72.KT8632"));
+        var document = read(creator.create(List.of(new TournamentProtocolDto(new BoardDto(1, 1, dealer, "-", deal), Map.of(), "MP"))));
+        assertEquals(4, document.select(".hands-grid .hand").size());
+        assertTrue(document.select(".hand strong").isEmpty(), "Side labels belong only in the central compass");
+        assertEquals(16, document.select(".hand > div").size());
+        assertEquals("AQ95", document.selectFirst(".hand-n div").text().substring(2));
+        assertTrue(document.selectFirst(".hand-e").text().contains("109653"));
+        for (String suit : List.of("spade", "heart", "diamond", "club")) assertEquals(4, document.select(".hand ." + suit).size());
+        assertEquals(List.of("N", "W 1 E", "S"), document.select(".hand-center > div").eachText());
+        assertEquals(List.of(dealer), document.select(".hand-center strong u").eachText());
+        assertTrue(document.selectFirst(".empty-protocol").text().contains("ещё не введены"));
+    }
+
+    @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void protocolPreservesTheOrderProvidedByTheBackend(boolean tournament) throws Exception {
         var board = new BoardDto(1, 1, "N", "-");

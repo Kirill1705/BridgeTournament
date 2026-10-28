@@ -1,7 +1,7 @@
 package thor.bridge_tournament.core.port.input;
 
-import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
-import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
+import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
+import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.movement.MovementDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementNextRoundInfo;
@@ -20,6 +20,20 @@ public interface MovementService {
      * @param playerId внутренний идентификатор игрока, чью карточку нужно получить
      */
     List<PairMovementEntryDto> getMovementCardByTd(UUID tdId, UUID playerId);
+
+    List<PairDto> getPairsForWithdrawal(UUID tdId);
+
+    /**
+     * Снимает сдачу с основной очереди обеих пар встречи.
+     * Если результат существует, требуется подтверждение с актуальным снимком записи;
+     * после подтверждения результат и сдача в расписании этой встречи удаляются.
+     * @return true, если удалён существовавший результат; false, если сдача отложена для доигрывания
+     */
+    boolean withdrawBoard(UUID tdId, UUID playerId, int boardNumber, BoardEntryDto confirmedEntry);
+
+    default boolean withdrawBoard(UUID tdId, UUID playerId, int boardNumber) {
+        return withdrawBoard(tdId, playerId, boardNumber, null);
+    }
 
     void addMovement(MovementDto movementDto);
 }

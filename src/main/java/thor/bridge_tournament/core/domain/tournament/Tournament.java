@@ -107,6 +107,10 @@ public class Tournament {
         }
     }
 
+    public boolean canSetDeal(boolean hasDeal) {
+        return status != TournamentStatus.FINISHED || !hasDeal;
+    }
+
     public void checkPlayerCanBeReplaced() {
         if (status == TournamentStatus.FINISHED) {
             throw new DomainValidationException("Турнир завершён. Заменять игроков больше нельзя.");
@@ -117,6 +121,13 @@ public class Tournament {
         checkHasStarted();
         if (status == TournamentStatus.FINISHED) {
             throw new DomainValidationException("Турнир завершён. Вводить или изменять результаты больше нельзя, в том числе судье.");
+        }
+    }
+
+    public void checkBoardCanBeWithdrawn() {
+        checkWithMovement();
+        if (status != TournamentStatus.STARTED && status != TournamentStatus.PRELIMINARY_RESULTS) {
+            throw new DomainValidationException("Снимать сдачи можно только в турнире с движением в STARTED или PRELIMINARY_RESULTS. Сейчас: " + status);
         }
     }
 

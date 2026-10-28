@@ -2,23 +2,14 @@ package thor.bridge_tournament.core.service;
 
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import thor.bridge_tournament.core.domain.BoardEntryManager;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
-import thor.bridge_tournament.core.domain.board.Board;
-import thor.bridge_tournament.core.domain.board.BoardEntry;
 import thor.bridge_tournament.core.domain.movement.Movement;
-import thor.bridge_tournament.core.domain.movement.MovementValidator;
 import thor.bridge_tournament.core.domain.tournament.*;
 import thor.bridge_tournament.core.exception.DomainValidationException;
-import thor.bridge_tournament.core.exception.BoardNotFoundException;
-import thor.bridge_tournament.core.mapping.BoardEntryMapper;
-import thor.bridge_tournament.core.mapping.BoardMapper;
+import thor.bridge_tournament.core.exception.BoardWithdrawalConfirmationRequiredException;
+import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.mapping.MovementMapper;
-import thor.bridge_tournament.core.port.dto.UserDto;
-import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
-import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
-import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.movement.MovementDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementNextRoundInfo;
@@ -40,6 +31,9 @@ public class MovementServiceImpl implements MovementService {
     private final TournamentNodeRepository tournamentGamesRepository;
     private final TransactionalManager transactionalManager;
     private final MovementRepository movementRepository;
+    private final PairRepository pairRepository;
+    private final BoardRepository boardRepository;
+    private final BoardEntryRepository boardEntryRepository;
 
 
     @Override
@@ -60,14 +54,20 @@ public class MovementServiceImpl implements MovementService {
     private List<PairMovementEntryDto> getMovementCard(UUID userId, Tournament tournament) {
         tournament.checkWithMovement();
         List<TournamentNode> nodes = tournamentGamesRepository.getAllMovementsForPlayer(userId, tournament.getUuid());
-        return nodes.stream()
-                .map(node -> new PairMovementEntryDto(
+        if (nodes.isEmpty()) {
+            return List.of();
+        }
+        Map<Integer, PairMovementEntryDto> meetings = nodes.stream()
+                .collect(Collectors.toMap(TournamentNode::round, node -> new PairMovementEntryDto(
                         node.round(),
                         getOpponents(node, userId),
                         node.table(),
                         node.boards()
-                ))
-                .toList();
+                )));
+        // Use the whole tournament: this pair can have a bye in the last round too.
+        int roundsCount = tournamentGamesRepository.getRoundsCount(tournament.getUuid());
+        return java.util.stream.IntStream.rangeClosed(1, roundsCount)
+                .mapToObj(round -> meetings.getOrDefault(round, PairMovementEntryDto.rest(round))).toList();
     }
 
     @Override
@@ -75,8 +75,20 @@ public class MovementServiceImpl implements MovementService {
         Tournament tournament = currentTournamentManager.getByPlayerId(userId);
         tournament.checkWithMovement();
         tournament.checkHasStarted();
-        TournamentNode node = tournamentGamesRepository.findNextNodeForPlayer(userId, tournament.getUuid())
-                .orElseThrow(() -> new DomainValidationException("Для вас нет незаписанных сдач в расписании турнира"));
+        var scheduled = tournamentGamesRepository.findNextNodeForPlayer(userId, tournament.getUuid());
+        if (scheduled.isEmpty()) {
+            var nodes = tournamentGamesRepository.getAllMovementsForPlayer(userId, tournament.getUuid());
+            var withdrawn = tournamentGamesRepository.findWithdrawnUnplayedBoards(nodes.stream().map(TournamentNode::id).toList());
+            var meetings = nodes.stream().filter(node -> withdrawn.containsKey(node.id()))
+                    .map(node -> new PairMovementEntryDto(node.round(), getOpponents(node, userId), node.table(), withdrawn.get(node.id())))
+                    .toList();
+            if (meetings.isEmpty()) {
+                throw new DomainValidationException("Для вас нет незаписанных сдач в расписании турнира");
+            }
+            return new PairMovementNextRoundInfo(null, meetings.stream().flatMap(meeting -> meeting.boards().stream())
+                    .distinct().sorted().toList(), meetings);
+        }
+        TournamentNode node = scheduled.get();
         PairDto opponents = getOpponents(node, userId);
         return new PairMovementNextRoundInfo(new PairMovementEntryDto(
                 node.round(),
@@ -87,10 +99,49 @@ public class MovementServiceImpl implements MovementService {
     }
 
     @Override
+    public List<PairDto> getPairsForWithdrawal(UUID tdId) {
+        Tournament tournament = currentTournamentManager.getByTd(tdId);
+        tournament.checkDirector(tdId);
+        tournament.checkBoardCanBeWithdrawn();
+        return pairRepository.filterByIds(currentTournamentManager.getTournamentRepository().getAllPairs(tournament.getUuid()));
+    }
+
+    @Override
+    public boolean withdrawBoard(UUID tdId, UUID playerId, int boardNumber, BoardEntryDto confirmedEntry) {
+        return transactionalManager.executeTransactional(() -> {
+            Tournament current = currentTournamentManager.getByTd(tdId);
+            Tournament tournament = TournamentMapper.fromDto(currentTournamentManager.getTournamentRepository().getByIdForUpdate(current.getUuid()));
+            tournament.checkDirector(tdId);
+            tournament.checkBoardCanBeWithdrawn();
+            if (boardNumber <= 0) throw new DomainValidationException("Номер сдачи должен быть положительным");
+            var node = tournamentGamesRepository.findNode(playerId, tournament.getUuid(), boardNumber)
+                    .orElseThrow(() -> new DomainValidationException("В расписании выбранной пары нет этой сдачи"));
+            tournamentGamesRepository.lock(node.id());
+            var board = boardRepository.findByTournament(tournament.getUuid(), boardNumber)
+                    .orElseThrow(() -> new DomainValidationException("В турнире нет этой сдачи"));
+            var saved = boardEntryRepository.findByMeeting(node.id(), board.id())
+                    .flatMap(entry -> boardEntryRepository.findByIdForUpdate(entry.id()));
+            if (saved.isPresent()) {
+                if (!saved.get().equals(confirmedEntry)) {
+                    throw new BoardWithdrawalConfirmationRequiredException(saved.get());
+                }
+                boardEntryRepository.softDelete(saved.get().id());
+                tournamentGamesRepository.removeBoard(node.id(), boardNumber);
+                log.info("Director {} removed board {} and entry {} from meeting {} in tournament {}", tdId, boardNumber, saved.get().id(), node.id(), tournament.getUuid());
+                return true;
+            }
+            if (confirmedEntry != null) {
+                throw new DomainValidationException("Результат уже изменён или удалён. Повторите /removeentry.");
+            }
+            tournamentGamesRepository.withdrawBoard(node.id(), boardNumber);
+            log.info("Director {} deferred board {} in meeting {} in tournament {}", tdId, boardNumber, node.id(), tournament.getUuid());
+            return false;
+        });
+    }
+
+    @Override
     public void addMovement(MovementDto movementDto) {
         Movement movement = MovementMapper.fromDto(movementDto);
-        MovementValidator validator = new MovementValidator();
-        validator.validate(movement.getBody());
         Optional<UUID> movementOpt = movementRepository.find(movement.getPairsCount(), movementDto.roundsCount(), movementDto.type());
         transactionalManager.executeTransactional(() -> {
             if (movementOpt.isPresent()) {

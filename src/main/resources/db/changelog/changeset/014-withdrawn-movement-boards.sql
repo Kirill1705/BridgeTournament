@@ -1,0 +1,1 @@
+ALTER TABLE tournament_node_boards ADD COLUMN withdrawn BOOLEAN NOT NULL DEFAULT FALSE;

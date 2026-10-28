@@ -18,9 +18,10 @@ public final class BoardEntryResults {
 
     public static PairBoardResult calculate(BoardEntryDto entry, List<BoardEntryDto> entries,
                                              BoardCalculator calculator, String countType) {
-        var actual = BoardEntryMapper.toDto(BoardEntryMapper.fromDto(entry));
+        var domainEntry = BoardEntryMapper.fromDto(entry);
+        var actual = BoardEntryMapper.toDto(domainEntry);
         if (entry.status() == BoardEntryStatus.DRAFT) {
-            return new PairBoardResult(entry.id(), countType, actual.points(), 0d, Map.of(), actual);
+            return new PairBoardResult(entry.id(), countType, actual.points(), 0d, Map.of(), actual, domainEntry.leadWarning());
         }
         var approved = entries.stream().filter(row -> row.status() == BoardEntryStatus.APPROVED)
                 .map(BoardEntryMapper::fromDto).toList();
@@ -28,7 +29,7 @@ public final class BoardEntryResults {
                 row -> BoardEntryMapper.toDto(row.getKey()), Map.Entry::getValue)));
         double points = protocol.entrySet().stream().filter(row -> row.getKey().id().equals(entry.id()))
                 .findFirst().orElseThrow().getValue();
-        return new PairBoardResult(entry.id(), countType, actual.points(), points, protocol, actual);
+        return new PairBoardResult(entry.id(), countType, actual.points(), points, protocol, actual, domainEntry.leadWarning());
     }
 
     public static Map<BoardEntryDto, Double> sortProtocol(Map<BoardEntryDto, Double> protocol) {

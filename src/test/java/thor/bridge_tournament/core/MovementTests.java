@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import thor.bridge_tournament.core.domain.movement.*;
 import thor.bridge_tournament.core.domain.tournament.*;
 import thor.bridge_tournament.core.exception.DomainValidationException;
@@ -12,12 +13,42 @@ import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.infrastructure.mapping.MovementMapper;
 
 import java.nio.file.Path;
+import java.nio.file.Files;
 import java.util.*;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class MovementTests {
+    @ParameterizedTest
+    @MethodSource("catalog")
+    void generatedCatalogIsValidAndOddSchedulesContainOnlyRealPairs(Path path) throws Exception {
+        var dto = readMovement(path);
+        var restored = MovementMapper.toDto(MovementMapper.toEntity(dto));
+        assertEquals(dto, restored);
+        var movement = thor.bridge_tournament.core.mapping.MovementMapper.fromDto(restored);
+        var selector = new AverageBoardSelector(IntStream.rangeClosed(1, dto.roundsCount() * 2).boxed().toList(), dto.roundsCount());
+        var realPairs = pairs(dto.pairsCount() - 1);
+        var nodes = movement.scheduleTournament(selector, realPairs, UUID.randomUUID());
+        assertEquals(dto.roundsCount() * (dto.pairsCount() / 2 - 1), nodes.size());
+        assertTrue(nodes.stream().allMatch(node -> realPairs.contains(node.ns()) && realPairs.contains(node.ew())));
+        for (var pair : realPairs) {
+            var games = nodes.stream().filter(node -> pair.equals(node.ns()) || pair.equals(node.ew())).toList();
+            assertEquals(games.size(), games.stream().map(TournamentNode::round).distinct().count());
+            var boards = games.stream().flatMap(node -> node.boards().stream()).toList();
+            assertEquals(boards.size(), new HashSet<>(boards).size());
+        }
+    }
+
+    private static Stream<Path> catalog() throws Exception {
+        try (var paths = Files.list(Path.of("movements", "howell"))) {
+            var files = paths.filter(path -> path.toString().endsWith(".json")).sorted().toList();
+            assertEquals(23, files.size());
+            return files.stream();
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {6, 8, 10, 12, 14})
     void storedMovementsKeepRoundsPairsAndScheduleTheSpecifiedBoards(int pairCount) throws Exception {
@@ -72,12 +103,37 @@ class MovementTests {
                 List.of(new MovementBodyNode(1, 2, 0, 1, 0))));
     }
 
+    @Test
+    void rejectsIncompleteRoundsSelfMatchesOddTemplatesAndWrongTableOrder() {
+        assertThrows(DomainValidationException.class, () -> new Movement(MovementType.HOWELL, 4, 1,
+                List.of(new MovementBodyNode(1, 2, 1, 1, 0))));
+        assertThrows(DomainValidationException.class, () -> new Movement(MovementType.HOWELL, 2, 1,
+                List.of(new MovementBodyNode(1, 1, 1, 1, 0))));
+        assertThrows(DomainValidationException.class, () -> new Movement(MovementType.HOWELL, 3, 1,
+                List.of(new MovementBodyNode(1, 2, 1, 1, 0))));
+        assertThrows(DomainValidationException.class, () -> new Movement(MovementType.HOWELL, 2, 1,
+                List.of(new MovementBodyNode(1, 2, 1, 1, 1))));
+    }
+
+    @Test
+    void cannotScheduleOneRealPairOrCreateEmptyBoardSets() {
+        var movement = new Movement(MovementType.HOWELL, 2, 1, List.of(new MovementBodyNode(1, 2, 1, 1, 0)));
+        assertThrows(DomainValidationException.class, () -> movement.scheduleTournament(
+                new AverageBoardSelector(List.of(1), 1), pairs(1), UUID.randomUUID()));
+        assertThrows(DomainValidationException.class, () -> new AverageBoardSelector(List.of(1), 2));
+    }
+
     private List<PairDto> pairs(int count) {
         return IntStream.range(0, count).mapToObj(i -> new PairDto(UUID.randomUUID(), null, null)).toList();
     }
 
     private MovementDto readMovement(int pairs) throws Exception {
-        var json = new ObjectMapper().readTree(Path.of("movements", "howell" + pairs + ".json").toFile());
+        return readMovement(Path.of("movements", "howell" + pairs + ".json"));
+    }
+
+    private MovementDto readMovement(Path path) throws Exception {
+        var json = new ObjectMapper().readTree(path.toFile());
+        int pairs = json.get("pairs").asInt();
         List<MovementBodyNode> body = new ArrayList<>();
         for (int i = 0; i < json.get("body").size(); i++) {
             var node = json.get("body").get(i);

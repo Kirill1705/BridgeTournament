@@ -61,8 +61,10 @@ public abstract class AbstractAddEntrySession extends AbstractSessionWithState<A
             savedResult = saveEntry(new RawBoardEntry(data.getContractString(), data.getDeclarer(),
                     data.getLeadString(), data.getSign() != null ? data.getResultInt() : 0));
         }
+        String details = BoardResultMessages.detailsWithScore(getData().toFormattedString(), savedResult.points());
+        if (savedResult.warning() != null) details += "\n\nПредупреждение: " + savedResult.warning();
         client.execute(EditMessageText.builder().chatId(chatId).messageId(getData().getMessageId())
-                .text(BoardResultMessages.detailsWithScore(getData().toFormattedString(), savedResult.points()))
+                .text(details)
                 .replyMarkup(null).build());
     }
 }

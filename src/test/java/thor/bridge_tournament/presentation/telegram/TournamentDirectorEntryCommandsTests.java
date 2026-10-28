@@ -75,8 +75,11 @@ class TournamentDirectorEntryCommandsTests {
                 Files.createTempFile(tempDir, "protocol-", ".html").toFile());
     }
 
-    @Test
-    void commandResolvesDirectorAndBothRepresentativesThenUsesSharedEntryWizard() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void commandResolvesDirectorAndBothRepresentativesThenUsesSharedEntryWizard(boolean leadWarning) throws Exception {
+        if (leadWarning) when(entries.addTournamentBoardEntryByTd(eq(td.id()), eq(1), any(), eq(first.id()), eq(second.id())))
+                .thenReturn(new PairBoardResult(UUID.randomUUID(), "MP", 420, 50, Map.of(), null, "Карта cK отсутствует в руке E"));
         var dispatcher = new MainCommandHandler(List.of(handler()), identities);
         var session = dispatcher.handle(message("/addtournamententrybytd"), client, "addtournamententrybytd").orElseThrow();
         assertFalse(session.handleMessage(select(first), client));
@@ -88,6 +91,9 @@ class TournamentDirectorEntryCommandsTests {
         }
         verifyNoInteractions(entries);
         assertTrue(session.handleMessage(button("ok"), client));
+        var edited = org.mockito.ArgumentCaptor.forClass(EditMessageText.class);
+        verify(client, atLeastOnce()).execute(edited.capture());
+        assertEquals(leadWarning, edited.getValue().getText().contains("Предупреждение:"));
         verify(entries).addTournamentBoardEntryByTd(td.id(), 1, new RawBoardEntry("4S", "N", "CK", 0), first.id(), second.id());
         verify(entries, never()).addTournamentBoardEntryForPlayer(any(), anyInt(), any(), isNull());
         verifyNoInteractions(protocols);

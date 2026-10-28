@@ -11,7 +11,8 @@ public class BoardMapper {
                 board.getId(),
                 board.getNumber(),
                 board.getDealer().name().toLowerCase(),
-                board.getVulnerable().toString()
+                board.getVulnerable().toString(),
+                DealMapper.toDto(board.getDeal())
         );
     }
 
@@ -20,7 +21,8 @@ public class BoardMapper {
                 boardDto.id(),
                 boardDto.number(),
                 Direction.valueOf(boardDto.dealer().toUpperCase()),
-                Vulnerable.fromName(boardDto.vulnerable())
+                Vulnerable.fromName(boardDto.vulnerable()),
+                DealMapper.fromDto(boardDto.deal())
         );
     }
 }
