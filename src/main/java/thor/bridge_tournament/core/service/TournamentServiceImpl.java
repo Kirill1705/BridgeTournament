@@ -23,6 +23,7 @@ import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryContextDto;
 import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentSummaryDto;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.output.ConfirmationSender;
 import thor.bridge_tournament.core.domain.TournamentStatusNotifications;
@@ -37,6 +38,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 
 @AllArgsConstructor
 @Slf4j
@@ -58,6 +61,9 @@ public class TournamentServiceImpl implements TournamentService {
             TournamentDto tournamentDto = TournamentMapper.toDto(tournament);
             UUID uuid = currentTournamentManager.getTournamentRepository().save(tournamentDto);
             currentTournamentManager.getCurrentTournamentRepository().switchTd(uuid, ownerId);
+            if (withMovement) {
+                getBoards(tournament, uuid);
+            }
             transactionalManager.afterCommit(() -> log.info("tournament_created tournament_id={} actor_id={} status={} with_movement={}",
                     uuid, ownerId, tournament.getStatus(), withMovement));
         });
@@ -81,10 +87,7 @@ public class TournamentServiceImpl implements TournamentService {
             throw new DomainValidationException("Добавлять игроков может только судья турнира");
         }
         tournament.checkPlayersCanBeAdded();
-        transactionalManager.executeTransactional(() -> {
-            currentTournamentManager.getTournamentRepository().addPlayerWithoutPair(playerId, tournament.getUuid());
-            currentTournamentManager.getCurrentTournamentRepository().switchPlayer(tournament.getUuid(), playerId);
-        });
+        transactionalManager.executeTransactional(() -> addPlayer(tournament, playerId));
     }
 
     @Override
@@ -94,19 +97,58 @@ public class TournamentServiceImpl implements TournamentService {
             if (!tournament.getTds().contains(ownerId)) {
                 throw new DomainValidationException("Добавлять пары может только судья турнира");
             }
-            tournament.checkPlayersCanBeAdded();
-            if (initiatorId.equals(partnerId)) {
-                throw new DomainValidationException("В паре должны быть два разных игрока");
-            }
-            var pairs = pairRepository.filterByIds(currentTournamentManager.getTournamentRepository().getAllPairs(tournament.getUuid()));
-            if (pairs.stream().anyMatch(pair -> pair.firstPlayer().id().equals(initiatorId)
-                    || pair.secondPlayer().id().equals(initiatorId) || pair.firstPlayer().id().equals(partnerId)
-                    || pair.secondPlayer().id().equals(partnerId))) {
-                throw new DomainValidationException("Один из игроков уже состоит в паре этого турнира");
-            }
-            addPairToTournament(tournament.getUuid(), currentTournamentManager.getUserRepository().getById(initiatorId),
-                    currentTournamentManager.getUserRepository().getById(partnerId));
+            addPair(tournament, initiatorId, partnerId);
         });
+    }
+
+    @Override
+    public List<TournamentSummaryDto> getRecentTournaments() {
+        Instant now = Instant.now();
+        return currentTournamentManager.getTournamentRepository().findCreatedBetween(now.minus(1, ChronoUnit.HOURS), now);
+    }
+
+    @Override
+    public TournamentPlayers getRegistrationPlayers(UUID tournamentId) {
+        var tournament = TournamentMapper.fromDto(currentTournamentManager.getTournamentRepository().getById(tournamentId));
+        tournament.checkPlayersCanBeAdded();
+        return getPlayers(tournamentId);
+    }
+
+    @Override
+    public void joinTournament(UUID tournamentId, UUID playerId, UUID partnerId) {
+        transactionalManager.executeTransactional(() -> {
+            var tournament = TournamentMapper.fromDto(currentTournamentManager.getTournamentRepository().getByIdForUpdate(tournamentId));
+            tournament.checkPlayersCanBeAdded();
+            if (partnerId != null) {
+                addPair(tournament, playerId, partnerId);
+            } else {
+                var participants = currentTournamentManager.getTournamentRepository().getAllPlayerIds(tournamentId);
+                if (participants.contains(playerId)) {
+                    throw new DomainValidationException("Вы уже записаны в этот турнир. Повторная запись не нужна.");
+                }
+                addPlayer(tournament, playerId);
+            }
+        });
+    }
+
+    private void addPlayer(Tournament tournament, UUID playerId) {
+        currentTournamentManager.getTournamentRepository().addPlayerWithoutPair(playerId, tournament.getUuid());
+        currentTournamentManager.getCurrentTournamentRepository().switchPlayer(tournament.getUuid(), playerId);
+    }
+
+    private void addPair(Tournament tournament, UUID initiatorId, UUID partnerId) {
+        tournament.checkPlayersCanBeAdded();
+        if (initiatorId.equals(partnerId)) {
+            throw new DomainValidationException("В паре должны быть два разных игрока");
+        }
+        var pairs = pairRepository.filterByIds(currentTournamentManager.getTournamentRepository().getAllPairs(tournament.getUuid()));
+        if (pairs.stream().anyMatch(pair -> pair.firstPlayer().id().equals(initiatorId)
+                || pair.secondPlayer().id().equals(initiatorId) || pair.firstPlayer().id().equals(partnerId)
+                || pair.secondPlayer().id().equals(partnerId))) {
+            throw new DomainValidationException("Один из игроков уже состоит в паре этого турнира");
+        }
+        addPairToTournament(tournament.getUuid(), currentTournamentManager.getUserRepository().getById(initiatorId),
+                currentTournamentManager.getUserRepository().getById(partnerId));
     }
 
     @Override
@@ -266,7 +308,7 @@ public class TournamentServiceImpl implements TournamentService {
             }
             Movement movement = MovementMapper.fromDto(movementDto.get());
             List<TournamentNode> tournamentNodes = movement.scheduleTournament(
-                    new AverageBoardSelector(getBoards(tournament), movement.getRoundsCount()),
+                    new AverageBoardSelector(getBoards(tournament, tournament.getUuid()), movement.getRoundsCount()),
                     pairs,
                     tournament.getUuid()
             );
@@ -278,8 +320,8 @@ public class TournamentServiceImpl implements TournamentService {
         });
     }
 
-    private List<Integer> getBoards(Tournament tournament) {
-        List<Board> alreadyAdded = boardRepository.getBoardsForTournament(tournament.getUuid()).stream()
+    private List<Integer> getBoards(Tournament tournament, UUID tournamentId) {
+        List<Board> alreadyAdded = boardRepository.getBoardsForTournament(tournamentId).stream()
                 .map(BoardMapper::fromDto)
                 .toList();
         List<Board> added = tournament.generateBoards(alreadyAdded.stream()
@@ -288,7 +330,7 @@ public class TournamentServiceImpl implements TournamentService {
         transactionalManager.executeTransactional(() -> {
             for (Board board: added) {
                 int boardId = boardRepository.save(BoardMapper.toDto(board));
-                boardRepository.addBoardToTournament(boardId, tournament.getUuid());
+                boardRepository.addBoardToTournament(boardId, tournamentId);
             }
         });
         List<Board> allBoards = new ArrayList<>(alreadyAdded);

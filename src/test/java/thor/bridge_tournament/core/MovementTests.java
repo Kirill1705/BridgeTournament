@@ -44,7 +44,14 @@ class MovementTests {
     private static Stream<Path> catalog() throws Exception {
         try (var paths = Files.list(Path.of("movements", "howell"))) {
             var files = paths.filter(path -> path.toString().endsWith(".json")).sorted().toList();
-            assertEquals(23, files.size());
+            var expected = new HashSet<String>();
+            for (int pairs = 6; pairs <= 20; pairs += 2) {
+                for (int rounds = pairs / 2; rounds < pairs; rounds++) {
+                    if ((pairs == 6 || pairs == 8) && rounds == 5) continue;
+                    expected.add("howell-p%02d-r%02d.json".formatted(pairs, rounds));
+                }
+            }
+            assertEquals(expected, files.stream().map(path -> path.getFileName().toString()).collect(java.util.stream.Collectors.toSet()));
             return files.stream();
         }
     }

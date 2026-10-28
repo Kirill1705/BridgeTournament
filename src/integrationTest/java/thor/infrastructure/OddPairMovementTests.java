@@ -315,10 +315,11 @@ class OddPairMovementTests {
 
     @ParameterizedTest
     @ValueSource(ints = {1, 7})
-    void failedStartRollsBackPairingPointersAndBoardsAndSendsNoExclusionNotice(int waitingCount) {
+    void failedStartPreservesBoardsAndRollsBackPairingAndPointersWithoutExclusionNotice(int waitingCount) {
         UUID td = user();
         tournaments.createTournament(td, 4, "IMP", "Нет подходящего движения", 2, true);
         UUID tournament = current.getByTd(td).getUuid();
+        var boardsBefore = jdbc.queryForList("SELECT board_id FROM tournament_boards WHERE tournament_id = ? ORDER BY board_id", Integer.class, tournament);
         var waiting = new ArrayList<UUID>();
         for (int i = 0; i < waitingCount; i++) {
             UUID player = user();
@@ -333,7 +334,7 @@ class OddPairMovementTests {
         assertTrue(tournaments.getAllPlayers(td).pairs().isEmpty());
         assertEquals(waitingCount, tournaments.getAllPlayers(td).playersWithOutPair().size());
         waiting.forEach(player -> assertEquals(tournament, pointers.getTournamentIdByPlayer(player).orElseThrow()));
-        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM tournament_boards WHERE tournament_id = ?", Integer.class, tournament));
+        assertEquals(boardsBefore, jdbc.queryForList("SELECT board_id FROM tournament_boards WHERE tournament_id = ? ORDER BY board_id", Integer.class, tournament));
         verifyNoInteractions(confirmations);
     }
 

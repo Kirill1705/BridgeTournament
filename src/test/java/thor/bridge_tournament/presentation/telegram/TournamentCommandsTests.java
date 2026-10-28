@@ -20,6 +20,7 @@ import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
 import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentSummaryDto;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserService;
@@ -166,7 +167,8 @@ class TournamentCommandsTests {
         when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(), List.of()));
         var session = new AddTournamentPairHandler(tournaments, users)
                 .handle(message("/join"), client, alice.id()).orElseThrow();
-        verifyNoInteractions(tournaments);
+        verify(tournaments).getRecentTournaments();
+        verifyNoMoreInteractions(tournaments);
         assertFalse(session.handleMessage(callback("old:user:" + bob.id()), client));
         assertFalse(session.handleMessage(message("@owner"), client));
         assertTrue(lastMessage().getText().contains("Первым игроком пары будете вы"));
@@ -218,7 +220,8 @@ class TournamentCommandsTests {
         assertFalse(session.handleMessage(message("@same_username"), client));
         assertTrue(sentMessages().stream().anyMatch(message -> message.getText().contains("не найден")));
         assertTrue(lastMessage().getText().contains("Выберите пользователя из результатов поиска"));
-        verifyNoInteractions(tournaments);
+        verify(tournaments).getRecentTournaments();
+        verifyNoMoreInteractions(tournaments);
         assertTrue(session.handleMessage(message("@owner"), client));
         verify(tournaments).addPlayer(ownerId, alice.id());
     }
@@ -391,6 +394,43 @@ class TournamentCommandsTests {
         verify(tournaments, never()).addPair(any(), any(), any());
         assertTrue(session.handleMessage(callback(userButton(bob)), client));
         verify(tournaments).addPair(ownerId, alice.id(), bob.id());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"join", "joinwithoutpartner"})
+    void recentTournamentButtonsSupportPaginationAndKeepTheSelectedUuidAndCommandAuthor(String command) throws Exception {
+        var recent = IntStream.range(0, 13).mapToObj(i -> new TournamentSummaryDto(UUID.randomUUID(), "Клуб " + i)).toList();
+        var chosen = recent.get(10);
+        var partner = new UserDto(bob.id(), "partner", bob.name(), bob.surname(), bob.sportCategory());
+        when(users.getAllPlayers()).thenReturn(List.of(owner, alice, partner));
+        when(tournaments.getRecentTournaments()).thenReturn(recent);
+        when(tournaments.getRegistrationPlayers(chosen.id())).thenReturn(new TournamentPlayers(List.of(), List.of()));
+        var handler = command.equals("join") ? new AddTournamentPairHandler(tournaments, users)
+                : new AddTournamentPlayerHandler(tournaments, users);
+        var session = handler.handle(message("/" + command), client, alice.id()).orElseThrow();
+        assertTrue(lastMessage().getText().contains("за последний час"));
+        String firstPageChoice = buttonEnding(":tournament:" + recent.getFirst().id());
+        assertFalse(session.handleMessage(callback("old:tournament:" + chosen.id()), client));
+        assertFalse(session.handleMessage(callback(firstPageChoice.replace(recent.getFirst().id().toString(), chosen.id().toString())), client));
+        assertFalse(session.handleMessage(callback(buttonEnding(":page:1")), client));
+        assertFalse(session.handleMessage(callback(firstPageChoice), client));
+        String choice = buttonEnding(":tournament:" + chosen.id());
+        var foreign = callback(choice);
+        foreign.getCallbackQuery().setFrom(new User(999L, "Другой", false));
+        assertFalse(session.handleMessage(foreign, client));
+        verify(tournaments, never()).getRegistrationPlayers(any());
+        boolean pair = command.equals("join");
+        assertEquals(!pair, session.handleMessage(callback(choice), client));
+        if (pair) {
+            assertTrue(lastMessage().getText().contains("Клуб 10"));
+            assertFalse(session.handleMessage(callback(choice), client));
+            assertTrue(session.handleMessage(message("@partner"), client));
+        }
+        assertTrue(session.handleMessage(callback(choice), client));
+        verify(tournaments, times(1)).joinTournament(chosen.id(), alice.id(), pair ? partner.id() : null);
+        verify(tournaments, times(1)).getRecentTournaments();
+        verify(tournaments, never()).addPair(any(), any(), any());
+        verify(tournaments, never()).addPlayer(any(), any());
     }
 
     @Test

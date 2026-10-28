@@ -3,6 +3,7 @@ package thor.bridge_tournament.core.port.input;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryContextDto;
 import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentSummaryDto;
 import thor.bridge_tournament.core.port.dto.UserDto;
 
 import java.util.List;
@@ -16,6 +17,14 @@ public interface TournamentService {
     void addPlayer(UUID ownerId, UUID playerId);
 
     void addPair(UUID ownerId, UUID initiatorId, UUID partnerId);
+
+    /** All tournaments created in the last hour, newest first. */
+    List<TournamentSummaryDto> getRecentTournaments();
+
+    TournamentPlayers getRegistrationPlayers(UUID tournamentId);
+
+    /** Registers the command author in the selected tournament; null partnerId means without a partner. */
+    void joinTournament(UUID tournamentId, UUID playerId, UUID partnerId);
 
     List<UserDto> removePlayer(UUID tdId, UUID playerId);
 

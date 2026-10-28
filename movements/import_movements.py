@@ -123,6 +123,8 @@ def psql(args, sql):
                'exec psql -X -qAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"']
     if args.ssh:
         ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15"]
+        if args.ssh_config:
+            ssh.extend(["-F", args.ssh_config])
         if args.ssh_control_path:
             ssh.extend(["-S", args.ssh_control_path])
         if args.known_hosts:
@@ -140,6 +142,7 @@ def main():
     mode.add_argument("--verify", action="store_true", help="compare DB contents to files without writing")
     parser.add_argument("--container", help="PostgreSQL Docker container (required for --apply/--verify)")
     parser.add_argument("--ssh", help="SSH target, for example bridge-deploy@example.org")
+    parser.add_argument("--ssh-config", help="optional SSH configuration file (-F)")
     parser.add_argument("--ssh-control-path", help="reuse an authenticated SSH connection")
     parser.add_argument("--known-hosts", help="SSH known_hosts file; system defaults otherwise")
     args = parser.parse_args()

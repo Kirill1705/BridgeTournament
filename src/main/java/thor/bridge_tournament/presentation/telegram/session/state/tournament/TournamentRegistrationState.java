@@ -7,6 +7,7 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentSummaryDto;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
@@ -16,19 +17,33 @@ import thor.bridge_tournament.presentation.telegram.session.state.SessionState;
 import thor.bridge_tournament.presentation.telegram.session.state.tournament.TournamentUserSelectionData.Action;
 
 import java.util.UUID;
+import java.util.List;
 
 @RequiredArgsConstructor
 public class TournamentRegistrationState implements SessionState<TournamentUserSelectionData> {
     private final TournamentService tournaments;
     private final UserService users;
     private final UserLookupInput lookup = new UserLookupInput();
+    private final SelectionButtons<TournamentSummaryDto> tournamentButtons = new SelectionButtons<>(
+            TournamentSummaryDto::id, tournament -> TournamentMessages.shorten(tournament.name(), 60), "tournament");
+    private List<TournamentSummaryDto> recentTournaments;
 
     @Override
     public void sendInfo(TelegramClient client, long chatId, TournamentUserSelectionData data) throws TelegramApiException {
-        String prompt = data.getDirector() == null
+        if (!data.hasTournament()) {
+            if (recentTournaments == null) recentTournaments = tournaments.getRecentTournaments();
+            if (!recentTournaments.isEmpty() && !lookup.hasMatches()) {
+                tournamentButtons.sendInfo(client, chatId, "Выберите турнир из созданных за последний час"
+                        + " или укажите его создателя или судью.\n" + UserLookupInput.INPUT_HINT, recentTournaments);
+                return;
+            }
+        }
+        String prompt = !data.hasTournament()
                 ? "Укажите создателя или судью турнира, в который хотите записаться."
-                : "Судья: " + TournamentMessages.user(data.getDirector())
+                : (data.getTournament() != null ? "Турнир: «" + data.getTournament().name() + "»"
+                : "Судья: " + TournamentMessages.user(data.getDirector()))
                 + ".\nУкажите партнёра. Первым игроком пары будете вы.";
+        if (!data.hasTournament() && recentTournaments.isEmpty()) prompt += "\nЗа последний час турниры не создавались.";
         lookup.sendInfo(client, chatId, prompt);
     }
 
@@ -41,6 +56,19 @@ public class TournamentRegistrationState implements SessionState<TournamentUserS
             }
             return true;
         }
+        if (!data.hasTournament() && tournamentButtons.handles(update)) {
+            var selection = tournamentButtons.handle(update, client, recentTournaments);
+            if (selection.cancelled()) {
+                data.setCancelled(true);
+                return true;
+            }
+            if (selection.value() == null) return false;
+            var participants = tournaments.getRegistrationPlayers(selection.value().id());
+            if (!checkInitiator(participants, data, client, TelegramUtils.getChatId(update))) return false;
+            data.setTournament(selection.value());
+            lookup.reset();
+            return data.isComplete();
+        }
         var selection = lookup.handle(update, client, users);
         if (selection.cancelled()) {
             data.setCancelled(true);
@@ -52,28 +80,22 @@ public class TournamentRegistrationState implements SessionState<TournamentUserS
         }
         long chatId = TelegramUtils.getChatId(update);
         UUID initiatorId = data.getSelected().getFirst().id();
-        boolean selectingDirector = data.getDirector() == null;
+        boolean selectingDirector = !data.hasTournament();
         if (!selectingDirector && selected.id().equals(initiatorId)) {
             TournamentMessages.send(client, chatId, "Нельзя составить пару с самим собой. Укажите другого партнёра.");
             return false;
         }
         TournamentPlayers participants;
         try {
-            participants = tournaments.getAllPlayers(selectingDirector ? selected.id() : data.getDirector().id());
+            participants = data.getTournament() != null ? tournaments.getRegistrationPlayers(data.getTournament().id())
+                    : tournaments.getAllPlayers(selectingDirector ? selected.id() : data.getDirector().id());
         } catch (TournamentNotFoundException e) {
             data.setDirector(null);
             lookup.reset();
             TournamentMessages.send(client, chatId, "У указанного пользователя нет текущего турнира в роли судьи. Укажите другого судью или создателя турнира.");
             return false;
         }
-        if (isPaired(participants, initiatorId)) {
-            TournamentMessages.send(client, chatId, "Вы уже состоите в паре этого турнира. Повторная запись не нужна.");
-            return false;
-        }
-        if (data.getAction() == Action.PLAYER && participants.playersWithOutPair().stream().anyMatch(user -> user.id().equals(initiatorId))) {
-            TournamentMessages.send(client, chatId, "Вы уже записаны в этот турнир без пары. Чтобы записаться с партнёром, используйте /join.");
-            return false;
-        }
+        if (!checkInitiator(participants, data, client, chatId)) return false;
         if (selectingDirector) {
             data.setDirector(selected);
         } else {
@@ -85,6 +107,20 @@ public class TournamentRegistrationState implements SessionState<TournamentUserS
         }
         lookup.reset();
         return data.isComplete();
+    }
+
+    private boolean checkInitiator(TournamentPlayers participants, TournamentUserSelectionData data,
+                                   TelegramClient client, long chatId) throws TelegramApiException {
+        UUID initiatorId = data.getSelected().getFirst().id();
+        if (isPaired(participants, initiatorId)) {
+            TournamentMessages.send(client, chatId, "Вы уже состоите в паре этого турнира. Повторная запись не нужна.");
+            return false;
+        }
+        if (data.getAction() == Action.PLAYER && participants.playersWithOutPair().stream().anyMatch(user -> user.id().equals(initiatorId))) {
+            TournamentMessages.send(client, chatId, "Вы уже записаны в этот турнир без пары. Чтобы записаться с партнёром, используйте /join.");
+            return false;
+        }
+        return true;
     }
 
     private boolean isPaired(TournamentPlayers participants, UUID userId) {

@@ -94,6 +94,27 @@ class TournamentBoardEntryCommandsTests {
         assertTrue(session.handleMessage(button("ok"), client));
         verify(entries).addTournamentBoardEntryForPlayer(playerId, 7, new RawBoardEntry("pass", null, null, 0), null);
     }
+
+    @Test
+    void regularMovementBoardButtonsShowOnlyAvailableBoardsAndRecheckAfterTheScheduleChanges() throws Exception {
+        var session = startSession();
+        String seven = TournamentCommandsTests.selectionButton(client, ":board:7");
+        assertTrue(lastEditorMessage().text().contains("Выберите сдачу кнопкой"));
+        assertTrue(buttons().stream().anyMatch(value -> value.endsWith(":board:8")));
+        assertFalse(session.handleMessage(callback(seven.replace(":board:7", ":board:9")), client));
+        when(movements.getMovementNextRound(playerId)).thenReturn(new PairMovementNextRoundInfo(
+                new PairMovementEntryDto(2, null, 3, List.of(7, 8)), List.of(8)));
+        assertFalse(session.handleMessage(callback(seven), client));
+        assertFalse(buttons().stream().anyMatch(value -> value.endsWith(":board:7")));
+        assertFalse(session.handleMessage(callback(TournamentCommandsTests.selectionButton(client, ":board:8")), client));
+        assertTrue(buttons().contains("SPADES"));
+        assertFalse(session.handleMessage(button("pass"), client));
+        verifyNoInteractions(entries);
+        when(entries.addTournamentBoardEntryForPlayer(eq(playerId), eq(8), any(), isNull()))
+                .thenReturn(new PairBoardResult(UUID.randomUUID(), "IMP", 0, 0, Map.of()));
+        assertTrue(session.handleMessage(button("ok"), client));
+        verify(entries).addTournamentBoardEntryForPlayer(playerId, 8, new RawBoardEntry("pass", null, null, 0), null);
+    }
     private final UUID playerId = UUID.randomUUID();
     private final TournamentBoardEntryService entries = mock(TournamentBoardEntryService.class);
     private final TournamentEntryOptionsService options = mock(TournamentEntryOptionsService.class);

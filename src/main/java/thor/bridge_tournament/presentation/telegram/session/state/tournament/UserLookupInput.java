@@ -13,10 +13,14 @@ import java.util.List;
 import java.util.function.BiFunction;
 
 public class UserLookupInput {
-    private static final String INPUT_HINT = "Введите @username для поиска по username или фамилию без @.";
+    public static final String INPUT_HINT = "Введите @username для поиска по username или фамилию без @.";
     private static final UserSelectionButtons.Selection NONE = new UserSelectionButtons.Selection(null, false);
     private List<UserDto> matches = List.of();
     private UserSelectionButtons buttons = new UserSelectionButtons();
+
+    public boolean hasMatches() {
+        return !matches.isEmpty();
+    }
 
     public void sendInfo(TelegramClient client, long chatId, String prompt) throws TelegramApiException {
         if (matches.isEmpty()) {

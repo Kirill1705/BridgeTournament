@@ -5,11 +5,21 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.infrastructure.jpa.TournamentEntity;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentSummaryDto;
+
+import java.time.Instant;
 
 import java.util.List;
 import java.util.UUID;
 
 public interface TournamentJpaRepository extends JpaRepository<TournamentEntity, UUID> {
+    @Query("""
+            SELECT new thor.bridge_tournament.core.port.dto.tournament.TournamentSummaryDto(t.id, t.name)
+            FROM TournamentEntity t WHERE t.createdTime >= :from AND t.createdTime <= :to
+            ORDER BY t.createdTime DESC, t.id
+            """)
+    List<TournamentSummaryDto> findCreatedBetween(Instant from, Instant to);
+
     @Modifying
     @Transactional
     @Query(value = "INSERT INTO tournament_players(tournament_id, player_id) VALUES (:tournamentId, :playerId)", nativeQuery = true)

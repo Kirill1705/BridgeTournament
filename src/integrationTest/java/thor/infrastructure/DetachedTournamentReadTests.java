@@ -10,6 +10,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
@@ -18,6 +19,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
+import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
@@ -64,6 +66,7 @@ class DetachedTournamentReadTests {
     @Autowired private TournamentResultService results;
     @Autowired private PlatformTransactionManager transactions;
     @Autowired private EntityManagerFactory entityManagerFactory;
+    @Autowired private JdbcTemplate jdbc;
 
     private Fixture fixture;
     private Statistics statistics;
@@ -92,9 +95,8 @@ class DetachedTournamentReadTests {
             var boardIds = new ArrayList<Integer>();
             var entryIds = new ArrayList<UUID>();
             for (int number = 1; number <= 2; number++) {
-                int boardId = boards.addBoard(number);
+                int boardId = boardRepository.findByTournament(tournamentId, number).orElseThrow().id();
                 boardIds.add(boardId);
-                tournaments.addBoardToTournament(boardId, owner);
                 var board = boardRepository.getById(boardId).orElseThrow();
                 entryIds.add(entries.save(new BoardEntryDto(null, board, ns, ew, ns.firstPlayer(), "pass", null, null, 0, 0)));
                 entryIds.add(entries.save(new BoardEntryDto(null, board, ew, ns, ew.firstPlayer(), "pass", null, null, 0, 0)));
@@ -229,6 +231,69 @@ class DetachedTournamentReadTests {
         assertEquals(3, currentTours.directorTournament().players().playersWithOutPair().size());
         assertTrue(statistics.getPrepareStatementCount() <= 8, "Current tournaments must load profiles in bulk");
     }
+
+    @Test
+    void recentTournamentsUseCreationTimeIncludeEveryStatusAndLoadOnlySummariesInOneQuery() {
+        UUID td = user();
+        var ids = new java.util.HashMap<Integer, UUID>();
+        for (int minutes : new int[]{90, 59, 20, 5, 1, -60, 10}) {
+            tournaments.createTournament(td, null, "MP", "Одинаковое название", null, false);
+            UUID id = current.getByTd(td).getUuid();
+            ids.put(minutes, id);
+            jdbc.update("""
+                    UPDATE tournaments SET created_at = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - (? * interval '1 minute'),
+                        updated_at = CURRENT_TIMESTAMP AT TIME ZONE 'UTC', status = ?, removed = ? WHERE id = ?
+                    """, minutes, minutes == 59 ? "FINISHED" : minutes == 20 ? "STARTED" : "CREATED", minutes == 10, id);
+        }
+        statistics.clear();
+
+        var recent = tournaments.getRecentTournaments();
+
+        assertEquals(1, statistics.getPrepareStatementCount(), "Tournament names must not load directors or participants separately");
+        assertEquals(List.of(ids.get(1), ids.get(5), ids.get(20), ids.get(59)), recent.stream()
+                .map(thor.bridge_tournament.core.port.dto.tournament.TournamentSummaryDto::id).filter(ids.values()::contains).toList());
+    }
+
+    @Test
+    void joiningByUuidKeepsTheChosenTournamentEvenWhenItsDirectorHasCreatedAnotherOne() {
+        UUID td = user();
+        UUID player = user();
+        UUID partner = user();
+        UUID latePlayer = user();
+        tournaments.createTournament(td, null, "MP", "Первый", null, false);
+        UUID first = current.getByTd(td).getUuid();
+        tournaments.createTournament(td, null, "MP", "Второй", null, false);
+        UUID second = current.getByTd(td).getUuid();
+
+        tournaments.joinTournament(first, player, null);
+        assertEquals(List.of(player), tournaments.getRegistrationPlayers(first).playersWithOutPair().stream().map(UserDto::id).toList());
+        assertThrows(DomainValidationException.class, () -> tournaments.joinTournament(first, player, null));
+        assertThrows(DomainValidationException.class, () -> tournaments.joinTournament(first, player, player));
+        tournaments.joinTournament(first, player, partner);
+        assertTrue(tournaments.getRegistrationPlayers(first).playersWithOutPair().isEmpty());
+        assertEquals(1, tournaments.getRegistrationPlayers(first).pairs().size());
+        assertThrows(DomainValidationException.class, () -> tournaments.joinTournament(first, latePlayer, partner));
+        for (UUID member : List.of(player, partner)) assertEquals(first, current.getByPlayerId(member).getUuid());
+        assertEquals(second, current.getByTd(td).getUuid());
+        assertTrue(tournaments.getRegistrationPlayers(second).pairs().isEmpty());
+
+        jdbc.update("UPDATE tournaments SET status = 'STARTED' WHERE id = ?", first);
+        tournaments.joinTournament(first, latePlayer, null);
+        jdbc.update("UPDATE tournaments SET status = 'PRELIMINARY_RESULTS' WHERE id = ?", first);
+        assertThrows(DomainValidationException.class, () -> tournaments.getRegistrationPlayers(first));
+        assertThrows(DomainValidationException.class, () -> tournaments.joinTournament(first, user(), null));
+
+        tournaments.createTournament(td, 4, "MP", "С движением", 2, true);
+        UUID moving = current.getByTd(td).getUuid();
+        tournaments.joinTournament(moving, player, null);
+        jdbc.update("UPDATE tournaments SET status = 'STARTED' WHERE id = ?", moving);
+        assertThrows(DomainValidationException.class, () -> tournaments.getRegistrationPlayers(moving));
+        assertThrows(DomainValidationException.class, () -> tournaments.joinTournament(moving, user(), null));
+        jdbc.update("UPDATE tournaments SET status = 'FINISHED' WHERE id = ?", moving);
+        assertThrows(DomainValidationException.class, () -> tournaments.joinTournament(moving, player, partner));
+    }
+
+    private UUID user() { return users.register(new UserDto(null, null, "Иван", "Иванов", 5d)); }
 
     @ParameterizedTest
     @ValueSource(strings = {"IMP", "MP"})

@@ -14,8 +14,11 @@ import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 import thor.bridge_tournament.core.domain.settings.SettingKey;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
+import thor.bridge_tournament.core.domain.movement.MovementBodyNode;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.dto.UserDto;
+import thor.bridge_tournament.core.port.dto.board.BoardDto;
+import thor.bridge_tournament.core.port.dto.movement.MovementDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryConfirmationOutcome;
 import thor.bridge_tournament.core.port.input.*;
@@ -26,7 +29,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -39,6 +45,7 @@ class PbnImportTests {
     @Autowired private BoardService boards;
     @Autowired private BoardRepository repository;
     @Autowired private TournamentService tournaments;
+    @Autowired private MovementService movements;
     @Autowired private UserService users;
     @Autowired private TournamentBoardEntryService entries;
     @Autowired private BoardEntryService standalone;
@@ -156,6 +163,27 @@ class PbnImportTests {
         assertEquals(16, protocols.stream().filter(protocol -> protocol.board().deal() != null).count());
         assertEquals(16, protocols.stream().flatMap(protocol -> protocol.protocol().keySet().stream()).count());
         assertTrue(statistics.getPrepareStatementCount() <= 7, "Loading sixteen deals must not query each board separately: " + statistics.getPrepareStatementCount());
+    }
+
+    @Test
+    void movingTournamentCreatesEmptyBoardsImmediatelyAndPreservesImportedDealsWhenStarted() {
+        tournaments.createTournament(td, 16, "MP", "Расклады до старта", 1, true);
+        UUID movingTournament = current.getTournamentIdByTd(td).orElseThrow();
+        var created = repository.getBoardsForTournament(movingTournament);
+        assertEquals(IntStream.rangeClosed(1, 16).boxed().toList(), created.stream().map(BoardDto::number).sorted().toList());
+        assertTrue(created.stream().allMatch(board -> board.deal() == null));
+        assertEquals(16, deals.addPbn(td, firstFile));
+        var imported = repository.getBoardsForTournament(movingTournament);
+        assertTrue(imported.stream().allMatch(board -> board.deal() != null));
+        assertEquals(created.stream().map(BoardDto::id).sorted().toList(), imported.stream().map(BoardDto::id).sorted().toList());
+        tournaments.addPair(td, north, user());
+        tournaments.addPair(td, east, user());
+        movements.addMovement(new MovementDto("howell", 1, 2, List.of(new MovementBodyNode(1, 2, 1, 1, 0))));
+
+        tournaments.startTournament(td);
+
+        assertEquals(Set.copyOf(imported), Set.copyOf(repository.getBoardsForTournament(movingTournament)));
+        assertEquals(IntStream.rangeClosed(1, 16).boxed().toList(), movements.getMovementCard(north).getFirst().boards().stream().sorted().toList());
     }
 
     private UUID user() { return users.register(new UserDto(null, null, "Иван", "Иванов", 5d)); }
