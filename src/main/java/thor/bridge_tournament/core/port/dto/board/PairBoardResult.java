@@ -5,7 +5,11 @@ import java.util.UUID;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 
 public record PairBoardResult(UUID entryId, String countType, int points, double duplicatePoints,
-                              Map<BoardEntryDto, Double> protocol, BoardEntryDto entry) {
+                              Map<BoardEntryDto, Double> protocol, BoardEntryDto entry, String warning) {
+    public PairBoardResult(UUID entryId, String countType, int points, double duplicatePoints,
+                           Map<BoardEntryDto, Double> protocol, BoardEntryDto entry) {
+        this(entryId, countType, points, duplicatePoints, protocol, entry, null);
+    }
     public PairBoardResult(UUID entryId, String countType, int points, double duplicatePoints, Map<BoardEntryDto, Double> protocol) {
         this(entryId, countType, points, duplicatePoints, protocol,
                 protocol.keySet().stream().filter(row -> row.id().equals(entryId)).findFirst().orElse(null));

@@ -62,6 +62,8 @@ public class BoardEntryManager {
         var status = confirmers.isEmpty() ? BoardEntryStatus.APPROVED : BoardEntryStatus.DRAFT;
         BoardEntry boardEntry = BoardEntryMapper.fromDto(new BoardEntryDto(boardEntryId, BoardMapper.toDto(board), ns, ew, player,
                 entry.contract(), entry.declarer(), entry.lead(), entry.result(), 0, status, revision));
+        // Only new input is checked: historical entries must remain readable after a PBN import.
+        if (allowConfirmation) boardEntry.validateLead();
         UUID newBoardEntryId = boardEntryRepository.save(BoardEntryMapper.toDto(boardEntry));
         var saved = new BoardEntryDto(newBoardEntryId, boardDtoOpt.get(), ns, ew, player, entry.contract(), entry.declarer(),
                 entry.lead(), entry.result(), boardEntry.getPoints(), status, revision);

@@ -4,6 +4,8 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import java.util.Map;
+import java.util.HashMap;
 
 @Entity
 @Table(name = "boards")
@@ -24,4 +26,10 @@ public class BoardEntity extends BaseEntity {
 
     @Column(name = "vulnerable")
     private String vulnerable;
+
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "board_hands", joinColumns = @JoinColumn(name = "board_id"))
+    @MapKeyColumn(name = "direction", length = 1)
+    @Column(name = "cards", nullable = false, length = 16)
+    private Map<String, String> hands = new HashMap<>();
 }

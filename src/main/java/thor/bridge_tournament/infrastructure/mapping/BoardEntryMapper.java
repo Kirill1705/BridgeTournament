@@ -7,7 +7,7 @@ import org.mapstruct.ReportingPolicy;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.infrastructure.jpa.BoardEntryEntity;
 
-@Mapper(componentModel = "spring")
+@Mapper(componentModel = "spring", uses = BoardMapper.class)
 public interface BoardEntryMapper {
     @BeanMapping(unmappedTargetPolicy = ReportingPolicy.ERROR)
     @Mapping(target = "points", ignore = true)

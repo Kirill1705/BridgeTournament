@@ -94,6 +94,7 @@ public class HtmlProtocolCreator {
     private void createBoardProtocol(Document document, BoardDto board, Map<BoardEntryDto, Double> protocol, String countType) {
         var rows = protocol.entrySet().stream().filter(row -> row.getKey().status() == BoardEntryStatus.APPROVED).toList();
         Element boardElement = document.body().appendElement("div").addClass("board-card");
+        if (board.deal() != null) boardElement.addClass("has-deal");
         Element information = boardElement.appendElement("aside").addClass("board-info");
         information.appendElement("h2").text("Сдача " + board.number());
         Element metadata = information.appendElement("dl");
@@ -107,6 +108,7 @@ public class HtmlProtocolCreator {
             default -> board.vulnerable();
         });
         addMetadata(metadata, "Подсчёт", countType.equalsIgnoreCase("MP") ? "MP (%)" : countType);
+        if (board.deal() != null) createDeal(information, board);
         Element tableContainer = boardElement.appendElement("div").addClass("protocol-table");
         if (rows.isEmpty()) {
             tableContainer.appendElement("p").addClass("empty-protocol").text("Результаты этой сдачи ещё не введены.");
@@ -127,6 +129,36 @@ public class HtmlProtocolCreator {
     private void addMetadata(Element metadata, String label, String value) {
         metadata.appendElement("dt").text(label);
         metadata.appendElement("dd").text(value);
+    }
+
+    private void createDeal(Element information, BoardDto board) {
+        Element grid = information.appendElement("div").addClass("hands-grid");
+        for (String direction : List.of("N", "W", "E", "S")) {
+            Element hand = grid.appendElement("div").addClass("hand").addClass("hand-" + direction.toLowerCase(Locale.ROOT))
+                    .attr("data-direction", direction);
+            String[] suits = board.deal().hands().get(direction).split("\\.", -1);
+            for (int i = 0; i < suits.length; i++) {
+                Element line = hand.appendElement("div");
+                appendSuits(line, List.of("S", "H", "D", "C").get(i));
+                line.appendText(" " + (suits[i].isEmpty() ? "—" : suits[i].replace("T", "10")));
+            }
+        }
+        Element center = grid.appendElement("div").addClass("hand-center");
+        compassDirection(center.appendElement("div"), "N", board.dealer());
+        Element middle = center.appendElement("div");
+        compassDirection(middle, "W", board.dealer());
+        middle.appendText(" " + board.number() + " ");
+        compassDirection(middle, "E", board.dealer());
+        compassDirection(center.appendElement("div"), "S", board.dealer());
+    }
+
+    private void compassDirection(Element parent, String direction, String dealer) {
+        Element label = parent.appendElement("span").attr("data-direction", direction);
+        if (direction.equalsIgnoreCase(dealer)) {
+            label.appendElement("strong").appendElement("u").text(direction);
+        } else {
+            label.text(direction);
+        }
     }
 
     private File writeDocument(Document document) {
@@ -215,15 +247,17 @@ public class HtmlProtocolCreator {
                         ".board-info h2 { margin: 0 0 16px; font-size: 20px; overflow-wrap: anywhere; }" +
                         ".board-info dl { margin: 0; } .board-info dt { margin-top: 12px; color: #666; font-size: 11px; }" +
                         ".board-info dd { margin: 4px 0 0; font-weight: bold; font-size: 14px; }" +
+                        ".board-card.has-deal { grid-template-columns: 340px minmax(0, 1fr); }" +
                         ".protocol-table { min-width: 0; overflow-x: auto; } .empty-protocol { color: #666; padding: 12px 0; }" +
-                        "@media (max-width: 700px) { body { padding: 8px; } .board-card { grid-template-columns: 1fr; gap: 12px; padding: 12px; } .board-info dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; } .board-info dt, .board-info dd { margin: 0; } }" +
+                        "@media (max-width: 700px) { body { padding: 8px; } .board-card, .board-card.has-deal { grid-template-columns: 1fr; gap: 12px; padding: 12px; } .board-info dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; } .board-info dt, .board-info dd { margin: 0; } }" +
                         ".top-section { display: flex; justify-content: space-between; margin-bottom: 15px; font-weight: bold; }" +
-                        ".hands-grid { display: grid; grid-template-columns: 80px 100px 80px; grid-template-rows: auto auto auto; align-items: center; justify-content: center; }" +
-                        ".hand-n { grid-column: 2; grid-row: 1; text-align: left; }" +
-                        ".hand-w { grid-column: 1; grid-row: 2; text-align: left; }" +
-                        ".hand-center { grid-column: 2; grid-row: 2; text-align: center; font-weight: bold; border: 1px solid #777; padding: 5px; background: #f0f0f0; margin: 5px; }" +
-                        ".hand-e { grid-column: 3; grid-row: 2; text-align: left; }" +
-                        ".hand-s { grid-column: 2; grid-row: 3; text-align: left; }" +
+                        ".hands-grid { display: grid; grid-template-columns: minmax(0, 1fr) 50px minmax(0, 1fr); gap: 8px 4px; align-items: center; margin-top: 18px; }" +
+                        ".hand { font: 12px/1.5 monospace; white-space: nowrap; }" +
+                        ".hand-n { grid-column: 1 / 4; grid-row: 1; text-align: left; justify-self: center; }" +
+                        ".hand-w { grid-column: 1; grid-row: 2; text-align: left; justify-self: end; }" +
+                        ".hand-center { grid-column: 2; grid-row: 2; display: grid; grid-template-rows: repeat(3, 1fr); align-items: center; align-self: stretch; text-align: center; border: 1px solid #777; padding: 0 3px; background: #f0f0f0; }" +
+                        ".hand-e { grid-column: 3; grid-row: 2; text-align: left; justify-self: start; }" +
+                        ".hand-s { grid-column: 1 / 4; grid-row: 3; text-align: left; justify-self: center; }" +
                         ".spade { color: black; } .heart { color: red; } .diamond { color: #ff8c00; } .club { color: gray; }" +
                         "table { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 700px; }" +
                         ".results-table { min-width: 0; }" +

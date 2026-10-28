@@ -14,6 +14,7 @@ import thor.bridge_tournament.core.domain.settings.UserSettingsRegistry;
 import thor.bridge_tournament.core.port.input.*;
 import thor.bridge_tournament.core.port.output.ConfirmationSender;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
+import thor.bridge_tournament.core.port.output.PbnReader;
 import thor.bridge_tournament.core.port.output.repository.*;
 import thor.bridge_tournament.core.service.*;
 
@@ -75,8 +76,13 @@ public class ServiceConfig {
     }
 
     @Bean
-    public BoardService boardService(BoardRepository repository) {
-        return new BoardServiceImpl(repository);
+    public BoardService boardService(BoardRepository repository, PbnReader reader) {
+        return new BoardServiceImpl(repository, reader);
+    }
+
+    @Bean
+    public BoardDealService boardDealService(CurrentTournamentManager current, BoardRepository boards, PbnReader reader, TransactionalManager transactions) {
+        return new BoardDealServiceImpl(current, boards, reader, transactions);
     }
 
     @Bean

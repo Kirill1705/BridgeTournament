@@ -1,0 +1,315 @@
+% PBN 2.1
+% EXPORT
+%Content-type: text/x-pbn; charset=ISO-8859-1
+%Creator: Bridge Solver Online
+[Event ""]
+[Site ""]
+[Date ""]
+[Board "23"]
+[West ""]
+[North ""]
+[East ""]
+[South ""]
+[Dealer "S"]
+[Vulnerable "All"]
+[Deal "S:QJ3.Q82.AQJ86.84 A754.A763.2.KQT5 98.T5.KT754.7632 KT62.KJ94.93.AJ9"]
+[Scoring ""]
+[Declarer ""]
+[Contract ""]
+[Result ""]
+[DoubleDummyTricks "32273322738bb6a8bb6a"]
+[OptimumResultTable "Declarer;Denomination\2R;Result\2R"]
+N NT  3
+N  S  2
+N  H  2
+N  D  7
+N  C  3
+S NT  3
+S  S  2
+S  H  2
+S  D  7
+S  C  3
+E NT  8
+E  S 11
+E  H 11
+E  D  6
+E  C 10
+W NT  8
+W  S 11
+W  H 11
+W  D  6
+W  C 10
+[OptimumScore "EW 4S+1,EW 4H+1; -650"]
+
+[Event ""]
+[Site ""]
+[Date ""]
+[Board "24"]
+[West ""]
+[North ""]
+[East ""]
+[South ""]
+[Dealer "W"]
+[Vulnerable "None"]
+[Deal "W:JT6.Q82.AQ76.K87 A854.KJ75.42.AJ5 932.T4.KT85.T632 KQ7.A963.J93.Q94"]
+[Scoring ""]
+[Declarer ""]
+[Contract ""]
+[Result ""]
+[DoubleDummyTricks "9ab899ab892225422254"]
+[OptimumResultTable "Declarer;Denomination\2R;Result\2R"]
+N NT  9
+N  S 10
+N  H 11
+N  D  8
+N  C  9
+S NT  9
+S  S 10
+S  H 11
+S  D  8
+S  C  9
+E NT  2
+E  S  2
+E  H  2
+E  D  5
+E  C  4
+W NT  2
+W  S  2
+W  H  2
+W  D  5
+W  C  4
+[OptimumScore "NS 4H+1; +450"]
+
+[Event ""]
+[Site ""]
+[Date ""]
+[Board "25"]
+[West ""]
+[North ""]
+[East ""]
+[South ""]
+[Dealer "N"]
+[Vulnerable "EW"]
+[Deal "N:KQ9.KQ5.A9874.T9 A754.AJ76.32.KQ5 J83.82.KJ65.J873 T62.T943.QT.A642"]
+[Scoring ""]
+[Declarer ""]
+[Contract ""]
+[Result ""]
+[DoubleDummyTricks "65596655965784757847"]
+[OptimumResultTable "Declarer;Denomination\2R;Result\2R"]
+N NT  6
+N  S  5
+N  H  5
+N  D  9
+N  C  6
+S NT  6
+S  S  5
+S  H  5
+S  D  9
+S  C  6
+E NT  5
+E  S  7
+E  H  8
+E  D  4
+E  C  7
+W NT  5
+W  S  7
+W  H  8
+W  D  4
+W  C  7
+[OptimumScore "NS 3D; +110"]
+
+[Event ""]
+[Site ""]
+[Date ""]
+[Board "26"]
+[West ""]
+[North ""]
+[East ""]
+[South ""]
+[Dealer "E"]
+[Vulnerable "All"]
+[Deal "E:KJ9.AQJ4.KQ.AK97 AQT5.85.J85.J832 8742.T97.T632.QT 63.K632.A974.654"]
+[Scoring ""]
+[Declarer ""]
+[Contract ""]
+[Result ""]
+[DoubleDummyTricks "44465444659997898978"]
+[OptimumResultTable "Declarer;Denomination\2R;Result\2R"]
+N NT  4
+N  S  4
+N  H  4
+N  D  6
+N  C  5
+S NT  4
+S  S  4
+S  H  4
+S  D  6
+S  C  5
+E NT  9
+E  S  9
+E  H  9
+E  D  7
+E  C  8
+W NT  9
+W  S  8
+W  H  9
+W  D  7
+W  C  8
+[OptimumScore "EW 3N; -600"]
+
+[Event ""]
+[Site ""]
+[Date ""]
+[Board "27"]
+[West ""]
+[North ""]
+[East ""]
+[South ""]
+[Dealer "S"]
+[Vulnerable "None"]
+[Deal "S:J863.K.J8542.K83 74.T8765.63.QT54 KQT.AQJ42.KT7.J7 A952.93.AQ9.A962"]
+[Scoring ""]
+[Declarer ""]
+[Contract ""]
+[Result ""]
+[DoubleDummyTricks "78785787856564865647"]
+[OptimumResultTable "Declarer;Denomination\2R;Result\2R"]
+N NT  7
+N  S  8
+N  H  7
+N  D  8
+N  C  5
+S NT  7
+S  S  8
+S  H  7
+S  D  8
+S  C  5
+E NT  6
+E  S  5
+E  H  6
+E  D  4
+E  C  8
+W NT  6
+W  S  5
+W  H  6
+W  D  4
+W  C  7
+[OptimumScore "E 3Cx; +100"]
+
+[Event ""]
+[Site ""]
+[Date ""]
+[Board "28"]
+[West ""]
+[North ""]
+[East ""]
+[South ""]
+[Dealer "W"]
+[Vulnerable "NS"]
+[Deal "W:Q42.Q63.J8.AKT54 AKT98.AJ7.KQ5.32 J3.842.T97432.J6 765.KT95.A6.Q987"]
+[Scoring ""]
+[Declarer ""]
+[Contract ""]
+[Result ""]
+[DoubleDummyTricks "aaa78aaa883235532355"]
+[OptimumResultTable "Declarer;Denomination\2R;Result\2R"]
+N NT 10
+N  S 10
+N  H 10
+N  D  7
+N  C  8
+S NT 10
+S  S 10
+S  H 10
+S  D  8
+S  C  8
+E NT  3
+E  S  2
+E  H  3
+E  D  5
+E  C  5
+W NT  3
+W  S  2
+W  H  3
+W  D  5
+W  C  5
+[OptimumScore "NS 3N+1; +630"]
+
+[Event ""]
+[Site ""]
+[Date ""]
+[Board "29"]
+[West ""]
+[North ""]
+[East ""]
+[South ""]
+[Dealer "N"]
+[Vulnerable "All"]
+[Deal "N:854.642.AK.KQJ63 AK9.AK7.QT5.AT87 T632.T93.J8632.9 QJ7.QJ85.974.542"]
+[Scoring ""]
+[Declarer ""]
+[Contract ""]
+[Result ""]
+[DoubleDummyTricks "45455454559898898988"]
+[OptimumResultTable "Declarer;Denomination\2R;Result\2R"]
+N NT  4
+N  S  5
+N  H  4
+N  D  5
+N  C  5
+S NT  4
+S  S  5
+S  H  4
+S  D  5
+S  C  5
+E NT  9
+E  S  8
+E  H  9
+E  D  8
+E  C  8
+W NT  9
+W  S  8
+W  H  9
+W  D  8
+W  C  8
+[OptimumScore "EW 3N; -600"]
+
+[Event ""]
+[Site ""]
+[Date ""]
+[Board "30"]
+[West ""]
+[North ""]
+[East ""]
+[South ""]
+[Dealer "E"]
+[Vulnerable "None"]
+[Deal "E:A86.Q87.AQJ86.T7 J943.KT5.K7.AQ54 T5.J42.T542.J632 KQ72.A963.93.K98"]
+[Scoring ""]
+[Declarer ""]
+[Contract ""]
+[Result ""]
+[DoubleDummyTricks "8aa798aa794336443364"]
+[OptimumResultTable "Declarer;Denomination\2R;Result\2R"]
+N NT  8
+N  S 10
+N  H 10
+N  D  7
+N  C  9
+S NT  8
+S  S 10
+S  H 10
+S  D  7
+S  C  9
+E NT  4
+E  S  3
+E  H  3
+E  D  6
+E  C  4
+W NT  4
+W  S  3
+W  H  3
+W  D  6
+W  C  4
+[OptimumScore "NS 4S,NS 4H; +420"]

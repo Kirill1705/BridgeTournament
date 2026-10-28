@@ -4,6 +4,10 @@ public record BoardDto(
         Integer id,
         int number,
         String dealer,
-        String vulnerable
+        String vulnerable,
+        DealDto deal
 ) {
+    public BoardDto(Integer id, int number, String dealer, String vulnerable) {
+        this(id, number, dealer, vulnerable, null);
+    }
 }

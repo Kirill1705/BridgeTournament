@@ -54,6 +54,18 @@ public class BoardEntry {
         return status == BoardEntryStatus.APPROVED;
     }
 
+    public String leadWarning() {
+        if (board.getDeal() == null || contract.denomination() == null || declarer == null || lead == null) return null;
+        Direction leader = Direction.values()[(declarer.ordinal() + 1) % 4];
+        return board.getDeal().hands().get(leader).cards().contains(lead) ? null
+                : "Некорректная атака: карта " + lead.toName() + " отсутствует в руке " + leader + ".";
+    }
+
+    public void validateLead() {
+        String warning = leadWarning();
+        if (warning != null) throw new DomainValidationException(warning);
+    }
+
     public void setResult(Contract contract, Direction declarer, Card lead, int result) {
         if (contract == null)
             throw new NullPointerException();
