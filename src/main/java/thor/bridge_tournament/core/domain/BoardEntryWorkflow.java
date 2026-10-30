@@ -78,9 +78,13 @@ public class BoardEntryWorkflow {
         others.addAll(players(entry.ew()));
         others.remove(entry.writer().id());
         var recipients = enabled(others, SettingKey.NOTIFY_OWN_BOARD_RESULTS);
+        Set<UUID> protocolRecipients = new HashSet<>(recipients);
+        protocolRecipients.add(entry.writer().id());
+        var ownPairPoints = enabled(protocolRecipients, SettingKey.SHOW_OWN_PAIR_POINTS);
         transactions.afterCommit(() -> {
-            safely(entry.writer().id(), () -> sender.sendProtocol(entry.writer().id(), result));
-            recipients.forEach(user -> safely(user, () -> sender.sendFullResult(user, result)));
+            safely(entry.writer().id(), () -> sender.sendProtocol(entry.writer().id(), result,
+                    ownPairPoints.contains(entry.writer().id())));
+            recipients.forEach(user -> safely(user, () -> sender.sendFullResult(user, result, ownPairPoints.contains(user))));
         });
     }
 

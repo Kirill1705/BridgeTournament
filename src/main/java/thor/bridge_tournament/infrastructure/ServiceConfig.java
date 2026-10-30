@@ -60,7 +60,9 @@ public class ServiceConfig {
                 new BooleanUserSetting(SettingKey.NOTIFY_OWN_BOARD_RESULTS,
                         "Уведомления о результатах", false),
                 new BooleanUserSetting(SettingKey.NOTIFY_TOURNAMENT_STATUS,
-                        "Статус турнира", true)
+                        "Статус турнира", true),
+                new BooleanUserSetting(SettingKey.SHOW_OWN_PAIR_POINTS,
+                        "IMP/MP для своей оси", false)
         ));
     }
 

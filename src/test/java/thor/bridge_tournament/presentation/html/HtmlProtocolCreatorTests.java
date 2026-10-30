@@ -98,7 +98,7 @@ class HtmlProtocolCreatorTests {
         assertEquals(List.of("102", "E", "NS", countType.equals("MP") ? "MP (%)" : "IMP"),
                 cards.getFirst().select("dd").eachText());
         assertTrue(cards.getFirst().text().contains("ещё не введены"));
-        assertEquals(List.of("107", "N", "Все (NS / EW)", countType.equals("MP") ? "MP (%)" : "IMP"),
+        assertEquals(List.of("107", "N", "Все", countType.equals("MP") ? "MP (%)" : "IMP"),
                 cards.getLast().select("dd").eachText());
         assertEquals(List.of("4♠", "N", "♣K", "+1", "450", "62.50", "Иванова Анна & Петров Пётр", "", "Петров Пётр"),
                 cards.getLast().select("td").stream().map(org.jsoup.nodes.Element::text).toList());
@@ -150,11 +150,12 @@ class HtmlProtocolCreatorTests {
     }
 
     @Test
-    void resultsWithoutMovementDisplayOptionalCountsWithoutLiteralNull() throws Exception {
+    void resultsWithoutMovementOmitUnsetCounts() throws Exception {
         var tournament = new TournamentDto(UUID.randomUUID(), named.id(), List.of(named.id()), "MP", null, null,
                 "Свободная игра", TournamentStatus.FINISHED, false);
         var document = read(creator.create(new TournamentResultsDto(tournament, List.of())));
-        assertEquals(List.of("Завершён", "Без движения", "MP (%)", "Не задано", "Не задано"), document.select("dd").eachText());
+        assertEquals(List.of("Состояние", "Движение", "Подсчёт"), document.select("dt").eachText());
+        assertEquals(List.of("Завершён", "Без движения", "MP (%)"), document.select("dd").eachText());
     }
 
     @Test

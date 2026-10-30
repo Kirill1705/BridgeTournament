@@ -1,6 +1,8 @@
 package thor.bridge_tournament.core;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import thor.bridge_tournament.core.domain.BoardEntryWorkflow;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 import thor.bridge_tournament.core.domain.settings.*;
@@ -27,11 +29,12 @@ class BoardEntryWorkflowTests {
     private final PairDto ew = new PairDto(UUID.randomUUID(), east, west);
     private final BooleanUserSetting confirm = new BooleanUserSetting(SettingKey.REQUEST_RESULT_CONFIRMATION, "Подтверждение", false);
     private final BooleanUserSetting notify = new BooleanUserSetting(SettingKey.NOTIFY_OWN_BOARD_RESULTS, "Уведомления", false);
+    private final BooleanUserSetting ownPairPoints = new BooleanUserSetting(SettingKey.SHOW_OWN_PAIR_POINTS, "Своя ось", false);
     private final UserSettingsRepository settings = mock(UserSettingsRepository.class);
     private final BoardResultSender sender = mock(BoardResultSender.class);
     private final QueuedTransactions transactions = new QueuedTransactions();
     private final BoardEntryWorkflow workflow = new BoardEntryWorkflow(settings,
-            new UserSettingsRegistry(List.of(confirm, notify)), sender, transactions);
+            new UserSettingsRegistry(List.of(confirm, notify, ownPairPoints)), sender, transactions);
 
     @Test
     void onlyOpponentsPreferencesRequireConfirmationAndStandaloneAndDirectorEntriesDoNot() {
@@ -43,14 +46,22 @@ class BoardEntryWorkflowTests {
         verify(settings, never()).find(any(), any());
     }
 
-    @Test
-    void oneFailedDeliveryDoesNotPreventNotifyingOtherPlayersOrUndoSavedState() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void preferencesAreReadInBulkAndOneFailedDeliveryDoesNotPreventOtherNotifications(boolean personalCaption) {
         var result = result(BoardEntryStatus.APPROVED);
         when(settings.findForUsers(anyCollection(), eq(notify))).thenReturn(Map.of(east.id(), true));
-        doThrow(new BoardResultDeliveryException(north.id(), "simulated failure")).when(sender).sendProtocol(north.id(), result);
+        when(settings.findForUsers(anyCollection(), eq(ownPairPoints)))
+                .thenReturn(personalCaption ? Map.of(north.id(), true) : Map.of());
+        doThrow(new BoardResultDeliveryException(north.id(), "simulated failure")).when(sender)
+                .sendProtocol(north.id(), result, personalCaption);
         workflow.afterApproved(result);
+        verifyNoInteractions(sender);
+        verify(settings).findForUsers(Set.of(north.id(), east.id()), ownPairPoints);
+        verify(settings, never()).find(any(), any());
         assertDoesNotThrow(transactions::commit);
-        verify(sender).sendFullResult(east.id(), result);
+        verify(sender).sendProtocol(north.id(), result, personalCaption);
+        verify(sender).sendFullResult(east.id(), result, false);
     }
 
     private PairBoardResult result(BoardEntryStatus status) {

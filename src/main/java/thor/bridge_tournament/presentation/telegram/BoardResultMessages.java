@@ -11,6 +11,7 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
+import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 
@@ -23,17 +24,27 @@ public class BoardResultMessages {
     private final HtmlProtocolCreator protocolCreator;
 
     public void sendProtocol(TelegramClient client, long chatId, PairBoardResult result, UUID userId) throws TelegramApiException {
-        sendProtocol(client, chatId, result, "Номер сдачи", requireEntry(result).board().number(), userId);
+        sendProtocol(client, chatId, result, userId, false);
+    }
+
+    public void sendProtocol(TelegramClient client, long chatId, PairBoardResult result, UUID userId,
+                             boolean ownPairPoints) throws TelegramApiException {
+        sendProtocol(client, chatId, result, "Номер сдачи", requireEntry(result).board().number(), userId, ownPairPoints);
     }
 
     public void sendProtocol(TelegramClient client, long chatId, PairBoardResult result,
                              String boardLabel, int boardNumber, UUID userId) throws TelegramApiException {
+        sendProtocol(client, chatId, result, boardLabel, boardNumber, userId, false);
+    }
+
+    private void sendProtocol(TelegramClient client, long chatId, PairBoardResult result,
+                              String boardLabel, int boardNumber, UUID userId, boolean ownPairPoints) throws TelegramApiException {
         requireApproved(result);
         int fileBoardNumber = findEntry(result).map(entry -> entry.board().number()).orElse(boardNumber);
         var file = protocolCreator.create(result.protocol(), result.countType());
         try {
             client.execute(SendDocument.builder().chatId(chatId)
-                    .caption(String.format(Locale.ROOT, "%s: %.2f", result.countType(), duplicatePointsFor(result, userId)))
+                    .caption(protocolCaption(result, userId, ownPairPoints))
                     .document(new InputFile(file, "board-" + fileBoardNumber + "-protocol.html")).build());
         } finally {
             if (!file.delete()) {
@@ -52,18 +63,34 @@ public class BoardResultMessages {
     }
 
     public void sendFullResult(TelegramClient client, long chatId, PairBoardResult result, UUID userId) throws TelegramApiException {
+        sendFullResult(client, chatId, result, userId, false);
+    }
+
+    public void sendFullResult(TelegramClient client, long chatId, PairBoardResult result, UUID userId,
+                               boolean ownPairPoints) throws TelegramApiException {
         requireApproved(result);
         client.execute(SendMessage.builder().chatId(chatId).text(formatEntry(requireEntry(result))).build());
-        sendProtocol(client, chatId, result, userId);
+        sendProtocol(client, chatId, result, userId, ownPairPoints);
+    }
+
+    private String protocolCaption(PairBoardResult result, UUID userId, boolean ownPairPoints) {
+        var entry = requireEntry(result);
+        boolean personal = ownPairPoints && (isPlayer(entry.ns(), userId) || isPlayer(entry.ew(), userId));
+        return String.format(Locale.ROOT, "%s для %s: %.2f", result.countType(), personal ? "вашей оси" : "NS",
+                duplicatePointsFor(result, personal ? userId : null));
     }
 
     private double duplicatePointsFor(PairBoardResult result, UUID userId) {
         var ew = requireEntry(result).ew();
         double points = result.duplicatePoints();
-        if (ew != null && (ew.firstPlayer().id().equals(userId) || ew.secondPlayer().id().equals(userId))) {
+        if (isPlayer(ew, userId)) {
             points = "MP".equals(result.countType()) ? 100d - points : -points;
         }
         return points == 0d ? 0d : points;
+    }
+
+    private boolean isPlayer(PairDto pair, UUID userId) {
+        return pair != null && (pair.firstPlayer().id().equals(userId) || pair.secondPlayer().id().equals(userId));
     }
 
     public void sendRejection(TelegramClient client, long chatId, BoardEntryDto entry) throws TelegramApiException {

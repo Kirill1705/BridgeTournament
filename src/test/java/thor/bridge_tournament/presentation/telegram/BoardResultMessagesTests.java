@@ -70,7 +70,7 @@ class BoardResultMessagesTests {
         var document = ArgumentCaptor.forClass(SendDocument.class);
         verify(client).execute(document.capture());
         assertEquals(Long.toString(chatId), document.getValue().getChatId());
-        assertEquals("IMP: 6.00", document.getValue().getCaption());
+        assertEquals("IMP для NS: 6.00", document.getValue().getCaption());
         assertEquals("board-7-protocol.html", document.getValue().getDocument().getMediaName());
         verify(client, never()).execute(any(SendMessage.class));
         assertTrue(files.stream().noneMatch(Files::exists));
@@ -110,12 +110,13 @@ class BoardResultMessagesTests {
         assertTrue(files.stream().noneMatch(Files::exists));
     }
 
-    @Test
-    void standaloneCaptionAlsoHasOnlyDuplicatePointsWhileFilenameUsesActualBoardNumber() throws Exception {
-        messages.sendProtocol(client, chatId, result, "Идентификатор сдачи", 107, result.entry().writer().id());
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void standaloneCaptionUsesNsEvenWithOwnAxisEnabled(boolean ownPairPoints) throws Exception {
+        messages.sendProtocol(client, chatId, result, result.entry().writer().id(), ownPairPoints);
         var document = ArgumentCaptor.forClass(SendDocument.class);
         verify(client).execute(document.capture());
-        assertEquals("IMP: 6.00", document.getValue().getCaption());
+        assertEquals("IMP для NS: 6.00", document.getValue().getCaption());
         assertEquals("board-7-protocol.html", document.getValue().getDocument().getMediaName());
     }
 
@@ -128,13 +129,16 @@ class BoardResultMessagesTests {
     }
 
     @ParameterizedTest
-    @CsvSource({"IMP, 6, 0, 6.00, false", "IMP, 6, 1, 6.00, false",
-            "IMP, 6, 2, -6.00, false", "IMP, -6, 3, 6.00, true", "IMP, 0, 2, 0.00, false",
-            "MP, 75, 0, 75.00, false", "MP, 75, 1, 75.00, false", "MP, 75, 2, 25.00, false",
-            "MP, 75, 3, 25.00, true", "MP, 100, 2, 0.00, false", "MP, 50, 3, 50.00, false",
-            "IMP, 6, 4, 6.00, false", "MP, 75, 4, 75.00, false"})
-    void captionUsesRecipientsSideWithoutChangingHtml(String countType, double nsPoints, int recipient,
-                                                     String expected, boolean full) throws Exception {
+    @CsvSource({"IMP, 6, 0, true, вашей оси, 6.00, false", "IMP, 6, 1, true, вашей оси, 6.00, false",
+            "IMP, 6, 2, true, вашей оси, -6.00, false", "IMP, -6, 3, true, вашей оси, 6.00, true",
+            "IMP, 0, 2, true, вашей оси, 0.00, false", "MP, 75, 0, true, вашей оси, 75.00, false",
+            "MP, 75, 1, true, вашей оси, 75.00, false", "MP, 75, 2, true, вашей оси, 25.00, false",
+            "MP, 75, 3, true, вашей оси, 25.00, true", "MP, 100, 2, true, вашей оси, 0.00, false",
+            "MP, 50, 3, true, вашей оси, 50.00, false", "IMP, 6, 4, true, NS, 6.00, false",
+            "MP, 75, 4, true, NS, 75.00, false", "IMP, 6, 2, false, NS, 6.00, false",
+            "MP, 75, 3, false, NS, 75.00, true", "IMP, -6, 0, false, NS, -6.00, false"})
+    void captionUsesPreferenceAndRecipientsSideWithoutChangingHtml(String countType, double nsPoints, int recipient,
+            boolean ownPairPoints, String axis, String expected, boolean full) throws Exception {
         var players = java.util.stream.IntStream.range(0, 5)
                 .mapToObj(_ -> new UserDto(UUID.randomUUID(), null, "Анна", "Иванова", 5d)).toList();
         var entry = new BoardEntryDto(entryId, result.entry().board(),
@@ -144,13 +148,13 @@ class BoardResultMessagesTests {
         var protocol = java.util.Map.of(entry, nsPoints);
         result = new PairBoardResult(entryId, countType, 420, nsPoints, protocol, entry);
         if (full) {
-            messages.sendFullResult(client, chatId, result, players.get(recipient).id());
+            messages.sendFullResult(client, chatId, result, players.get(recipient).id(), ownPairPoints);
         } else {
-            messages.sendProtocol(client, chatId, result, players.get(recipient).id());
+            messages.sendProtocol(client, chatId, result, players.get(recipient).id(), ownPairPoints);
         }
         var document = ArgumentCaptor.forClass(SendDocument.class);
         verify(client).execute(document.capture());
-        assertEquals(countType + ": " + expected, document.getValue().getCaption());
+        assertEquals(countType + " для " + axis + ": " + expected, document.getValue().getCaption());
         verify(creator).create(same(protocol), eq(countType));
         assertEquals(nsPoints, result.duplicatePoints());
     }
