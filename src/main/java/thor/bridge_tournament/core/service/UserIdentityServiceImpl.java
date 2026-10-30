@@ -2,6 +2,8 @@ package thor.bridge_tournament.core.service;
 
 import lombok.AllArgsConstructor;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
+import thor.bridge_tournament.core.domain.identity.IdentityProvider;
+import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.domain.player.User;
 import thor.bridge_tournament.core.mapping.UserMapper;
 import thor.bridge_tournament.core.port.dto.UserDto;
@@ -35,7 +37,7 @@ public class UserIdentityServiceImpl implements UserIdentityService {
         Objects.requireNonNull(identity, "External identity is required");
         String currentUsername = normalizeUsername(username);
         return transactionalManager.executeTransactional(() -> {
-            var existingId = externalAccountRepository.findUserIdForUpdate(identity);
+            var existingId = findOrClaim(identity, currentUsername);
             if (existingId.isPresent()) {
                 var user = userRepository.getById(existingId.get());
                 if (user.name() == null || user.name().isBlank() || user.surname() == null || user.surname().isBlank()) {
@@ -60,17 +62,67 @@ public class UserIdentityServiceImpl implements UserIdentityService {
         String surname = User.requireSingleWordName(profile.surname());
         String currentUsername = normalizeUsername(profile.username());
         return transactionalManager.executeTransactional(() -> {
-            var existingId = externalAccountRepository.findUserIdForUpdate(identity);
+            var existingId = findOrClaim(identity, currentUsername);
             var user = UserMapper.toDto(UserMapper.fromDto(new UserDto(existingId.orElse(null), currentUsername,
                     name, surname, profile.sportCategory())));
             userRepository.releaseUsername(identity.provider(), currentUsername, user.id());
-            UUID userId = existingId.isPresent() ? userRepository.addUser(user) : userRepository.addUser(user, identity.provider());
+            UUID userId = userRepository.addUser(user, identity.provider());
             if (existingId.isEmpty()) {
                 externalAccountRepository.link(identity, userId);
             }
             updateUsername(identity, currentUsername, userId);
             return userId;
         });
+    }
+
+    @Override
+    public void linkByUsername(UUID userId, IdentityProvider provider, String username) {
+        String normalized = normalizeUsername(username);
+        if (normalized == null) {
+            throw new DomainValidationException("Необходимо указать username внешнего аккаунта");
+        }
+        transactionalManager.executeTransactional(() -> {
+            userRepository.getById(userId);
+            var pending = externalAccountRepository.findPendingUserIdForUpdate(provider, normalized);
+            var linked = externalAccountRepository.findUserIdByUsername(provider, normalized);
+            if (pending.filter(id -> !id.equals(userId)).isPresent() || linked.filter(id -> !id.equals(userId)).isPresent()) {
+                throw new DomainValidationException("Этот username уже связан с другим профилем. Автоматическое объединение профилей не выполняется.");
+            }
+            if (linked.filter(userId::equals).isPresent()) {
+                return;
+            }
+            if (externalAccountRepository.hasAccount(userId, provider)) {
+                throw new DomainValidationException("У выбранного игрока уже есть привязка к этому провайдеру.");
+            }
+            externalAccountRepository.reserveUsername(userId, provider, normalized);
+        });
+    }
+
+    private Optional<UUID> findOrClaim(ExternalIdentity identity, String username) {
+        var existing = externalAccountRepository.findUserIdForUpdate(identity);
+        if (username == null) {
+            return existing;
+        }
+        var pending = externalAccountRepository.findPendingUserIdForUpdate(identity.provider(), username);
+        if (pending.isEmpty()) {
+            return existing;
+        }
+        UUID userId = pending.get();
+        if (existing.filter(id -> !id.equals(userId)).isPresent()
+                || externalAccountRepository.findUserIdByUsername(identity.provider(), username).filter(id -> !id.equals(userId)).isPresent()) {
+            throw new DomainValidationException("Этот аккаунт уже связан с другим профилем. Обратитесь к администратору бота.");
+        }
+        if (existing.isEmpty()) {
+            if (externalAccountRepository.hasAccount(userId, identity.provider())) {
+                throw new DomainValidationException("У выбранного игрока уже есть привязанный аккаунт. Обратитесь к администратору бота.");
+            }
+            var user = userRepository.getById(userId);
+            userRepository.releaseUsername(identity.provider(), username, userId);
+            userRepository.addUser(new UserDto(userId, username, user.name(), user.surname(), user.sportCategory()), identity.provider());
+            externalAccountRepository.link(identity, userId);
+        }
+        externalAccountRepository.removePendingUsername(identity.provider(), username);
+        return pending;
     }
 
     private String normalizeUsername(String username) {

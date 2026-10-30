@@ -89,8 +89,8 @@ class TournamentTests {
         entityManager.flush();
         entityManager.clear();
         var participants = tournaments.getAllPlayers(td);
-        assertEquals(java.util.Set.of(waiting, single), participants.playersWithOutPair().stream().map(UserDto::id).collect(java.util.stream.Collectors.toSet()));
-        assertEquals(2, participants.pairs().size());
+        assertTrue(participants.playersWithOutPair().isEmpty());
+        assertEquals(3, participants.pairs().size());
         for (UUID player : List.of(waiting, single, initiator, partner, extraFirst, extraSecond)) {
             assertEquals(tournamentId, current.getByPlayerId(player).getUuid());
         }
@@ -104,7 +104,8 @@ class TournamentTests {
         assertEquals(tournamentId, current.getByTd(anotherDirector).getUuid());
         assertEquals(java.util.Set.of(td, anotherDirector), tournaments.getTds(td).stream()
                 .map(UserDto::id).collect(java.util.stream.Collectors.toSet()));
-        assertEquals(List.of(waiting), tournaments.removePlayer(anotherDirector, waiting).stream().map(UserDto::id).toList());
+        assertEquals(java.util.Set.of(waiting, single), tournaments.removePlayer(anotherDirector, waiting).stream()
+                .map(UserDto::id).collect(java.util.stream.Collectors.toSet()));
         assertTrue(currentRepository.getTournamentIdByPlayer(waiting).isEmpty());
         var saved = entries.addTournamentBoardEntryForPlayer(initiator, 1,
                 new RawBoardEntry("pass", null, null, 0), extraFirst,
@@ -213,6 +214,19 @@ class TournamentTests {
         assertEquals(1, excluded, "Excluded waiting player must not retain a stale current-tournament pointer");
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void waitingPlayerCanLeaveCreatedTournamentWithoutLosingDirectorRole(boolean moving) {
+        UUID td = user("owner");
+        tournaments.createTournament(td, moving ? 2 : null, "IMP", "Выход", moving ? 1 : null, moving);
+        UUID tournamentId = current.getByTd(td).getUuid();
+        tournaments.addPlayer(td, td);
+        assertEquals(List.of(td), tournaments.leaveTournament(td).stream().map(UserDto::id).toList());
+        assertTrue(tournaments.getAllPlayers(td).playersWithOutPair().isEmpty());
+        assertTrue(currentRepository.getTournamentIdByPlayer(td).isEmpty());
+        assertEquals(tournamentId, current.getByTd(td).getUuid());
+    }
+
     @Test
     void switchingPlayerTournamentPreservesDirectorTournamentAndViceVersa() {
         tournaments.createTournament(user("owner"), 2, "IMP", "First", 1, true);
@@ -258,11 +272,12 @@ class TournamentTests {
     }
 
     @Test
-    void pairingRegisteredPlayersRemovesOnlyThemFromWaitingListAndDoesNotPairThemAgain() {
+    void explicitPairRemovesWaitingPlayerOnlyFromTargetTournamentAndStartKeepsPairs() {
         UUID owner = user("owner");
         tournaments.createTournament(owner, 2, "IMP", "Pairs", 1, true);
         var playerIds = IntStream.rangeClosed(1, 4).mapToObj(i -> user("p" + i)).toList();
-        playerIds.forEach(playerId -> tournaments.addPlayer(owner, playerId));
+        tournaments.addPlayer(owner, playerIds.getFirst());
+        tournaments.addPair(owner, playerIds.get(2), playerIds.get(3));
         UUID otherOwner = user("otherOwner");
         tournaments.createTournament(otherOwner, 2, "IMP", "Other", 1, true);
         tournaments.addPlayer(otherOwner, playerIds.getFirst());
@@ -271,8 +286,7 @@ class TournamentTests {
         entityManager.flush();
         entityManager.clear();
 
-        assertEquals(java.util.Set.of(playerIds.get(2), playerIds.get(3)), tournaments.getAllPlayers(owner)
-                .playersWithOutPair().stream().map(UserDto::id).collect(java.util.stream.Collectors.toSet()));
+        assertTrue(tournaments.getAllPlayers(owner).playersWithOutPair().isEmpty());
         assertEquals(playerIds.getFirst(), tournaments.getAllPlayers(otherOwner).playersWithOutPair().getFirst().id());
         movements.addMovement(new MovementDto("howell", 1, 2, List.of(new MovementBodyNode(1, 2, 1, 1, 0))));
         tournaments.startTournament(owner);

@@ -9,6 +9,7 @@ import thor.bridge_tournament.core.exception.*;
 public class ExceptionHandler {
     public String handle(Exception exception) {
         return switch (exception) {
+            case TelegramAdminAccessException e -> e.getMessage();
             case NotImplementedException e -> "Эта функция пока что не реализована";
             case DomainValidationException e -> "Неправильные входные данные: \"" + e.getLocalizedMessage() + "\"";
             case BoardNotFoundException e -> String.format("Сдача с номером %d не найдена", e.getBoardNumber());

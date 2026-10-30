@@ -125,7 +125,7 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
         }
         String message = switch (data.getAction()) {
             case DIRECTOR -> "Судья добавлен: " + TournamentMessages.user(first);
-            case PLAYER -> "Вы записаны без пары в " + registrationTarget(data) + ".";
+            case PLAYER -> "Вы записаны в " + registrationTarget(data) + ".";
             case PAIR -> "Вы и " + TournamentMessages.user(data.getSelected().getLast())
                     + " записаны парой в " + registrationTarget(data) + ".";
             case DIRECTOR_PAIR -> "Пара добавлена в ваш турнир: " + TournamentMessages.user(first)

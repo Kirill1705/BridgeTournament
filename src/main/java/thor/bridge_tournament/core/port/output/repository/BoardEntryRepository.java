@@ -26,6 +26,8 @@ public interface BoardEntryRepository {
 
     List<BoardEntryDto> findDraftsForPlayer(UUID tournamentId, UUID playerId);
 
+    List<BoardEntryDto> findDraftsForPlayers(UUID tournamentId, List<UUID> playerIds);
+
     Optional<BoardEntryDto> findByIdForUpdate(UUID entryId);
 
     Optional<UUID> findTournamentId(UUID entryId);

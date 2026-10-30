@@ -14,6 +14,8 @@ import thor.bridge_tournament.core.domain.settings.SettingKey;
 import thor.bridge_tournament.core.domain.movement.MovementBodyNode;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.domain.board.PairSide;
+import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
+import thor.bridge_tournament.core.port.dto.board.BoardEntryConfirmationOutcome;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.TournamentEntryConflictException;
 import thor.bridge_tournament.core.port.dto.UserDto;
@@ -26,6 +28,7 @@ import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.core.port.input.UserSettingsService;
 import thor.bridge_tournament.core.port.input.MovementService;
+import thor.bridge_tournament.core.port.input.BoardEntryConfirmationService;
 import thor.bridge_tournament.core.port.output.BoardResultSender;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
@@ -78,7 +81,109 @@ class FreeTournamentEntryTests {
     @Autowired private MovementService movements;
     @Autowired private BoardResultSender sender;
     @Autowired private TransactionalManager transactions;
+    @Autowired private BoardEntryConfirmationService confirmations;
     private final RawBoardEntry raw = new RawBoardEntry("4S", "N", "CK", 0);
+
+    @ParameterizedTest
+    @CsvSource({"true,false", "false,false", "false,true"})
+    void singleRegistrationImmediatelyFindsPartnerAndNotifiesBothAfterCommit(boolean moving, boolean started) {
+        UUID td = user();
+        UUID first = users.register(new UserDto(null, null, "Иван", "Иванов", 3d));
+        UUID second = users.register(new UserDto(null, null, "Пётр", "Петров", 3d));
+        tournaments.createTournament(td, moving ? 2 : null, "MP", "Поиск партнёра", moving ? 1 : null, moving);
+        UUID tournamentId = current.getByTd(td).getUuid();
+        if (started) tournaments.startTournament(td);
+        tournaments.addPlayer(td, first);
+        clearInvocations(sender);
+        assertThrows(IllegalStateException.class, () -> transactions.executeTransactional(() -> {
+            tournaments.joinTournament(tournamentId, second, null);
+            verifyNoInteractions(sender);
+            throw new IllegalStateException("Rollback pairing");
+        }));
+        assertEquals(List.of(first), tournaments.getAllPlayers(td).playersWithOutPair().stream().map(UserDto::id).toList());
+        assertTrue(tournaments.getAllPlayers(td).pairs().isEmpty());
+        verifyNoInteractions(sender);
+        doThrow(new IllegalStateException("Blocked bot")).when(sender).sendMessage(eq(first), anyString());
+
+        tournaments.joinTournament(tournamentId, second, null);
+
+        var participants = tournaments.getAllPlayers(td);
+        assertTrue(participants.playersWithOutPair().isEmpty());
+        assertEquals(1, participants.pairs().size());
+        assertEquals(Set.of(first, second), Set.of(participants.pairs().getFirst().firstPlayer().id(), participants.pairs().getFirst().secondPlayer().id()));
+        verify(sender).sendMessage(first, "В турнире «Поиск партнёра» найден партнёр: Петров Пётр.");
+        verify(sender).sendMessage(second, "В турнире «Поиск партнёра» найден партнёр: Иванов Иван.");
+        assertEquals(tournamentId, current.getByPlayerId(first).getUuid());
+        assertEquals(tournamentId, current.getByPlayerId(second).getUuid());
+        assertThrows(DomainValidationException.class, () -> tournaments.addPlayer(td, first));
+        assertEquals(1, tournaments.getAllPlayers(td).pairs().size());
+    }
+
+    @Test
+    void concurrentSingleRegistrationsFormDisjointPairs() throws Exception {
+        UUID td = user();
+        tournaments.createTournament(td, null, "MP", "Параллельная запись", null, false);
+        UUID tournamentId = current.getByTd(td).getUuid();
+        var players = IntStream.range(0, 4).mapToObj(_ -> user()).toList();
+        var start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(4)) {
+            var tasks = players.stream().map(player -> executor.submit(() -> {
+                assertTrue(start.await(5, TimeUnit.SECONDS));
+                if (players.indexOf(player) % 2 == 0) tournaments.addPlayer(td, player);
+                else tournaments.joinTournament(tournamentId, player, null);
+                return null;
+            })).toList();
+            start.countDown();
+            for (var task : tasks) task.get(15, TimeUnit.SECONDS);
+        }
+        var participants = tournaments.getAllPlayers(td);
+        assertTrue(participants.playersWithOutPair().isEmpty());
+        assertEquals(2, participants.pairs().size());
+        assertEquals(Set.copyOf(players), participants.pairs().stream()
+                .flatMap(pair -> java.util.stream.Stream.of(pair.firstPlayer().id(), pair.secondPlayer().id()))
+                .collect(java.util.stream.Collectors.toSet()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"STARTED,IMP", "PRELIMINARY_RESULTS,MP"})
+    void leavingKeepsRecordedResultsAndOwnDraftsButDeletesDraftsAwaitingDepartingOpponents(TournamentStatus status, String countType) {
+        var fixture = fixture(countType);
+        var approved = entries.addTournamentBoardEntryByTd(fixture.td(), 1, raw, fixture.player(0), fixture.player(2));
+        settings.setSetting(fixture.player(0), SettingKey.REQUEST_RESULT_CONFIRMATION.name(), "true");
+        settings.setSetting(fixture.player(1), SettingKey.REQUEST_RESULT_CONFIRMATION.name(), "true");
+        settings.setSetting(fixture.player(2), SettingKey.REQUEST_RESULT_CONFIRMATION.name(), "true");
+        settings.setSetting(fixture.player(6), SettingKey.REQUEST_RESULT_CONFIRMATION.name(), "true");
+        var cancelled = entries.addTournamentBoardEntryForPlayer(fixture.player(2), 2, raw, fixture.player(0), PairSide.NS);
+        var ownDraft = entries.addTournamentBoardEntryForPlayer(fixture.player(0), 3, raw, fixture.player(2), PairSide.NS);
+        var unrelated = entries.addTournamentBoardEntryForPlayer(fixture.player(4), 4, raw, fixture.player(6), PairSide.NS);
+        UUID otherTd = user();
+        tournaments.createTournament(otherTd, null, "MP", "Другой турнир", null, false);
+        UUID otherTournament = current.getByTd(otherTd).getUuid();
+        tournaments.addPlayer(otherTd, fixture.player(1));
+        tournaments.addTournamentDirector(fixture.td(), fixture.player(0));
+        if (status == TournamentStatus.PRELIMINARY_RESULTS) tournaments.setPreliminaryResultsStatus(fixture.td());
+        var ranksBefore = results.getRanks(fixture.td());
+
+        assertEquals(Set.of(fixture.player(0), fixture.player(1)), tournaments.leaveTournament(fixture.player(0)).stream()
+                .map(UserDto::id).collect(java.util.stream.Collectors.toSet()));
+
+        assertEquals(3, tournaments.getAllPlayers(fixture.td()).pairs().size());
+        assertTrue(current.getCurrentTournamentRepository().getTournamentIdByPlayer(fixture.player(0)).isEmpty());
+        assertEquals(otherTournament, current.getByPlayerId(fixture.player(1)).getUuid());
+        assertEquals(fixture.id(), current.getByTd(fixture.player(0)).getUuid());
+        assertEquals(ranksBefore, results.getRanks(fixture.td()));
+        assertEquals(List.of(approved.entryId()), results.getProtocols(fixture.td()).stream()
+                .flatMap(protocol -> protocol.protocol().keySet().stream()).map(entry -> entry.id()).toList());
+        assertTrue(transactions.executeTransactional(() -> records.findByIdForUpdate(cancelled.entryId())).isEmpty());
+        assertEquals(true, jdbc.queryForObject("SELECT removed FROM board_entries WHERE id = ?", Boolean.class, cancelled.entryId()));
+        assertEquals(BoardEntryConfirmationOutcome.ALREADY_PROCESSED,
+                confirmations.confirm(fixture.player(0), cancelled.entryId(), cancelled.revision()));
+        assertEquals(BoardEntryStatus.DRAFT,
+                transactions.executeTransactional(() -> records.findByIdForUpdate(unrelated.entryId())).orElseThrow().status());
+        assertEquals(BoardEntryConfirmationOutcome.APPROVED,
+                confirmations.confirm(fixture.player(2), ownDraft.entryId(), ownDraft.revision()));
+        assertEquals(4, jdbc.queryForObject("SELECT count(*) FROM tournament_nodes WHERE tournament_id = ?", Integer.class, fixture.id()));
+    }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})

@@ -50,7 +50,7 @@ class TelegramCommandMenuTests {
     private static final long TD_ID = 5_000_000_002L;
 
     @Test
-    void defaultMenuContainsHelpAndRegisterWhileHelpStillListsAllHandlers() throws Exception {
+    void defaultMenuContainsHelpAndRegisterWhileHelpListsAllHandlersByGroup() throws Exception {
         var names = List.of("help", "create", "nextround", "register", "joinwithoutpartner",
                 "addtournamententry", "fix", "movementcard", "addentry", "join");
         var handlers = names.stream().map(name -> {
@@ -78,8 +78,25 @@ class TelegramCommandMenuTests {
         new HelpCommandHandler(handlers).handle(update, client, UUID.randomUUID());
         var help = ArgumentCaptor.forClass(SendMessage.class);
         verify(client).execute(help.capture());
-        assertEquals(names.stream().map(name -> "/" + name + " - Описание " + name + "\n")
-                .reduce("", String::concat), help.getValue().getText());
+        assertEquals("""
+                Общие команды:
+                /help - Описание help
+                /register - Описание register
+                /fix - Описание fix
+
+                Команды для игроков турнира:
+                /nextround - Описание nextround
+                /joinwithoutpartner - Описание joinwithoutpartner
+                /addtournamententry - Описание addtournamententry
+                /movementcard - Описание movementcard
+                /join - Описание join
+
+                Команды для судей:
+                /create - Описание create
+
+                Команды вне турнира:
+                /addentry - Описание addentry
+                """, help.getValue().getText());
     }
 
     @Test
@@ -105,9 +122,11 @@ class TelegramCommandMenuTests {
     @ParameterizedTest
     @EnumSource(value = TournamentStatus.class, names = {"CREATED", "STARTED"})
     void activePlayerMenuDependsOnMovement(TournamentStatus status) {
-        assertEquals(List.of("addtournamententry", "fix", "help", "settings"),
+        assertEquals(List.of("addtournamententry", "fix", "help", "settings", "leave"),
                 TelegramCommandMenu.commandNames(context(tournament(status, false), null)));
-        assertEquals(List.of("addtournamententry", "fix", "nextround", "movementcard", "help", "settings"),
+        var moving = new ArrayList<>(List.of("addtournamententry", "fix", "nextround", "movementcard", "help", "settings"));
+        if (status == TournamentStatus.CREATED) moving.add("leave");
+        assertEquals(moving,
                 TelegramCommandMenu.commandNames(context(tournament(status, true), null)));
     }
 
@@ -118,6 +137,7 @@ class TelegramCommandMenuTests {
         if (status == TournamentStatus.PRELIMINARY_RESULTS) {
             expected.addFirst("fix");
             expected.addFirst("addtournamententry");
+            if (!movement) expected.add("leave");
         }
         assertEquals(expected, TelegramCommandMenu.commandNames(context(tournament(status, movement), null)));
     }
@@ -128,10 +148,17 @@ class TelegramCommandMenuTests {
         assertEquals(DIRECTOR, TelegramCommandMenu.commandNames(context(null, tournament(status, false))));
     }
 
-    @Test
-    void finishedDirectorKeepsResultsAndCanJoinOrCreateAnotherTournament() {
-        assertEquals(List.of("tournamentresults", "tournamentprotocols", "help", "settings", "joinwithoutpartner", "join", "create", "addpbn"),
-                TelegramCommandMenu.commandNames(context(null, tournament(TournamentStatus.FINISHED, true))));
+    @ParameterizedTest
+    @EnumSource(TournamentStatus.class)
+    void finishedPlayerCanJoinOrCreateAnotherTournamentRegardlessOfDirectorStatus(TournamentStatus directorStatus) {
+        var names = TelegramCommandMenu.commandNames(context(tournament(TournamentStatus.FINISHED, true), tournament(directorStatus, false)));
+        assertTrue(names.containsAll(IDLE));
+        assertTrue(names.containsAll(List.of("tournamentresults", "tournamentprotocols", "addpbn")));
+        assertFalse(names.contains("addtournamententry"));
+        assertFalse(names.contains("leave"));
+        if (directorStatus != TournamentStatus.FINISHED) {
+            assertTrue(names.containsAll(DIRECTOR));
+        }
     }
 
     @ParameterizedTest
@@ -156,7 +183,7 @@ class TelegramCommandMenuTests {
 
     @Test
     void finishedDirectorRoleDoesNotHideAnActivePlayerRoleAndItsResults() {
-        assertEquals(List.of("addtournamententry", "fix", "tournamentresults", "tournamentprotocols", "help", "settings", "addpbn"),
+        assertEquals(List.of("addtournamententry", "fix", "tournamentresults", "tournamentprotocols", "help", "settings", "leave", "addpbn"),
                 TelegramCommandMenu.commandNames(context(tournament(TournamentStatus.STARTED, false), tournament(TournamentStatus.FINISHED, false))));
         var expected = new ArrayList<>(DIRECTOR);
         expected.addFirst("fix");
@@ -267,7 +294,7 @@ class TelegramCommandMenuTests {
         verify(client, times(2)).execute(requests.capture());
         var scope = assertInstanceOf(BotCommandScopeChatMember.class, requests.getValue().getScope());
         assertEquals(PLAYER_ID, scope.getUserId());
-        assertEquals(List.of("addtournamententry", "fix", "help", "settings"), names(requests.getValue()));
+        assertEquals(List.of("addtournamententry", "fix", "help", "settings", "leave"), names(requests.getValue()));
         verify(identities).getTournamentContexts(List.of(identity(PLAYER_ID)));
     }
 
@@ -296,7 +323,7 @@ class TelegramCommandMenuTests {
 
     private List<CommandHandler> handlers(CommandHandler... replacements) throws Exception {
         var names = new ArrayList<>(DIRECTOR);
-        names.addAll(List.of("register", "joinwithoutpartner", "join", "create", "addtournamententry", "fix", "nextround", "movementcard"));
+        names.addAll(List.of("register", "joinwithoutpartner", "join", "create", "addtournamententry", "fix", "nextround", "movementcard", "leave"));
         var handlers = new ArrayList<CommandHandler>();
         for (String name : names) {
             var replacement = java.util.Arrays.stream(replacements).filter(handler -> handler.getName().equals(name)).findFirst();

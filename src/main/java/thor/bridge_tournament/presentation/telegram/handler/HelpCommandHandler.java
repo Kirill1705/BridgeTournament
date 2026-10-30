@@ -30,8 +30,21 @@ public class HelpCommandHandler implements CommandHandler {
     @Override
     public Optional<UserSession> handle(Update update, TelegramClient telegramClient, UUID userId) throws TelegramApiException {
         StringBuilder builder = new StringBuilder();
-        for (CommandHandler command : commands) {
-            builder.append("/").append(command.getName()).append(" - ").append(command.getDescription()).append("\n");
+        for (CommandGroup group : CommandGroup.values()) {
+            List<CommandHandler> grouped = commands.stream()
+                    .filter(command -> !(command instanceof AdminCommandHandler))
+                    .filter(command -> CommandGroup.of(command.getName()) == group)
+                    .toList();
+            if (grouped.isEmpty()) {
+                continue;
+            }
+            if (!builder.isEmpty()) {
+                builder.append("\n");
+            }
+            builder.append(group.getTitle()).append(":\n");
+            for (CommandHandler command : grouped) {
+                builder.append("/").append(command.getName()).append(" - ").append(command.getDescription()).append("\n");
+            }
         }
         SendMessage message = SendMessage.builder()
                 .chatId(TelegramUtils.getChatId(update))

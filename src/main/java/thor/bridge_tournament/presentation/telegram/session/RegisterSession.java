@@ -7,24 +7,37 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
+import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.presentation.telegram.session.state.register.NameRegisterState;
 import thor.bridge_tournament.presentation.telegram.session.state.register.RegisterStateData;
 
+import java.util.function.Consumer;
+
 public class RegisterSession extends AbstractSessionWithState<RegisterStateData> {
-    private final UserIdentityService service;
+    private final Consumer<UserDto> register;
     private final String username;
-    private final ExternalIdentity identity;
+    private boolean registered;
 
     public RegisterSession(Update update, TelegramClient client, UserIdentityService service, ExternalIdentity identity, String username) {
+        this(update, client, profile -> service.register(identity, profile), username);
+    }
+
+    public RegisterSession(Update update, TelegramClient client, UserService service) {
+        this(update, client, service::register, null);
+    }
+
+    private RegisterSession(Update update, TelegramClient client, Consumer<UserDto> register, String username) {
         super(new NameRegisterState(), update, client, new RegisterStateData());
-        this.service = service;
+        this.register = register;
         this.username = username;
-        this.identity = identity;
     }
 
     @Override
     protected void finishInteractiveChain(long chatId, TelegramClient client) throws TelegramApiException {
-        service.register(identity, new UserDto(null, username, getData().getName(), getData().getSurname(), getData().getSportCategory()));
+        if (!registered) {
+            register.accept(new UserDto(null, username, getData().getName(), getData().getSurname(), getData().getSportCategory()));
+            registered = true;
+        }
         SendMessage message = SendMessage.builder()
                 .chatId(chatId)
                 .text("Успешная регистрация")
