@@ -65,8 +65,8 @@ public class TelegramBoardResultSender implements BoardResultSender {
     }
 
     @Override
-    public void sendProtocol(UUID userId, PairBoardResult result) {
-        deliver(userId, chatId -> messages.sendProtocol(client, chatId, result, userId));
+    public void sendProtocol(UUID userId, PairBoardResult result, boolean ownPairPoints) {
+        deliver(userId, chatId -> messages.sendProtocol(client, chatId, result, userId, ownPairPoints));
     }
 
     @Override
@@ -75,8 +75,8 @@ public class TelegramBoardResultSender implements BoardResultSender {
     }
 
     @Override
-    public void sendFullResult(UUID userId, PairBoardResult result) {
-        deliver(userId, chatId -> messages.sendFullResult(client, chatId, result, userId));
+    public void sendFullResult(UUID userId, PairBoardResult result, boolean ownPairPoints) {
+        deliver(userId, chatId -> messages.sendFullResult(client, chatId, result, userId, ownPairPoints));
     }
 
     @Override

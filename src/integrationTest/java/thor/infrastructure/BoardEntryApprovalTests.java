@@ -119,17 +119,17 @@ class BoardEntryApprovalTests {
             assertEquals(BoardEntryConfirmationOutcome.REJECTED, confirmations.reject(confirmer, draft.entryId(), draft.revision()));
             verify(sender).sendRejection(eq(expectedWriter), argThat(entry -> entry.id().equals(draft.entryId())));
             verify(sender, never()).sendRejection(eq(writer), any());
-            verify(sender, never()).sendProtocol(any(), any());
+            verify(sender, never()).sendProtocol(any(), any(), anyBoolean());
             return;
         }
         assertEquals(BoardEntryConfirmationOutcome.APPROVED,
                 confirmations.confirm(replaceWriter ? confirmer : replacement, draft.entryId(), draft.revision()));
         var sent = ArgumentCaptor.forClass(PairBoardResult.class);
-        verify(sender).sendProtocol(eq(expectedWriter), sent.capture());
+        verify(sender).sendProtocol(eq(expectedWriter), sent.capture(), eq(false));
         assertEquals(expectedWriter, sent.getValue().entry().writer().id());
         assertEquals(BoardEntryStatus.APPROVED, sent.getValue().status());
         if (replaceWriter) {
-            verify(sender, never()).sendProtocol(eq(writer), any());
+            verify(sender, never()).sendProtocol(eq(writer), any(), anyBoolean());
         }
     }
 
@@ -147,7 +147,7 @@ class BoardEntryApprovalTests {
         assertEquals(BoardEntryStatus.APPROVED, replacement.status());
         assertEquals(true, jdbc.queryForObject("SELECT removed FROM board_entries WHERE id = ?", Boolean.class, draft.entryId()));
         assertEquals(BoardEntryConfirmationOutcome.ALREADY_PROCESSED, confirmations.confirm(east, draft.entryId(), draft.revision()));
-        verify(sender).sendProtocol(eq(td), argThat(result -> result.entryId().equals(replacement.entryId())));
+        verify(sender).sendProtocol(eq(td), argThat(result -> result.entryId().equals(replacement.entryId())), eq(false));
         verify(sender, never()).requestConfirmation(any(), any());
         assertEquals(1, entryRepository.findByTournamentId(tournamentId).size());
     }
@@ -167,12 +167,12 @@ class BoardEntryApprovalTests {
         assertEquals(original.revision() + 1, fixed.revision());
         assertEquals(BoardEntryStatus.DRAFT, fixed.status());
         verify(sender).requestConfirmation(eq(east), argThat(result -> result.revision() == fixed.revision()));
-        verify(sender, never()).sendProtocol(any(), any());
+        verify(sender, never()).sendProtocol(any(), any(), anyBoolean());
         assertThrows(DomainValidationException.class, () -> confirmations.confirm(east, original.entryId(), original.revision()));
         assertThrows(DomainValidationException.class, () -> edits.updateLastEntry(north, original.entryId(), original.revision(), raw));
         assertEquals(BoardEntryConfirmationOutcome.APPROVED, confirmations.confirm(east, fixed.entryId(), fixed.revision()));
-        verify(sender).sendProtocol(eq(north), argThat(result -> result.entryId().equals(original.entryId())));
-        verify(sender).sendFullResult(eq(west), any());
+        verify(sender).sendProtocol(eq(north), argThat(result -> result.entryId().equals(original.entryId())), eq(false));
+        verify(sender).sendFullResult(eq(west), any(), eq(false));
         assertEquals(1, entryRepository.findByTournamentId(tournamentId).size());
     }
 
@@ -215,7 +215,7 @@ class BoardEntryApprovalTests {
         assertEquals(byDirector.entryId(), fixed.entryId());
         assertEquals(BoardEntryStatus.APPROVED, fixed.status());
         verify(sender, never()).requestConfirmation(any(), any());
-        verify(sender).sendProtocol(eq(td), any());
+        verify(sender).sendProtocol(eq(td), any(), eq(false));
         assertEquals(1, entryRepository.findByTournamentId(tournamentId).size());
         assertThrows(DomainValidationException.class, () -> edits.updateLastEntry(south, latest.entry().id(), latest.entry().revision(), raw));
     }
@@ -262,7 +262,7 @@ class BoardEntryApprovalTests {
         verify(sender).requestConfirmation(east, draft);
         verify(sender).requestConfirmation(west, draft);
         verify(sender, never()).requestConfirmation(eq(south), any());
-        verify(sender, never()).sendProtocol(any(), any());
+        verify(sender, never()).sendProtocol(any(), any(), anyBoolean());
         assertTrue(entryRepository.findByTournamentId(tournamentId).isEmpty());
         assertTrue(entryRepository.findByBoardId(draft.entry().board().id()).isEmpty());
         assertTrue(results.getResults(td).ranks().isEmpty());
@@ -271,6 +271,8 @@ class BoardEntryApprovalTests {
         assertEquals(List.of(1), nodes.getDealsNotPlayed(nodeId));
         assertTrue(nodes.findNextNodeForPlayer(north, tournamentId).isPresent());
 
+        setting(north, SettingKey.SHOW_OWN_PAIR_POINTS, true);
+        setting(east, SettingKey.SHOW_OWN_PAIR_POINTS, true);
         clearInvocations(sender);
         assertEquals(BoardEntryConfirmationOutcome.APPROVED, confirmations.confirm(east, draft.entryId(), draft.revision()));
         assertEquals("APPROVED", status(draft.entryId()));
@@ -280,12 +282,12 @@ class BoardEntryApprovalTests {
         assertTrue(nodes.getDealsNotPlayed(nodeId).isEmpty());
         assertTrue(nodes.findNextNodeForPlayer(north, tournamentId).isEmpty());
         var delivered = ArgumentCaptor.forClass(PairBoardResult.class);
-        verify(sender).sendProtocol(eq(north), delivered.capture());
+        verify(sender).sendProtocol(eq(north), delivered.capture(), eq(true));
         assertEquals(BoardEntryStatus.APPROVED, delivered.getValue().status());
         assertEquals(1, delivered.getValue().protocol().size());
-        verify(sender).sendFullResult(eq(south), any());
-        verify(sender).sendFullResult(eq(east), any());
-        verify(sender, never()).sendFullResult(eq(west), any());
+        verify(sender).sendFullResult(eq(south), any(), eq(false));
+        verify(sender).sendFullResult(eq(east), any(), eq(true));
+        verify(sender, never()).sendFullResult(eq(west), any(), anyBoolean());
         clearInvocations(sender);
         assertEquals(BoardEntryConfirmationOutcome.ALREADY_PROCESSED, confirmations.confirm(west, draft.entryId(), draft.revision()));
         assertEquals(BoardEntryConfirmationOutcome.ALREADY_PROCESSED, confirmations.reject(east, draft.entryId(), draft.revision()));
@@ -320,7 +322,7 @@ class BoardEntryApprovalTests {
         assertEquals(BoardEntryConfirmationOutcome.REJECTED, confirmations.reject(east, draft.entryId(), draft.revision()));
         assertEquals(true, jdbc.queryForObject("SELECT removed FROM board_entries WHERE id = ?", Boolean.class, draft.entryId()));
         verify(sender).sendRejection(eq(north), argThat(entry -> entry.id().equals(draft.entryId())));
-        verify(sender, never()).sendProtocol(any(), any());
+        verify(sender, never()).sendProtocol(any(), any(), anyBoolean());
         var replacement = write();
         assertNotEquals(draft.entryId(), replacement.entryId());
         assertEquals(BoardEntryStatus.DRAFT, replacement.status());
@@ -332,8 +334,8 @@ class BoardEntryApprovalTests {
         setting(south, SettingKey.NOTIFY_OWN_BOARD_RESULTS, true);
         var immediate = write();
         assertEquals(BoardEntryStatus.APPROVED, immediate.status());
-        verify(sender).sendProtocol(eq(north), any());
-        verify(sender).sendFullResult(eq(south), any());
+        verify(sender).sendProtocol(eq(north), any(), eq(false));
+        verify(sender).sendFullResult(eq(south), any(), eq(false));
         verify(sender, never()).requestConfirmation(any(), any());
 
         setting(east, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
@@ -341,7 +343,7 @@ class BoardEntryApprovalTests {
         clearInvocations(sender);
         var byDirector = entries.addTournamentBoardEntryByTd(td, 2, raw, north, east);
         assertEquals(BoardEntryStatus.APPROVED, byDirector.status());
-        verify(sender).sendProtocol(eq(td), any());
+        verify(sender).sendProtocol(eq(td), any(), eq(false));
         verify(sender, never()).requestConfirmation(any(), any());
 
         int board = boards.addBoard(19);
@@ -350,7 +352,7 @@ class BoardEntryApprovalTests {
         var simple = standalone.addBoardEntryMp(north, board, raw);
         standaloneEntries.add(simple.entryId());
         assertEquals(BoardEntryStatus.APPROVED, simple.status());
-        verify(sender).sendProtocol(eq(north), any());
+        verify(sender).sendProtocol(eq(north), any(), eq(false));
         verify(sender, never()).requestConfirmation(any(), any());
         assertEquals(simple.entryId(), standalone.addBoardEntryMp(north, board, raw).entryId());
         transactions.executeTransactional(() -> entryRepository.softDelete(simple.entryId()));
@@ -393,7 +395,7 @@ class BoardEntryApprovalTests {
                     Set.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS)));
         }
         assertEquals("APPROVED", status(draft.entryId()));
-        verify(sender, times(1)).sendProtocol(eq(north), any());
+        verify(sender, times(1)).sendProtocol(eq(north), any(), eq(false));
     }
 
     private PairBoardResult write() {

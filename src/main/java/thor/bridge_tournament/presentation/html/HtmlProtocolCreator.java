@@ -58,9 +58,12 @@ public class HtmlProtocolCreator {
         addMetadata(metadata, "Состояние", tournament.status().getDisplayName());
         addMetadata(metadata, "Движение", tournament.withMovement() ? "С движением" : "Без движения");
         addMetadata(metadata, "Подсчёт", countType.equals("MP") ? "MP (%)" : countType);
-        addMetadata(metadata, "Сдач", tournament.boards() == null ? "Не задано" : tournament.boards().toString());
-        addMetadata(metadata, "Туры", tournament.rounds() == null
-                ? (tournament.withMovement() ? "По регламенту" : "Не задано") : tournament.rounds().toString());
+        if (tournament.boards() != null) {
+            addMetadata(metadata, "Сдач", tournament.boards().toString());
+        }
+        if (tournament.rounds() != null) {
+            addMetadata(metadata, "Туры", tournament.rounds().toString());
+        }
         Element tableContainer = card.appendElement("div").addClass("protocol-table");
         if (results.ranks().isEmpty()) {
             tableContainer.appendElement("p").addClass("empty-protocol").text("Результаты ещё не введены.");
@@ -104,7 +107,7 @@ public class HtmlProtocolCreator {
             case "-", "NO_ONE" -> "Никто";
             case "NS" -> "NS";
             case "EW" -> "EW";
-            case "ALL" -> "Все (NS / EW)";
+            case "ALL" -> "Все";
             default -> board.vulnerable();
         });
         addMetadata(metadata, "Подсчёт", countType.equalsIgnoreCase("MP") ? "MP (%)" : countType);

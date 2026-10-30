@@ -41,8 +41,8 @@ class TelegramBoardResultSenderTests {
     void resolvesRecipientOnceAndDelegatesExactlyTheRequestedMessageVariant(Delivery delivery) throws Exception {
         switch (delivery) {
             case PROTOCOL -> {
-                sender.sendProtocol(recipient, result);
-                verify(messages).sendProtocol(client, 5_000_000_001L, result, recipient);
+                sender.sendProtocol(recipient, result, true);
+                verify(messages).sendProtocol(client, 5_000_000_001L, result, recipient, true);
             }
             case CONFIRMATION -> {
                 sender.requestConfirmation(recipient, result);
@@ -50,7 +50,7 @@ class TelegramBoardResultSenderTests {
             }
             case FULL -> {
                 sender.sendFullResult(recipient, result);
-                verify(messages).sendFullResult(client, 5_000_000_001L, result, recipient);
+                verify(messages).sendFullResult(client, 5_000_000_001L, result, recipient, false);
             }
             case REJECTION -> {
                 var entry = mock(thor.bridge_tournament.core.port.dto.board.BoardEntryDto.class);
@@ -96,6 +96,6 @@ class TelegramBoardResultSenderTests {
         when(jdbc.queryForList(anyString(), eq(String.class), eq(recipient)))
                 .thenThrow(new DataAccessResourceFailureException("simulated database failure"));
         assertThrows(BoardResultDeliveryException.class, () -> sender.sendFullResult(recipient, result));
-        verify(messages, never()).sendFullResult(any(), anyLong(), any(), any());
+        verify(messages, never()).sendFullResult(any(), anyLong(), any(), any(), anyBoolean());
     }
 }
