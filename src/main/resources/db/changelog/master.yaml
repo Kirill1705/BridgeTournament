@@ -27,3 +27,5 @@ databaseChangeLog:
       file: db/changelog/changeset/013-board-hands.sql
   - include:
       file: db/changelog/changeset/014-withdrawn-movement-boards.sql
+  - include:
+      file: db/changelog/changeset/015-offline-users-and-pending-accounts.sql

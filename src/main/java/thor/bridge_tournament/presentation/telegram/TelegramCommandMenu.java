@@ -3,6 +3,7 @@ package thor.bridge_tournament.presentation.telegram;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.telegram.telegrambots.meta.api.methods.commands.SetMyCommands;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.commands.BotCommand;
@@ -31,17 +32,24 @@ import java.util.stream.Collectors;
 
 @Slf4j
 @Component
-@RequiredArgsConstructor
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 public class TelegramCommandMenu {
+    private static final List<String> ADMIN_COMMANDS = List.of("registeruser", "linktg");
     private static final List<String> COMMAND_ORDER = List.of("addtournamententry", "fix", "nextround", "movementcard",
             "addtournamententrybytd", "tournamentresults", "tournamentprotocols", "help", "settings");
     private static final List<String> DIRECTOR_COMMANDS = List.of("addtd", "addtournamententrybytd", "addtournamentpair",
             "movementcardbytd", "finishtournament", "preliminaryresults", "removeplayer", "starttournament",
             "tournamentprotocols", "tournamentresults");
     private final UserIdentityService identities;
+    private final TelegramAdminAccess admins;
+    private final Set<ExternalIdentity> adminUsers = ConcurrentHashMap.newKeySet();
     private final Set<MenuTarget> targets = ConcurrentHashMap.newKeySet();
     private final Map<MenuTarget, List<String>> applied = new ConcurrentHashMap<>();
     private Map<String, String> descriptions = Map.of();
+
+    public TelegramCommandMenu(UserIdentityService identities) {
+        this(identities, new TelegramAdminAccess(List.of()));
+    }
 
     public void initialize(TelegramClient client, List<CommandHandler> handlers) {
         descriptions = handlers.stream().collect(Collectors.toMap(CommandHandler::getName,
@@ -62,6 +70,8 @@ public class TelegramCommandMenu {
             return;
         }
         var target = new MenuTarget(message.getChatId(), TelegramUtils.getUser(update).getId(), type.equals("private"));
+        if (admins.isAdmin(update)) adminUsers.add(target.identity());
+        else adminUsers.remove(target.identity());
         targets.add(target);
         refresh(List.of(target), client);
     }
@@ -82,7 +92,8 @@ public class TelegramCommandMenu {
             return;
         }
         for (var target : selected) {
-            var names = commandNames(contexts.getOrDefault(target.identity(), UserTournamentContextDto.unregistered()));
+            var names = new java.util.ArrayList<>(commandNames(contexts.getOrDefault(target.identity(), UserTournamentContextDto.unregistered())));
+            if (adminUsers.contains(target.identity())) names.addAll(ADMIN_COMMANDS);
             if (names.equals(applied.get(target))) {
                 continue;
             }
@@ -114,7 +125,7 @@ public class TelegramCommandMenu {
         var director = context.directorTournament();
         boolean playing = player != null && (player.status() == TournamentStatus.CREATED || player.status() == TournamentStatus.STARTED);
         boolean directing = director != null && director.status() != TournamentStatus.FINISHED;
-        if (!playing && !directing) {
+        if (!playing && !directing || player != null && player.status() == TournamentStatus.FINISHED) {
             names.addAll(List.of("joinwithoutpartner", "join", "create"));
         }
         if (playing || player != null && player.status() == TournamentStatus.PRELIMINARY_RESULTS) {
@@ -123,6 +134,10 @@ public class TelegramCommandMenu {
             if (playing && player.withMovement()) {
                 names.addAll(List.of("nextround", "movementcard"));
             }
+        }
+        if (player != null && (player.status() == TournamentStatus.CREATED || !player.withMovement()
+                && (player.status() == TournamentStatus.STARTED || player.status() == TournamentStatus.PRELIMINARY_RESULTS))) {
+            names.add("leave");
         }
         if (directing) {
             names.addAll(DIRECTOR_COMMANDS);

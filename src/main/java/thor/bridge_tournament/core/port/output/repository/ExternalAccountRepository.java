@@ -1,6 +1,7 @@
 package thor.bridge_tournament.core.port.output.repository;
 
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
+import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 
 import java.util.Optional;
 import java.util.List;
@@ -11,6 +12,17 @@ public interface ExternalAccountRepository {
     Optional<UUID> findUserIdForUpdate(ExternalIdentity identity);
 
     void link(ExternalIdentity identity, UUID userId);
+
+    /** Locks the provider's username namespace, including aliases that have not been claimed yet. */
+    Optional<UUID> findPendingUserIdForUpdate(IdentityProvider provider, String username);
+
+    Optional<UUID> findUserIdByUsername(IdentityProvider provider, String username);
+
+    boolean hasAccount(UUID userId, IdentityProvider provider);
+
+    void reserveUsername(UUID userId, IdentityProvider provider, String username);
+
+    void removePendingUsername(IdentityProvider provider, String username);
 
     /** Updates the provider-scoped username and returns accounts whose stale username was released. */
     List<UUID> updateUsername(ExternalIdentity identity, String username);

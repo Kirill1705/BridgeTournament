@@ -2,6 +2,8 @@ package thor.infrastructure;
 
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -11,6 +13,7 @@ import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
+import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.input.*;
 import thor.bridge_tournament.core.port.output.repository.UserRepository;
 
@@ -31,6 +34,87 @@ class UserIdentityTests {
     @Autowired private BoardEntryService entries;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void deferredAccountClaimsPreparedProfileAndPreservesExistingResults(boolean register) {
+        UUID userId = users.register(new UserDto(null, null, "Иван", "Иванов", 2d));
+        int board = boards.addBoard(1);
+        var entry = entries.addBoardEntryImps(userId, board, new RawBoardEntry("pass", null, null, 0), 0d);
+        entityManager.flush();
+        int usersBefore = jdbc.queryForObject("SELECT count(*) FROM users", Integer.class);
+        assertNull(jdbc.queryForObject("SELECT registration_provider FROM users WHERE id = ?", String.class, userId));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM external_accounts WHERE user_id = ?", Integer.class, userId));
+        identities.linkByUsername(userId, IdentityProvider.TELEGRAM, " @Prepared_User ");
+        identities.linkByUsername(userId, IdentityProvider.TELEGRAM, "prepared_user");
+        assertEquals(List.of(userId), users.findByUsername(IdentityProvider.TELEGRAM, "@PREPARED_USER").stream().map(UserDto::id).toList());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM external_accounts WHERE user_id = ?", Integer.class, userId));
+        assertTrue(identities.resolve(telegram(6_000_000_010L), "another_username").isEmpty());
+
+        var identity = telegram(6_000_000_010L);
+        UUID linked = register ? identities.register(identity, new UserDto(null, "PREPARED_USER", "Иван", "Иванов", 2d))
+                : identities.resolve(identity, "PREPARED_USER").orElseThrow();
+
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals(userId, linked);
+        assertEquals(userId, identities.resolve(identity, "renamed_after_link").orElseThrow());
+        assertEquals(usersBefore, jdbc.queryForObject("SELECT count(*) FROM users", Integer.class));
+        assertEquals("TELEGRAM", jdbc.queryForObject("SELECT registration_provider FROM users WHERE id = ?", String.class, userId));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM pending_external_accounts WHERE user_id = ?", Integer.class, userId));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM external_accounts WHERE user_id = ?", Integer.class, userId));
+        assertEquals("Иван", userRepository.getById(userId).name());
+        assertEquals("Иванов", userRepository.getById(userId).surname());
+        assertEquals(entry.entryId(), entries.addBoardEntryImps(linked, board, new RawBoardEntry("pass", null, null, 0), 0d).entryId());
+    }
+
+    @Test
+    void deferredLinkRejectsTakenAccountsAndConflictingReservationsWithoutMergingProfiles() {
+        UUID linked = registerIdentity(telegram(6_000_000_011L), "existing_link");
+        UUID prepared = users.register(new UserDto(null, null, "Иван", "Иванов", 2d));
+        UUID another = users.register(new UserDto(null, null, "Пётр", "Петров", 3d));
+        identities.linkByUsername(linked, IdentityProvider.TELEGRAM, "@EXISTING_LINK");
+        assertThrows(DomainValidationException.class, () -> identities.linkByUsername(prepared, IdentityProvider.TELEGRAM, "existing_link"));
+        assertThrows(DomainValidationException.class, () -> identities.linkByUsername(linked, IdentityProvider.TELEGRAM, "other_username"));
+        identities.linkByUsername(prepared, IdentityProvider.TELEGRAM, "pending_link");
+        assertThrows(DomainValidationException.class, () -> identities.linkByUsername(another, IdentityProvider.TELEGRAM, "@PENDING_LINK"));
+        assertThrows(DomainValidationException.class, () -> identities.resolve(telegram(6_000_000_011L), "pending_link"));
+        assertEquals(linked, identities.resolve(telegram(6_000_000_011L), "existing_link").orElseThrow());
+        identities.linkByUsername(prepared, IdentityProvider.TELEGRAM, "corrected_link");
+        assertTrue(users.findByUsername(IdentityProvider.TELEGRAM, "pending_link").isEmpty());
+        assertEquals(prepared, users.findByUsername(IdentityProvider.TELEGRAM, "corrected_link").getFirst().id());
+        assertEquals("Иван", userRepository.getById(prepared).name());
+        assertNull(userRepository.getById(another).username());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void simultaneousFirstContactsConsumeReservationOnce() throws Exception {
+        UUID userId = users.register(new UserDto(null, null, "Иван", "Иванов", 2d));
+        var identity = telegram(6_000_000_012L);
+        String username = "pending_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
+        identities.linkByUsername(userId, IdentityProvider.TELEGRAM, username);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var start = new CountDownLatch(1);
+            var first = executor.submit(() -> {
+                assertTrue(start.await(5, TimeUnit.SECONDS));
+                return identities.resolve(identity, username).orElseThrow();
+            });
+            var second = executor.submit(() -> {
+                assertTrue(start.await(5, TimeUnit.SECONDS));
+                return identities.resolve(identity, username).orElseThrow();
+            });
+            start.countDown();
+            assertEquals(userId, first.get(15, TimeUnit.SECONDS));
+            assertEquals(userId, second.get(15, TimeUnit.SECONDS));
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM external_accounts WHERE user_id = ?", Integer.class, userId));
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM pending_external_accounts WHERE user_id = ?", Integer.class, userId));
+        } finally {
+            jdbc.update("DELETE FROM pending_external_accounts WHERE user_id = ?", userId);
+            jdbc.update("DELETE FROM external_accounts WHERE user_id = ?", userId);
+            jdbc.update("DELETE FROM users WHERE id = ?", userId);
+        }
+    }
 
     @Test
     void resolvingUnknownAccountNeverCreatesProfileOrTransfersUsername() {
@@ -147,14 +231,14 @@ class UserIdentityTests {
 
     @Test
     void profilesAlsoEnforceNormalizedUsernameUniquenessWithinRegistrationProvider() {
-        UUID first = users.register(new UserDto(null, " @Unique_Profile ", "Имя", "Фамилия", 5d));
+        UUID first = registerIdentity(telegram(6_000_000_009L), " @Unique_Profile ");
         UUID web = users.register(new UserDto(null, null, "Имя", "Фамилия", 5d));
         UUID another = users.register(new UserDto(null, null, "Имя", "Фамилия", 5d));
         entityManager.flush();
         jdbc.update("UPDATE users SET registration_provider = 'WEB', username = 'unique_profile' WHERE id = ?", web);
         assertNotEquals(first, web);
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
-                "UPDATE users SET username = 'UNIQUE_PROFILE' WHERE id = ?", another));
+                "UPDATE users SET registration_provider = 'TELEGRAM', username = 'UNIQUE_PROFILE' WHERE id = ?", another));
     }
 
     @Test

@@ -20,6 +20,7 @@ spring:
 bot:
   token: "${TELEGRAM_BOT_TOKEN}"
   username: "${TELEGRAM_BOT_USERNAME:BridgeTournamentBot}"
+  admin-usernames: "${TELEGRAM_ADMIN_USERNAMES:thor1705}"
 
 ---
 
@@ -37,5 +38,4 @@ spring:
   liquibase:
     drop-first: true
     enabled: true
-
 

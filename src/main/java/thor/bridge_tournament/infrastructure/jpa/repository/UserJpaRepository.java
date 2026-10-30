@@ -9,9 +9,13 @@ import java.util.List;
 
 public interface UserJpaRepository extends JpaRepository<UserEntity, UUID> {
     @Query(value = """
-            SELECT u.* FROM users u JOIN external_accounts ea ON ea.user_id = u.id
-            WHERE ea.provider = :provider AND u.removed = false
-                AND lower(ltrim(btrim(ea.username), '@')) = lower(ltrim(btrim(:username), '@'))
+            SELECT u.* FROM users u WHERE u.removed = false AND u.id IN (
+                SELECT ea.user_id FROM external_accounts ea WHERE ea.provider = :provider
+                    AND lower(ltrim(btrim(ea.username), '@')) = lower(ltrim(btrim(:username), '@'))
+                UNION
+                SELECT pending.user_id FROM pending_external_accounts pending WHERE pending.provider = :provider
+                    AND pending.username = lower(ltrim(btrim(:username), '@'))
+            )
             """, nativeQuery = true)
     List<UserEntity> findByProviderAndUsername(String provider, String username);
 

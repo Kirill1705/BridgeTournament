@@ -36,7 +36,8 @@ public class MainCommandHandler {
     private String botUsername = "BridgeTournamentBot";
 
     public List<String> suggestCommands(String command) {
-        return CommandSuggestions.find(command, handlers.stream().map(CommandHandler::getName).toList());
+        return CommandSuggestions.find(command, handlers.stream().filter(handler -> !(handler instanceof AdminCommandHandler))
+                .map(CommandHandler::getName).toList());
     }
 
     public boolean isAddressedToThisBot(String command) {
@@ -55,17 +56,18 @@ public class MainCommandHandler {
         try {
             for (CommandHandler handler: handlers) {
                 if (handler.canHandle(name)) {
-                    if (!PUBLIC_COMMANDS.contains(name)) {
+                    if (!(handler instanceof AdminCommandHandler)
+                            && (!PUBLIC_COMMANDS.contains(name) || TelegramUtils.getUser(update).getUserName() != null)) {
                         var sender = TelegramUtils.getUser(update);
                         var resolvedId = identityService.resolve(
                                 new ExternalIdentity(IdentityProvider.TELEGRAM, sender.getId().toString()), sender.getUserName());
-                        if (resolvedId.isEmpty()) {
+                        if (resolvedId.isEmpty() && !PUBLIC_COMMANDS.contains(name)) {
                             telegramClient.execute(SendMessage.builder().chatId(TelegramUtils.getChatId(update))
                                     .text("Сначала зарегистрируйтесь с помощью /register: укажите имя, фамилию и разряд.").build());
                             TelegramCommandLog.write(update, null, name, "rejected_unregistered", null);
                             return Optional.empty();
                         }
-                        userId = resolvedId.get();
+                        userId = resolvedId.orElse(null);
                     }
                     var session = handler.handle(update, telegramClient, userId);
                     TelegramCommandLog.write(update, userId, name, session.isPresent() ? "dialog_started" : "handled", null);

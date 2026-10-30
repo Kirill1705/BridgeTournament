@@ -220,15 +220,15 @@ class DetachedTournamentReadTests {
         });
         statistics.clear();
         var participants = tournaments.getAllPlayers(owner);
-        assertEquals(12, participants.pairs().size());
-        assertEquals(3, participants.playersWithOutPair().size());
+        assertEquals(13, participants.pairs().size());
+        assertEquals(1, participants.playersWithOutPair().size());
         assertTrue(participants.pairs().stream().allMatch(pair -> pair.firstPlayer().name() != null && pair.secondPlayer().name() != null));
         assertTrue(statistics.getPrepareStatementCount() <= 7,
                 "Listing 27 participants must use bulk profile queries, not one query per player");
         statistics.clear();
         var currentTours = tournaments.getCurrentTournaments(owner);
-        assertEquals(12, currentTours.directorTournament().players().pairs().size());
-        assertEquals(3, currentTours.directorTournament().players().playersWithOutPair().size());
+        assertEquals(13, currentTours.directorTournament().players().pairs().size());
+        assertEquals(1, currentTours.directorTournament().players().playersWithOutPair().size());
         assertTrue(statistics.getPrepareStatementCount() <= 8, "Current tournaments must load profiles in bulk");
     }
 

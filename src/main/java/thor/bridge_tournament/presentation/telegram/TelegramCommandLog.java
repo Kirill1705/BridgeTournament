@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.presentation.telegram.exception.CommandNotFoundException;
+import thor.bridge_tournament.presentation.telegram.exception.TelegramAdminAccessException;
 
 import java.util.UUID;
 
@@ -12,7 +13,8 @@ public final class TelegramCommandLog {
     private TelegramCommandLog() {}
 
     public static String failureOutcome(Throwable error) {
-        return error instanceof DomainValidationException || error instanceof CommandNotFoundException ? "rejected" : "failed";
+        return error instanceof DomainValidationException || error instanceof CommandNotFoundException
+                || error instanceof TelegramAdminAccessException ? "rejected" : "failed";
     }
 
     public static void write(Update update, UUID userId, String command, String outcome, Throwable error) {

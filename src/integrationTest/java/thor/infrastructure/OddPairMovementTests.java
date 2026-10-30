@@ -315,7 +315,7 @@ class OddPairMovementTests {
 
     @ParameterizedTest
     @ValueSource(ints = {1, 7})
-    void failedStartPreservesBoardsAndRollsBackPairingAndPointersWithoutExclusionNotice(int waitingCount) {
+    void failedStartPreservesPreviouslyFormedPairsBoardsAndWaitingPlayerWithoutExclusionNotice(int waitingCount) {
         UUID td = user();
         tournaments.createTournament(td, 4, "IMP", "Нет подходящего движения", 2, true);
         UUID tournament = current.getByTd(td).getUuid();
@@ -331,8 +331,8 @@ class OddPairMovementTests {
         else assertThrows(MovementNotFoundException.class, () -> tournaments.startTournament(td));
         assertEquals(TournamentStatus.CREATED, current.getByTd(td).getStatus());
         assertEquals(pairsBefore, count("pairs"));
-        assertTrue(tournaments.getAllPlayers(td).pairs().isEmpty());
-        assertEquals(waitingCount, tournaments.getAllPlayers(td).playersWithOutPair().size());
+        assertEquals(waitingCount / 2, tournaments.getAllPlayers(td).pairs().size());
+        assertEquals(1, tournaments.getAllPlayers(td).playersWithOutPair().size());
         waiting.forEach(player -> assertEquals(tournament, pointers.getTournamentIdByPlayer(player).orElseThrow()));
         assertEquals(boardsBefore, jdbc.queryForList("SELECT board_id FROM tournament_boards WHERE tournament_id = ? ORDER BY board_id", Integer.class, tournament));
         verifyNoInteractions(confirmations);

@@ -7,11 +7,13 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
+import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.port.output.repository.ExternalAccountRepository;
 
 import java.util.Optional;
 import java.util.List;
 import java.util.UUID;
+import java.util.Locale;
 
 @Repository
 @AllArgsConstructor
@@ -36,6 +38,47 @@ public class ExternalAccountRepositoryImpl implements ExternalAccountRepository 
         entityManager.flush();
         jdbcTemplate.update("INSERT INTO external_accounts(provider, external_id, user_id) VALUES (?, ?, ?)",
                 identity.provider().name(), identity.externalId(), userId);
+    }
+
+    @Override
+    public Optional<UUID> findPendingUserIdForUpdate(IdentityProvider provider, String username) {
+        jdbcTemplate.queryForObject("SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(?, 0))",
+                Integer.class, "usernames:" + provider.name());
+        return jdbcTemplate.query("""
+                SELECT pending.user_id FROM pending_external_accounts pending
+                JOIN users u ON u.id = pending.user_id AND u.removed = false
+                WHERE pending.provider = ? AND pending.username = ? FOR UPDATE OF pending
+                """, (row, index) -> row.getObject("user_id", UUID.class), provider.name(), username.toLowerCase(Locale.ROOT))
+                .stream().findFirst();
+    }
+
+    @Override
+    public Optional<UUID> findUserIdByUsername(IdentityProvider provider, String username) {
+        return jdbcTemplate.query("""
+                SELECT user_id FROM external_accounts
+                WHERE provider = ? AND lower(ltrim(btrim(username), '@')) = lower(?)
+                """, (row, index) -> row.getObject("user_id", UUID.class), provider.name(), username)
+                .stream().findFirst();
+    }
+
+    @Override
+    public boolean hasAccount(UUID userId, IdentityProvider provider) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM external_accounts WHERE user_id = ? AND provider = ?)", Boolean.class, userId, provider.name()));
+    }
+
+    @Override
+    public void reserveUsername(UUID userId, IdentityProvider provider, String username) {
+        entityManager.flush();
+        jdbcTemplate.update("DELETE FROM pending_external_accounts WHERE provider = ? AND user_id = ?", provider.name(), userId);
+        jdbcTemplate.update("INSERT INTO pending_external_accounts(provider, username, user_id) VALUES (?, ?, ?)",
+                provider.name(), username.toLowerCase(Locale.ROOT), userId);
+    }
+
+    @Override
+    public void removePendingUsername(IdentityProvider provider, String username) {
+        jdbcTemplate.update("DELETE FROM pending_external_accounts WHERE provider = ? AND username = ?",
+                provider.name(), username.toLowerCase(Locale.ROOT));
     }
 
     @Override

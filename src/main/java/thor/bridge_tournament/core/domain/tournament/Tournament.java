@@ -95,6 +95,13 @@ public class Tournament {
         checkParticipantsCanBeChanged();
     }
 
+    public void checkPlayerCanLeave() {
+        if (status != TournamentStatus.CREATED && !(!withMovement
+                && (status == TournamentStatus.STARTED || status == TournamentStatus.PRELIMINARY_RESULTS))) {
+            throw new DomainValidationException("Покинуть турнир можно в CREATED, а турнир без движения — также в STARTED и PRELIMINARY_RESULTS. Сейчас: " + status);
+        }
+    }
+
     public void checkParticipantsCanBeChanged() {
         if (status != TournamentStatus.CREATED && !(status == TournamentStatus.STARTED && !withMovement)) {
             throw new DomainValidationException("Менять состав участников и судей можно в CREATED, а в турнире без движения — также в STARTED. Сейчас: " + status);

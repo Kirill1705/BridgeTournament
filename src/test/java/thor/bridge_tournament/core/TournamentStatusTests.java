@@ -85,6 +85,15 @@ class TournamentStatusTests {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"CREATED,false,true", "CREATED,true,true", "STARTED,false,true", "STARTED,true,false",
+            "PRELIMINARY_RESULTS,false,true", "PRELIMINARY_RESULTS,true,false", "FINISHED,false,false", "FINISHED,true,false"})
+    void leavingDependsOnStatusAndMovement(TournamentStatus status, boolean moving, boolean allowed) {
+        var tournament = new Tournament(director, 8, 4, "Club", UUID.randomUUID(), Set.of(director), CountType.MP, status, moving);
+        if (allowed) assertDoesNotThrow(tournament::checkPlayerCanLeave);
+        else assertThrows(DomainValidationException.class, tournament::checkPlayerCanLeave);
+    }
+
     private Tournament tournament(TournamentStatus status) {
         return new Tournament(director, 8, 4, "Club", UUID.randomUUID(), Set.of(director), CountType.MP, status, true);
     }

@@ -212,6 +212,18 @@ class TournamentCommandsTests {
     }
 
     @Test
+    void leaveUsesCommandAuthorAndReportsBothDepartingPlayers() throws Exception {
+        when(tournaments.leaveTournament(alice.id())).thenReturn(List.of(alice, bob));
+        var handler = new LeaveTournamentHandler(tournaments);
+        assertTrue(handler.canHandle("LEAVE"));
+        assertTrue(handler.handle(message("/leave"), client, alice.id()).isEmpty());
+        verify(tournaments).leaveTournament(alice.id());
+        assertTrue(lastMessage().getText().contains("Ваша пара покинула турнир"));
+        assertTrue(lastMessage().getText().contains(alice.surname()));
+        assertTrue(lastMessage().getText().contains(bob.surname()));
+    }
+
+    @Test
     void unknownOrAmbiguousDirectorUsernameDoesNotRegisterAnyone() throws Exception {
         var session = new AddTournamentPlayerHandler(tournaments, users)
                 .handle(message("/joinwithoutpartner"), client, alice.id()).orElseThrow();

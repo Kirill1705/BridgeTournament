@@ -28,6 +28,9 @@ public interface TournamentService {
 
     List<UserDto> removePlayer(UUID tdId, UUID playerId);
 
+    /** Leaves the player's current tournament together with their partner, preserving recorded results. */
+    List<UserDto> leaveTournament(UUID playerId);
+
     /** Replaces a participant in the director's current tournament, preserving pairs and results; unavailable in FINISHED. */
     void changePlayer(UUID tdId, UUID playerId, UUID replacementId);
 
