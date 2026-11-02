@@ -86,6 +86,10 @@ class TournamentCommandsTests {
             return users.getAllPlayers().stream().filter(user -> user.surname() != null
                     && user.surname().equalsIgnoreCase(surname.strip())).toList();
         });
+        when(users.findByUsername(eq(IdentityProvider.TELEGRAM), anyString(), any(UUID.class)))
+                .thenAnswer(call -> users.findByUsername(call.getArgument(0), call.getArgument(1)));
+        when(users.findBySurname(anyString(), any(UUID.class)))
+                .thenAnswer(call -> users.findBySurname(call.getArgument(0)));
         when(tournaments.getTds(ownerId)).thenReturn(List.of(owner));
         when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(), List.of()));
     }
@@ -455,6 +459,46 @@ class TournamentCommandsTests {
         assertTrue(session.handleMessage(callback(userButton(bob)), client));
         verify(tournaments, never()).addTournamentDirector(ownerId, ownerId);
         verify(tournaments).addTournamentDirector(ownerId, bob.id());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void joinCanRegisterPartnerUsingExistingFormWithoutChangingTheInitiatorsProfile(boolean chooseTournament) throws Exception {
+        UUID tournamentId = UUID.randomUUID();
+        UUID partnerId = UUID.randomUUID();
+        var tournament = new TournamentSummaryDto(tournamentId, "Партнёр без телефона");
+        var participants = new TournamentPlayers(List.of(alice), List.of(), tournamentId);
+        when(tournaments.getRecentTournaments()).thenReturn(List.of(tournament));
+        when(tournaments.getRegistrationPlayers(tournamentId)).thenReturn(participants);
+        when(tournaments.getAllPlayers(ownerId)).thenReturn(participants);
+        when(tournaments.registerPartnerAndJoin(eq(tournamentId), eq(alice.id()), any())).thenReturn(partnerId);
+        var session = new AddTournamentPairHandler(tournaments, users)
+                .handle(message("/join"), client, alice.id()).orElseThrow();
+        assertFalse(session.handleMessage(chooseTournament ? callback(buttonEnding(":tournament:" + tournamentId))
+                : message("@owner"), client));
+        var register = buttons().stream().filter(button -> button.getText().equals("Зарегистрировать")).findFirst().orElseThrow();
+        assertFalse(session.handleMessage(callback("register-partner:outdated"), client));
+        assertFalse(session.handleMessage(callback(register.getCallbackData()), client));
+        assertTrue(lastMessage().getText().contains("имя партнёра"));
+        assertFalse(session.handleMessage(callback(register.getCallbackData()), client));
+        var foreign = message("Чужоеимя");
+        foreign.getMessage().setFrom(new User(999L, "Другой", false));
+        assertFalse(session.handleMessage(foreign, client));
+        assertFalse(session.handleMessage(message("Иван"), client));
+        assertTrue(lastMessage().getText().contains("фамилию партнёра"));
+        assertFalse(session.handleMessage(message("Иванов"), client));
+        assertTrue(lastMessage().getText().contains("разряд партнёра"));
+        verify(tournaments, never()).registerPartnerAndJoin(any(), any(), any());
+        assertTrue(session.handleMessage(message("-"), client));
+        assertTrue(lastMessage().getText().contains("Иван Иванов"));
+        assertTrue(lastMessage().getText().contains("записаны парой"));
+        assertTrue(session.handleMessage(message("-"), client));
+        var profile = org.mockito.ArgumentCaptor.forClass(UserDto.class);
+        verify(tournaments, times(1)).registerPartnerAndJoin(eq(tournamentId), eq(alice.id()), profile.capture());
+        assertEquals(new UserDto(null, null, "Иван", "Иванов", null), profile.getValue());
+        verify(users, never()).register(any());
+        verify(tournaments, never()).addPair(any(), any(), any());
+        verify(tournaments, never()).joinTournament(any(), any(), any());
     }
 
     private List<SendMessage> sentMessages() {

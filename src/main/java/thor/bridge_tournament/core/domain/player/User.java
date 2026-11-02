@@ -15,13 +15,25 @@ public final class User {
     private final String surname;
     private final SportCategory category;
     private final String username;
+    private final boolean externallyAvailable;
+    private final UUID scopeTournamentId;
 
     public User(UUID uuid, String name, String surname, SportCategory category, String username) {
+        this(uuid, name, surname, category, username, true, null);
+    }
+
+    public User(UUID uuid, String name, String surname, SportCategory category, String username,
+                boolean externallyAvailable, UUID scopeTournamentId) {
+        if (externallyAvailable != (scopeTournamentId == null)) {
+            throw new DomainValidationException("Для игрока, недоступного извне, необходимо указать его турнир.");
+        }
         this.uuid = uuid;
         this.name = requireSingleWordName(name);
         this.surname = requireSingleWordName(surname);
         this.category = category;
         this.username = username;
+        this.externallyAvailable = externallyAvailable;
+        this.scopeTournamentId = scopeTournamentId;
     }
 
     public UUID uuid() {
@@ -50,5 +62,19 @@ public final class User {
 
     public String username() {
         return username;
+    }
+
+    public boolean externallyAvailable() {
+        return externallyAvailable;
+    }
+
+    public UUID scopeTournamentId() {
+        return scopeTournamentId;
+    }
+
+    public void checkAvailableForTournament(UUID tournamentId) {
+        if (!externallyAvailable && !scopeTournamentId.equals(tournamentId)) {
+            throw new DomainValidationException("Этот игрок доступен только в турнире, в котором его зарегистрировали.");
+        }
     }
 }

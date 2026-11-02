@@ -32,4 +32,10 @@ public class UserEntity extends BaseEntity {
 
     @Column(name = "sport_category", columnDefinition = "numeric")
     private double sportCategory;
+
+    @Column(name = "externally_available", nullable = false)
+    private boolean externallyAvailable = true;
+
+    @Column(name = "scope_tournament_id")
+    private UUID scopeTournamentId;
 }

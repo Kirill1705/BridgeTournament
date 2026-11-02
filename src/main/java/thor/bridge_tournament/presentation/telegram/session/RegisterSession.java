@@ -27,9 +27,18 @@ public class RegisterSession extends AbstractSessionWithState<RegisterStateData>
     }
 
     private RegisterSession(Update update, TelegramClient client, Consumer<UserDto> register, String username) {
-        super(new NameRegisterState(), update, client, new RegisterStateData());
+        this(update, client, register, username, false);
+    }
+
+    private RegisterSession(Update update, TelegramClient client, Consumer<UserDto> register, String username, boolean partner) {
+        super(new NameRegisterState(), update, client, new RegisterStateData(partner));
         this.register = register;
         this.username = username;
+    }
+
+    /** Reuses the profile form; the enclosing join session saves the profile and pair together. */
+    public static RegisterSession forPartner(Update update, TelegramClient client, Consumer<UserDto> register) {
+        return new RegisterSession(update, client, register, null, true);
     }
 
     @Override
@@ -37,6 +46,9 @@ public class RegisterSession extends AbstractSessionWithState<RegisterStateData>
         if (!registered) {
             register.accept(new UserDto(null, username, getData().getName(), getData().getSurname(), getData().getSportCategory()));
             registered = true;
+        }
+        if (getData().isPartner()) {
+            return;
         }
         SendMessage message = SendMessage.builder()
                 .chatId(chatId)

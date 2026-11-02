@@ -10,6 +10,7 @@ import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 
 import java.util.List;
+import java.util.UUID;
 import java.util.function.BiFunction;
 
 public class UserLookupInput {
@@ -34,6 +35,16 @@ public class UserLookupInput {
     public UserSelectionButtons.Selection handle(Update update, TelegramClient client, UserService users) throws TelegramApiException {
         return handle(update, client, (username, value) -> username
                 ? users.findByUsername(IdentityProvider.TELEGRAM, value) : users.findBySurname(value), matches, false);
+    }
+
+    public UserSelectionButtons.Selection handle(Update update, TelegramClient client, UserService users,
+                                                 UUID tournamentId) throws TelegramApiException {
+        if (tournamentId == null) {
+            return handle(update, client, users);
+        }
+        return handle(update, client, (username, value) -> username
+                ? users.findByUsername(IdentityProvider.TELEGRAM, value, tournamentId)
+                : users.findBySurname(value, tournamentId), matches, false);
     }
 
     public void sendInfo(TelegramClient client, long chatId, String prompt, List<UserDto> candidates) throws TelegramApiException {

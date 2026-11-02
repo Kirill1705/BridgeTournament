@@ -2,7 +2,11 @@ package thor.bridge_tournament.presentation.telegram.session.state.tournament;
 
 import lombok.RequiredArgsConstructor;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
@@ -27,6 +31,7 @@ public class TournamentRegistrationState implements SessionState<TournamentUserS
     private final SelectionButtons<TournamentSummaryDto> tournamentButtons = new SelectionButtons<>(
             TournamentSummaryDto::id, tournament -> TournamentMessages.shorten(tournament.name(), 60), "tournament");
     private List<TournamentSummaryDto> recentTournaments;
+    private final String registerPartnerCallback = "register-partner:" + UUID.randomUUID();
 
     @Override
     public void sendInfo(TelegramClient client, long chatId, TournamentUserSelectionData data) throws TelegramApiException {
@@ -44,6 +49,13 @@ public class TournamentRegistrationState implements SessionState<TournamentUserS
                 : "Судья: " + TournamentMessages.user(data.getDirector()))
                 + ".\nУкажите партнёра. Первым игроком пары будете вы.";
         if (!data.hasTournament() && recentTournaments.isEmpty()) prompt += "\nЗа последний час турниры не создавались.";
+        if (data.getAction() == Action.PAIR && data.hasTournament() && !lookup.hasMatches()) {
+            client.execute(SendMessage.builder().chatId(chatId)
+                    .text(prompt + "\n" + UserLookupInput.INPUT_HINT + "\nЗарегистрировать партнёра самостоятельно?\nОтмена: /cancel.")
+                    .replyMarkup(InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(InlineKeyboardButton.builder()
+                            .text("Зарегистрировать").callbackData(registerPartnerCallback).build())).build()).build());
+            return;
+        }
         lookup.sendInfo(client, chatId, prompt);
     }
 
@@ -56,6 +68,12 @@ public class TournamentRegistrationState implements SessionState<TournamentUserS
             }
             return true;
         }
+        if (data.getAction() == Action.PAIR && data.hasTournament() && update.hasCallbackQuery()
+                && registerPartnerCallback.equals(update.getCallbackQuery().getData())) {
+            client.execute(AnswerCallbackQuery.builder().callbackQueryId(update.getCallbackQuery().getId()).build());
+            session.updateState(new RegisterPartnerState(update, client, data));
+            return false;
+        }
         if (!data.hasTournament() && tournamentButtons.handles(update)) {
             var selection = tournamentButtons.handle(update, client, recentTournaments);
             if (selection.cancelled()) {
@@ -66,10 +84,11 @@ public class TournamentRegistrationState implements SessionState<TournamentUserS
             var participants = tournaments.getRegistrationPlayers(selection.value().id());
             if (!checkInitiator(participants, data, client, TelegramUtils.getChatId(update))) return false;
             data.setTournament(selection.value());
+            data.setRegistrationTournamentId(selection.value().id());
             lookup.reset();
             return data.isComplete();
         }
-        var selection = lookup.handle(update, client, users);
+        var selection = lookup.handle(update, client, users, data.getRegistrationTournamentId());
         if (selection.cancelled()) {
             data.setCancelled(true);
             return true;
@@ -98,6 +117,7 @@ public class TournamentRegistrationState implements SessionState<TournamentUserS
         if (!checkInitiator(participants, data, client, chatId)) return false;
         if (selectingDirector) {
             data.setDirector(selected);
+            data.setRegistrationTournamentId(participants.tournamentId());
         } else {
             if (isPaired(participants, selected.id())) {
                 TournamentMessages.send(client, chatId, "Этот партнёр уже состоит в паре турнира. Укажите другого партнёра.");

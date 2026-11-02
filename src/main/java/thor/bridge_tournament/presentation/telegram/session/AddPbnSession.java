@@ -26,7 +26,7 @@ public class AddPbnSession implements UserSession {
         if (update.hasCallbackQuery()) return false;
         if (imported == null) imported = service.addPbn(tdId, files.read(update, client));
         try {
-            TournamentMessages.send(client, chatId, "Раскладов заполнено или обновлено: " + imported + ".");
+            TournamentMessages.send(client, chatId, "Сдач заполнено или обновлено: " + imported + ".");
             return true;
         } catch (TelegramApiException error) {
             throw new RuntimeException(error);

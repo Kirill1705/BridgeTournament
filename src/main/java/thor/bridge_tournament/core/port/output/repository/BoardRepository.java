@@ -1,7 +1,7 @@
 package thor.bridge_tournament.core.port.output.repository;
 
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
-import thor.bridge_tournament.core.port.dto.board.DealDto;
+import thor.bridge_tournament.core.port.dto.board.BoardDetailsDto;
 import java.util.Map;
 
 import java.util.List;
@@ -19,5 +19,5 @@ public interface BoardRepository {
 
     Optional<BoardDto> findByTournament(UUID tournamentId, int boardNumber);
 
-    void saveDeals(Map<Integer, DealDto> deals);
+    void saveDetails(Map<Integer, BoardDetailsDto> details);
 }

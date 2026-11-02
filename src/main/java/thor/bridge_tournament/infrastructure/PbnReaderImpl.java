@@ -7,6 +7,7 @@ import thor.bridge_tournament.core.domain.card.Hand;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.mapping.DealMapper;
 import thor.bridge_tournament.core.port.dto.board.DealDto;
+import thor.bridge_tournament.core.port.dto.board.BoardDetailsDto;
 import thor.bridge_tournament.core.port.output.PbnReader;
 
 import java.util.EnumMap;
@@ -20,36 +21,55 @@ public class PbnReaderImpl implements PbnReader {
     private static final Pattern TAG = Pattern.compile("\\[(\\w+)\\s+\"((?:\\\\.|[^\"\\\\])*)\"\\s*]");
 
     @Override
-    public Map<Integer, DealDto> read(String content) {
+    public Map<Integer, BoardDetailsDto> read(String content) {
         if (content == null || content.isBlank()) throw new DomainValidationException("PBN-файл пуст");
-        var deals = new LinkedHashMap<Integer, DealDto>();
-        var matcher = TAG.matcher(withoutComments(content));
+        var records = new LinkedHashMap<Integer, ParsedBoard>();
+        String text = withoutComments(content);
+        var tags = TAG.matcher(text).results().toList();
         Integer board = null;
-        while (matcher.find()) {
-            String tag = matcher.group(1);
-            String value = matcher.group(2).strip();
-            if (tag.equalsIgnoreCase("Board")) {
+        for (int index = 0; index < tags.size(); index++) {
+            var tagMatch = tags.get(index);
+            String tag = tagMatch.group(1).toUpperCase(Locale.ROOT);
+            String value = tagMatch.group(2).strip();
+            if (tag.equals("BOARD")) {
                 try {
                     board = Integer.valueOf(value);
                     if (board <= 0) throw new NumberFormatException();
                 } catch (NumberFormatException error) {
                     throw new DomainValidationException("Некорректный номер сдачи в PBN: " + value);
                 }
-            } else if (tag.equalsIgnoreCase("Deal")) {
-                if (board == null) throw new DomainValidationException("В PBN перед Deal должен быть указан Board");
+                records.computeIfAbsent(board, _ -> new ParsedBoard());
+            } else if (java.util.Set.of("DEAL", "ABILITY", "DOUBLEDUMMYTRICKS", "OPTIMUMRESULTTABLE").contains(tag)) {
+                if (board == null) throw new DomainValidationException("В PBN перед данными сдачи должен быть указан Board");
                 try {
-                    var deal = parseDeal(value);
-                    var previous = deals.putIfAbsent(board, deal);
-                    if (previous != null && !previous.equals(deal)) {
-                        throw new DomainValidationException("В PBN указаны разные расклады для одного номера");
+                    var record = records.get(board);
+                    if (tag.equals("DEAL")) {
+                        var deal = parseDeal(value);
+                        if (record.deal != null && !record.deal.equals(deal)) {
+                            throw new DomainValidationException("В PBN указаны разные расклады для одного номера");
+                        }
+                        record.deal = deal;
+                    } else {
+                        int end = index + 1 < tags.size() ? tags.get(index + 1).start() : text.length();
+                        record.analysis.read(tag, value, text.substring(tagMatch.end(), end));
                     }
                 } catch (DomainValidationException error) {
                     throw new DomainValidationException("Сдача " + board + ": " + error.getMessage());
                 }
             }
         }
-        if (deals.isEmpty()) throw new DomainValidationException("В PBN не найдено полных раскладов с номером сдачи");
+        var deals = new LinkedHashMap<Integer, BoardDetailsDto>();
+        records.forEach((number, record) -> {
+            var analysis = record.analysis.toDto();
+            if (record.deal != null || analysis != null) deals.put(number, new BoardDetailsDto(record.deal, analysis));
+        });
+        if (deals.isEmpty()) throw new DomainValidationException("В PBN не найдено полных раскладов или таблиц взяток с номером сдачи");
         return Map.copyOf(deals);
+    }
+
+    private static class ParsedBoard {
+        private DealDto deal;
+        private final PbnDoubleDummyReader analysis = new PbnDoubleDummyReader();
     }
 
     private DealDto parseDeal(String value) {

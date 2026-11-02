@@ -5,8 +5,13 @@ public record BoardDto(
         int number,
         String dealer,
         String vulnerable,
-        DealDto deal
+        DealDto deal,
+        DoubleDummyDto doubleDummy
 ) {
+    public BoardDto(Integer id, int number, String dealer, String vulnerable, DealDto deal) {
+        this(id, number, dealer, vulnerable, deal, null);
+    }
+
     public BoardDto(Integer id, int number, String dealer, String vulnerable) {
         this(id, number, dealer, vulnerable, null);
     }

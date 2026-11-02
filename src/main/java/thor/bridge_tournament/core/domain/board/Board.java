@@ -10,6 +10,7 @@ public class Board {
     private final Direction dealer;
     private final Vulnerable vulnerable;
     private final Deal deal;
+    private final DoubleDummyTable doubleDummy;
 
     public Board(int number) {
         if (number <= 0)
@@ -25,6 +26,10 @@ public class Board {
     }
 
     public Board(Integer uuid, int number, Direction dealer, Vulnerable vulnerable, Deal deal) {
+        this(uuid, number, dealer, vulnerable, deal, null);
+    }
+
+    public Board(Integer uuid, int number, Direction dealer, Vulnerable vulnerable, Deal deal, DoubleDummyTable doubleDummy) {
         if (number <= 0)
             throw new DomainValidationException("board number should be greater then zero");
         this.id = uuid;
@@ -32,5 +37,6 @@ public class Board {
         this.dealer = dealer;
         this.vulnerable = vulnerable;
         this.deal = deal;
+        this.doubleDummy = doubleDummy;
     }
 }

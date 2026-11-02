@@ -16,7 +16,8 @@ public class NameRegisterState implements SessionState<RegisterStateData> {
     public void sendInfo(TelegramClient client, long chatId, RegisterStateData data) throws TelegramApiException {
         SendMessage message = SendMessage.builder()
                 .chatId(chatId)
-                .text("Введите ваше настоящее имя одним словом, например: Иван.")
+                .text(data.isPartner() ? "Введите настоящее имя партнёра одним словом, например: Иван."
+                        : "Введите ваше настоящее имя одним словом, например: Иван.")
                 .build();
         client.execute(message);
     }

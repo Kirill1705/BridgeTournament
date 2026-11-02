@@ -8,6 +8,7 @@ import thor.bridge_tournament.core.port.dto.tournament.TournamentSummaryDto;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 @Getter
 @RequiredArgsConstructor
@@ -23,6 +24,10 @@ public class TournamentUserSelectionData {
     private TournamentSummaryDto tournament;
     @Setter
     private boolean cancelled;
+    @Setter
+    private UUID registrationTournamentId;
+    @Setter
+    private UserDto newPartner;
 
     public int requiredUsers() {
         return action == Action.PAIR || action == Action.DIRECTOR_PAIR || action == Action.CHANGE_PLAYER ? 2 : 1;

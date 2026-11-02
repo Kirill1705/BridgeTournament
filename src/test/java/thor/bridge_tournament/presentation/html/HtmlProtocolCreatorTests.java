@@ -12,6 +12,7 @@ import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
+import thor.bridge_tournament.core.port.dto.board.DoubleDummyDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.PairTournamentResultDto;
@@ -29,6 +30,28 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HtmlProtocolCreatorTests {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void openCardTricksAppearBelowTheDealAsTwoCompactTablesWithColoredSuits(boolean hasDeal) throws Exception {
+        var values = new LinkedHashMap<String, DoubleDummyDto.TricksDto>();
+        values.put("N", new DoubleDummyDto.TricksDto(4, 3, 2, 1, 0));
+        values.put("S", new DoubleDummyDto.TricksDto(9, 8, 7, 6, 5));
+        values.put("E", new DoubleDummyDto.TricksDto(0, 13, 12, 11, 10));
+        values.put("W", new DoubleDummyDto.TricksDto(5, 4, 3, 2, 1));
+        var deal = new thor.bridge_tournament.core.port.dto.board.DealDto(Map.of(
+                "N", "AQ95.Q852.KQ4.Q4", "E", "KT4.J3.T9653.A97", "S", "876.AKT97.AJ8.J5", "W", "J32.64.72.KT8632"));
+        var board = new BoardDto(1, 1, "N", "-", hasDeal ? deal : null, new DoubleDummyDto(values));
+        var document = read(creator.create(List.of(new TournamentProtocolDto(board, Map.of(), "IMP"))));
+        assertEquals(2, document.select(".double-dummy-table").size());
+        assertEquals(List.of("БК", "♠", "♥", "♦", "♣"), document.selectFirst(".double-dummy-table thead").select("th").eachText());
+        assertEquals(List.of("N", "S", "E", "W"), document.select(".double-dummy tbody th").eachText());
+        assertEquals(List.of("0", "1", "2", "3", "4"), document.select(".double-dummy tr[data-direction=N] td").eachText());
+        assertEquals(20, document.select(".double-dummy td").size());
+        for (String suit : List.of("spade", "heart", "diamond", "club")) assertEquals(2, document.select(".double-dummy ." + suit).size());
+        assertEquals(hasDeal ? 1 : 0, document.select(".hands-grid + .double-dummy-title").size());
+        assertTrue(document.selectFirst(".empty-protocol").text().contains("ещё не введены"));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"N", "E", "S", "W"})
     void displaysFourHandsAsACompassWithColoredSuitsEvenWithoutResults(String dealer) throws Exception {

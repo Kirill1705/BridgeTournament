@@ -26,6 +26,9 @@ public interface TournamentService {
     /** Registers the command author in the selected tournament; null partnerId means without a partner. */
     void joinTournament(UUID tournamentId, UUID playerId, UUID partnerId);
 
+    /** Atomically creates a partner restricted to this tournament and registers the pair. */
+    UUID registerPartnerAndJoin(UUID tournamentId, UUID playerId, UserDto partner);
+
     List<UserDto> removePlayer(UUID tdId, UUID playerId);
 
     /** Leaves the player's current tournament together with their partner, preserving recorded results. */
