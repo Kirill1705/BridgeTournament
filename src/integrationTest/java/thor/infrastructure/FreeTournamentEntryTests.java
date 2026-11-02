@@ -86,6 +86,69 @@ class FreeTournamentEntryTests {
 
     @ParameterizedTest
     @CsvSource({"true,false", "false,false", "false,true"})
+    void locallyRegisteredPartnerRemainsAnOrdinaryPlayerOnlyWithinTheirOriginalTournament(boolean moving, boolean started) {
+        UUID td = user();
+        UUID phoneOwner = user();
+        tournaments.createTournament(td, moving ? 2 : null, "IMP", "Один телефон на пару", moving ? 1 : null, moving);
+        UUID tournamentId = current.getByTd(td).getUuid();
+        if (started) tournaments.startTournament(td);
+        tournaments.addPlayer(td, phoneOwner);
+        UUID partnerId = tournaments.registerPartnerAndJoin(tournamentId, phoneOwner,
+                new UserDto(null, null, "Иван", "Локальныйпартнёр", 2d));
+        var partner = current.getUserRepository().getById(partnerId);
+        assertFalse(partner.externallyAvailable());
+        assertEquals(tournamentId, partner.scopeTournamentId());
+        assertNull(jdbc.queryForObject("SELECT registration_provider FROM users WHERE id = ?", String.class, partnerId));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM external_accounts WHERE user_id = ?", Integer.class, partnerId));
+        assertTrue(tournaments.getAllPlayers(td).playersWithOutPair().isEmpty());
+        assertEquals(Set.of(phoneOwner, partnerId), Set.of(tournaments.getAllPlayers(td).pairs().getFirst().firstPlayer().id(),
+                tournaments.getAllPlayers(td).pairs().getFirst().secondPlayer().id()));
+        assertTrue(users.findBySurname(partner.surname()).stream().noneMatch(player -> player.id().equals(partnerId)));
+        assertTrue(users.findBySurname(partner.surname(), tournamentId).stream().anyMatch(player -> player.id().equals(partnerId)));
+        users.register(new UserDto(partnerId, null, "Пётр", partner.surname(), 3d));
+        assertFalse(current.getUserRepository().getById(partnerId).externallyAvailable());
+
+        tournaments.leaveTournament(phoneOwner);
+        tournaments.joinTournament(tournamentId, phoneOwner, partnerId);
+        var other = fixture("IMP");
+        assertTrue(users.findBySurname(partner.surname(), other.id()).stream().noneMatch(player -> player.id().equals(partnerId)));
+        assertThrows(DomainValidationException.class, () -> tournaments.joinTournament(other.id(), phoneOwner, partnerId));
+        assertThrows(DomainValidationException.class, () -> tournaments.addPair(other.td(), phoneOwner, partnerId));
+        assertThrows(DomainValidationException.class, () -> tournaments.addPlayer(other.td(), partnerId));
+        assertThrows(DomainValidationException.class, () -> tournaments.changePlayer(other.td(), other.player(0), partnerId));
+        assertThrows(DomainValidationException.class, () -> tournaments.addTournamentDirector(other.td(), partnerId));
+        assertThrows(DomainValidationException.class, () -> tournaments.createTournament(partnerId, null, "IMP", "Чужой", null, false));
+        assertEquals(tournamentId, current.getByPlayerId(partnerId).getUuid());
+        if (!moving) {
+            if (!started) tournaments.startTournament(td);
+            UUID opponent = user();
+            tournaments.addPair(td, opponent, user());
+            var entry = entries.addTournamentBoardEntryForPlayer(phoneOwner, 1, raw, opponent, PairSide.NS);
+            assertEquals(BoardEntryStatus.APPROVED, entry.status());
+            assertTrue(List.of(entry.entry().ns(), entry.entry().ew()).stream()
+                    .anyMatch(pair -> pair.firstPlayer().id().equals(partnerId) || pair.secondPlayer().id().equals(partnerId)));
+            assertEquals(2, results.getResults(td).ranks().size());
+        }
+    }
+
+    @Test
+    void failedPairRegistrationRollsBackTheNewPartnerAndClosedTournamentsCreateNoProfiles() {
+        var fixture = fixture("IMP");
+        var profile = new UserDto(null, null, "Иван", "Несозданный", 2d);
+        int usersBefore = jdbc.queryForObject("SELECT count(*) FROM users", Integer.class);
+        assertThrows(DomainValidationException.class,
+                () -> tournaments.registerPartnerAndJoin(fixture.id(), fixture.player(0), profile));
+        assertEquals(usersBefore, jdbc.queryForObject("SELECT count(*) FROM users", Integer.class));
+        assertTrue(users.findBySurname(profile.surname(), fixture.id()).isEmpty());
+        tournaments.setPreliminaryResultsStatus(fixture.td());
+        tournaments.finishTournament(fixture.td());
+        assertThrows(DomainValidationException.class,
+                () -> tournaments.registerPartnerAndJoin(fixture.id(), fixture.player(0), profile));
+        assertEquals(usersBefore, jdbc.queryForObject("SELECT count(*) FROM users", Integer.class));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,false", "false,false", "false,true"})
     void singleRegistrationImmediatelyFindsPartnerAndNotifiesBothAfterCommit(boolean moving, boolean started) {
         UUID td = user();
         UUID first = users.register(new UserDto(null, null, "Иван", "Иванов", 3d));

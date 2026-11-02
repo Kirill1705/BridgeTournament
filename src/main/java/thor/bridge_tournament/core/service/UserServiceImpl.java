@@ -18,7 +18,9 @@ public class UserServiceImpl implements UserService {
     @Override
     public UUID register(UserDto userDto) {
         if (userDto.id() != null) {
-            userRepository.getById(userDto.id());
+            var existing = userRepository.getById(userDto.id());
+            userDto = new UserDto(userDto.id(), userDto.username(), userDto.name(), userDto.surname(), userDto.sportCategory(),
+                    existing.externallyAvailable(), existing.scopeTournamentId());
         }
         User user = UserMapper.fromDto(userDto);
         return userRepository.addUser(UserMapper.toDto(user));
@@ -31,14 +33,29 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public List<UserDto> findByUsername(IdentityProvider provider, String username) {
-        return userRepository.findByUsername(provider, username);
+        return findByUsername(provider, username, null);
+    }
+
+    @Override
+    public List<UserDto> findByUsername(IdentityProvider provider, String username, UUID tournamentId) {
+        return available(userRepository.findByUsername(provider, username), tournamentId);
     }
 
     @Override
     public List<UserDto> findBySurname(String surname) {
+        return findBySurname(surname, null);
+    }
+
+    @Override
+    public List<UserDto> findBySurname(String surname, UUID tournamentId) {
         if (surname == null || surname.isBlank()) {
             return List.of();
         }
-        return userRepository.findBySurname(surname.strip());
+        return available(userRepository.findBySurname(surname.strip()), tournamentId);
+    }
+
+    private List<UserDto> available(List<UserDto> users, UUID tournamentId) {
+        return users.stream().filter(user -> user.externallyAvailable()
+                || tournamentId != null && tournamentId.equals(user.scopeTournamentId())).toList();
     }
 }

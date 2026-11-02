@@ -93,10 +93,17 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
                 switch (data.getAction()) {
                     case DIRECTOR -> tournaments.addTournamentDirector(userId, first.id());
                     case PLAYER, PAIR -> {
-                        UUID partnerId = data.getAction() == Action.PAIR ? data.getSelected().getLast().id() : null;
-                        if (data.getTournament() != null) tournaments.joinTournament(data.getTournament().id(), userId, partnerId);
-                        else if (partnerId == null) tournaments.addPlayer(data.getDirector().id(), userId);
-                        else tournaments.addPair(data.getDirector().id(), userId, partnerId);
+                        if (data.getNewPartner() != null) {
+                            var profile = data.getNewPartner();
+                            UUID partnerId = tournaments.registerPartnerAndJoin(data.getRegistrationTournamentId(), userId, profile);
+                            data.getSelected().add(new UserDto(partnerId, null, profile.name(), profile.surname(), profile.sportCategory(),
+                                    false, data.getRegistrationTournamentId()));
+                        } else {
+                            UUID partnerId = data.getAction() == Action.PAIR ? data.getSelected().getLast().id() : null;
+                            if (data.getTournament() != null) tournaments.joinTournament(data.getTournament().id(), userId, partnerId);
+                            else if (partnerId == null) tournaments.addPlayer(data.getDirector().id(), userId);
+                            else tournaments.addPair(data.getDirector().id(), userId, partnerId);
+                        }
                     }
                     case DIRECTOR_PAIR -> tournaments.addPair(userId, first.id(), data.getSelected().getLast().id());
                     case REMOVE_PLAYER -> removedUsers = tournaments.removePlayer(userId, first.id());
@@ -115,6 +122,8 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
                 } else if (data.getAction() == Action.PLAYER || data.getAction() == Action.PAIR) {
                     data.setDirector(null);
                     data.setTournament(null);
+                    data.setRegistrationTournamentId(null);
+                    data.setNewPartner(null);
                     data.getSelected().subList(1, data.getSelected().size()).clear();
                     updateState(new TournamentRegistrationState(tournaments, users));
                 }

@@ -11,7 +11,9 @@ public class UserMapper {
                 user.username(),
                 user.name(),
                 user.surname(),
-                user.category().value()
+                user.category().value(),
+                user.externallyAvailable(),
+                user.scopeTournamentId()
         );
     }
 
@@ -21,7 +23,9 @@ public class UserMapper {
                 dto.name(),
                 dto.surname(),
                 new SportCategory(dto.sportCategory()),
-                dto.username()
+                dto.username(),
+                dto.externallyAvailable(),
+                dto.scopeTournamentId()
         );
     }
 }

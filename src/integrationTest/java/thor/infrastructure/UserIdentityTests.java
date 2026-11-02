@@ -29,11 +29,35 @@ import static org.junit.jupiter.api.Assertions.*;
 class UserIdentityTests {
     @Autowired private UserIdentityService identities;
     @Autowired private UserService users;
+    @Autowired private TournamentService tournaments;
     @Autowired private UserRepository userRepository;
     @Autowired private BoardService boards;
     @Autowired private BoardEntryService entries;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;
+
+    @Test
+    void linkingRegisteringAndRenamingAnAccountPreserveTheProfilesTournamentScope() {
+        UUID director = users.register(new UserDto(null, null, "Анна", "Иванова", 2d));
+        UUID phoneOwner = users.register(new UserDto(null, null, "Пётр", "Петров", 3d));
+        tournaments.createTournament(director, null, "IMP", "Локальный профиль", null, false);
+        UUID tournamentId = tournaments.getCurrentTournaments(director).directorTournament().tournament().id();
+        UUID userId = tournaments.registerPartnerAndJoin(tournamentId, phoneOwner,
+                new UserDto(null, null, "Иван", "Иванов", 2d));
+        var identity = telegram(8_000_000_001L);
+        identities.linkByUsername(userId, IdentityProvider.TELEGRAM, "local_partner");
+        assertEquals(userId, identities.resolve(identity, "local_partner").orElseThrow());
+        assertEquals(userId, identities.register(identity, new UserDto(null, "local_partner", "Иван", "Иванов", 3d)));
+        assertEquals(userId, identities.resolve(identity, "renamed_local_partner").orElseThrow());
+        entityManager.flush();
+        entityManager.clear();
+        var saved = userRepository.getById(userId);
+        assertFalse(saved.externallyAvailable());
+        assertEquals(tournamentId, saved.scopeTournamentId());
+        assertTrue(users.findByUsername(IdentityProvider.TELEGRAM, "renamed_local_partner").isEmpty());
+        assertEquals(List.of(userId), users.findByUsername(IdentityProvider.TELEGRAM, "renamed_local_partner", tournamentId)
+                .stream().map(UserDto::id).toList());
+    }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})

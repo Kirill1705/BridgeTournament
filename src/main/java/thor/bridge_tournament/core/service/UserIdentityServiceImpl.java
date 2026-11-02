@@ -45,7 +45,8 @@ public class UserIdentityServiceImpl implements UserIdentityService {
                 }
                 userRepository.releaseUsername(identity.provider(), currentUsername, user.id());
                 if (!Objects.equals(user.username(), currentUsername)) {
-                    userRepository.addUser(new UserDto(user.id(), currentUsername, user.name(), user.surname(), user.sportCategory()));
+                    userRepository.addUser(new UserDto(user.id(), currentUsername, user.name(), user.surname(), user.sportCategory(),
+                            user.externallyAvailable(), user.scopeTournamentId()));
                 }
                 updateUsername(identity, currentUsername, user.id());
                 return Optional.of(user.id());
@@ -63,8 +64,10 @@ public class UserIdentityServiceImpl implements UserIdentityService {
         String currentUsername = normalizeUsername(profile.username());
         return transactionalManager.executeTransactional(() -> {
             var existingId = findOrClaim(identity, currentUsername);
+            var existing = existingId.map(userRepository::getById).orElse(null);
             var user = UserMapper.toDto(UserMapper.fromDto(new UserDto(existingId.orElse(null), currentUsername,
-                    name, surname, profile.sportCategory())));
+                    name, surname, profile.sportCategory(), existing == null || existing.externallyAvailable(),
+                    existing == null ? null : existing.scopeTournamentId())));
             userRepository.releaseUsername(identity.provider(), currentUsername, user.id());
             UUID userId = userRepository.addUser(user, identity.provider());
             if (existingId.isEmpty()) {
@@ -118,7 +121,8 @@ public class UserIdentityServiceImpl implements UserIdentityService {
             }
             var user = userRepository.getById(userId);
             userRepository.releaseUsername(identity.provider(), username, userId);
-            userRepository.addUser(new UserDto(userId, username, user.name(), user.surname(), user.sportCategory()), identity.provider());
+            userRepository.addUser(new UserDto(userId, username, user.name(), user.surname(), user.sportCategory(),
+                    user.externallyAvailable(), user.scopeTournamentId()), identity.provider());
             externalAccountRepository.link(identity, userId);
         }
         externalAccountRepository.removePendingUsername(identity.provider(), username);
@@ -135,7 +139,8 @@ public class UserIdentityServiceImpl implements UserIdentityService {
         for (var user : userRepository.filterByIds(displaced)) {
             if (!user.id().equals(userId) && user.username() != null
                     && user.username().strip().replaceFirst("^@+", "").equalsIgnoreCase(username)) {
-                userRepository.addUser(new UserDto(user.id(), null, user.name(), user.surname(), user.sportCategory()));
+                userRepository.addUser(new UserDto(user.id(), null, user.name(), user.surname(), user.sportCategory(),
+                        user.externallyAvailable(), user.scopeTournamentId()));
             }
         }
     }

@@ -13,6 +13,11 @@ public interface UserService {
 
     List<UserDto> findByUsername(IdentityProvider provider, String username);
 
+    /** Includes users restricted to this tournament as well as externally available users. */
+    List<UserDto> findByUsername(IdentityProvider provider, String username, UUID tournamentId);
+
     /** Finds all users with this exact surname, ignoring case and surrounding spaces. */
     List<UserDto> findBySurname(String surname);
+
+    List<UserDto> findBySurname(String surname, UUID tournamentId);
 }

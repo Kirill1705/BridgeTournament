@@ -16,7 +16,8 @@ public class SportCategoryRegisterState implements SessionState<RegisterStateDat
     public void sendInfo(TelegramClient client, long chatId, RegisterStateData data) throws TelegramApiException {
         SendMessage message = SendMessage.builder()
                 .chatId(chatId)
-                .text("Введите ваш спортивный разряд от -5 до 5. Если не хотите указывать, напишите -")
+                .text((data.isPartner() ? "Введите спортивный разряд партнёра" : "Введите ваш спортивный разряд")
+                        + " от -5 до 5. Если не хотите указывать, напишите -")
                 .build();
         client.execute(message);
     }

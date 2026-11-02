@@ -7,6 +7,11 @@ public record UserDto(
         String username,
         String name,
         String surname,
-        Double sportCategory
+        Double sportCategory,
+        boolean externallyAvailable,
+        UUID scopeTournamentId
 ) {
+    public UserDto(UUID id, String username, String name, String surname, Double sportCategory) {
+        this(id, username, name, surname, sportCategory, true, null);
+    }
 }
