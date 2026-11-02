@@ -8,6 +8,7 @@ import org.telegram.telegrambots.meta.api.objects.InputFile;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 import thor.bridge_tournament.core.port.input.TournamentResultService;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
@@ -33,9 +34,12 @@ public class GetTournamentProtocolsHandler implements CommandHandler {
     @Override
     public Optional<UserSession> handle(Update update, TelegramClient client, UUID userId) throws TelegramApiException {
         long chatId = TelegramUtils.getChatId(update);
-        var protocols = service.getProtocols(userId);
+        var protocols = service.getProtocols(userId).stream()
+                .filter(protocol -> protocol.protocol().keySet().stream()
+                        .anyMatch(entry -> entry.status() == BoardEntryStatus.APPROVED))
+                .toList();
         if (protocols.isEmpty()) {
-            TournamentMessages.send(client, chatId, "В вашем текущем турнире пока нет сдач для протокола.");
+            TournamentMessages.send(client, chatId, "В вашем текущем турнире пока нет сдач с утверждёнными результатами для протокола.");
             return Optional.empty();
         }
         var file = creator.create(protocols);

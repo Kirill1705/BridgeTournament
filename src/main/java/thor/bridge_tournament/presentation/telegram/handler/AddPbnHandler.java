@@ -29,7 +29,7 @@ public class AddPbnHandler implements CommandHandler {
     public Optional<UserSession> handle(Update update, TelegramClient client, UUID userId) {
         try {
             TournamentMessages.send(client, TelegramUtils.getChatId(update),
-                    "Пришлите .pbn с раскладами для текущего турнира судьи. В FINISHED существующие расклады сохраняются. Отмена: /cancel.");
+                    "Пришлите .pbn с раскладами и таблицами взяток для текущего турнира судьи. В FINISHED заполняются только отсутствующие данные. Отмена: /cancel.");
         } catch (org.telegram.telegrambots.meta.exceptions.TelegramApiException error) {
             throw new RuntimeException(error);
         }

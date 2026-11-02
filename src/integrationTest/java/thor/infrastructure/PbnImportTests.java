@@ -84,9 +84,9 @@ class PbnImportTests {
 
     @ParameterizedTest
     @EnumSource(TournamentStatus.class)
-    void importsIntersectionAndReplacesExistingDealsExceptInFinishedTournaments(TournamentStatus status) {
-        assertEquals(1, deals.addPbn(td, firstFile));
-        assertEquals(1, deals.addPbn(td, secondFile.replace("[Board \"24\"]", "[Board \"124\"]")
+    void importsMissingBoardsAndReplacesExistingDealsExceptInFinishedTournaments(TournamentStatus status) {
+        assertEquals(16, deals.addPbn(td, firstFile));
+        assertEquals(8, deals.addPbn(td, secondFile.replace("[Board \"24\"]", "[Board \"124\"]")
                 .replace("[Board \"25\"]", "[Board \"125\"]")));
         var oldFirst = repository.getById(ids.get(1)).orElseThrow();
         var old23 = repository.getById(ids.get(23)).orElseThrow().deal();
@@ -95,17 +95,31 @@ class PbnImportTests {
         if (status == TournamentStatus.FINISHED) tournaments.finishTournament(td);
         boolean finished = status == TournamentStatus.FINISHED;
 
-        assertEquals(finished ? 0 : 1, deals.addPbn(td, firstFile.replace("[Deal \"N:", "[Deal \"E:")));
+        assertEquals(finished ? 0 : 16, deals.addPbn(td, firstFile.replace("[Deal \"N:", "[Deal \"E:")));
         var updated = repository.getById(ids.get(1)).orElseThrow();
         assertEquals(oldFirst.dealer(), updated.dealer());
         assertEquals(oldFirst.vulnerable(), updated.vulnerable());
         assertEquals(oldFirst.deal().hands().get(finished ? "N" : "W"), updated.deal().hands().get("N"));
-        assertEquals(finished ? 2 : 3, deals.addPbn(td, secondFile.replace("[Deal \"S:", "[Deal \"N:")));
+        assertEquals(finished ? 2 : 8, deals.addPbn(td, secondFile.replace("[Deal \"S:", "[Deal \"N:")));
         assertEquals(finished, old23.equals(repository.getById(ids.get(23)).orElseThrow().deal()));
         assertNotNull(repository.getById(ids.get(24)).orElseThrow().deal());
         assertNotNull(repository.getById(ids.get(25)).orElseThrow().deal());
         assertNull(repository.getById(ids.get(99)).orElseThrow().deal());
-        assertEquals(finished ? 0 : 3, deals.addPbn(td, secondFile));
+        assertEquals(finished ? 0 : 8, deals.addPbn(td, secondFile));
+    }
+
+    @Test
+    void emptyFreeTournamentImportsBoardsBeforeStartAndRepeatImportKeepsTheirIds() {
+        tournaments.createTournament(td, null, "MP", "PBN до старта", null, false);
+        UUID emptyTournament = current.getTournamentIdByTd(td).orElseThrow();
+        assertTrue(repository.getBoardsForTournament(emptyTournament).isEmpty());
+        assertEquals(16, deals.addPbn(td, firstFile));
+        var imported = repository.getBoardsForTournament(emptyTournament);
+        assertEquals(IntStream.rangeClosed(1, 16).boxed().toList(), imported.stream().map(BoardDto::number).sorted().toList());
+        assertTrue(imported.stream().allMatch(board -> board.deal() != null && board.doubleDummy() != null));
+        assertEquals(16, deals.addPbn(td, firstFile));
+        assertEquals(Set.copyOf(imported), Set.copyOf(repository.getBoardsForTournament(emptyTournament)));
+        assertTrue(results.getProtocols(td).stream().allMatch(protocol -> protocol.protocol().isEmpty()));
     }
 
     @Test
@@ -115,8 +129,8 @@ class PbnImportTests {
         settings.setSetting(east, SettingKey.REQUEST_RESULT_CONFIRMATION.name(), "true");
         var draft = entries.addTournamentBoardEntryForPlayer(north, 23, invalidLead, east, PairSide.NS);
         assertEquals(BoardEntryStatus.DRAFT, draft.status());
-        assertEquals(1, deals.addPbn(td, firstFile));
-        assertEquals(3, deals.addPbn(td, secondFile));
+        assertEquals(16, deals.addPbn(td, firstFile));
+        assertEquals(8, deals.addPbn(td, secondFile));
         assertEquals(1, results.getProtocols(td).stream().flatMap(protocol -> protocol.protocol().keySet().stream()).count());
         assertEquals(BoardEntryConfirmationOutcome.APPROVED, approvals.confirm(east, draft.entryId(), draft.revision()));
         assertEquals(2, results.getProtocols(td).stream().flatMap(protocol -> protocol.protocol().keySet().stream()).count());
@@ -147,6 +161,7 @@ class PbnImportTests {
         UUID outsider = user();
         current.switchTd(tournament, outsider);
         assertThrows(DomainValidationException.class, () -> deals.addPbn(outsider, firstFile));
+        assertEquals(5, repository.getBoardsForTournament(tournament).size());
         assertTrue(repository.getBoardsForTournament(tournament).stream().allMatch(board -> board.deal() == null));
     }
 
@@ -161,8 +176,42 @@ class PbnImportTests {
         statistics.clear();
         var protocols = results.getProtocols(td);
         assertEquals(16, protocols.stream().filter(protocol -> protocol.board().deal() != null).count());
+        assertEquals(16, protocols.stream().filter(protocol -> protocol.board().doubleDummy() != null).count());
+        assertTrue(protocols.stream().flatMap(protocol -> protocol.protocol().keySet().stream())
+                .allMatch(entry -> entry.board().doubleDummy() != null));
         assertEquals(16, protocols.stream().flatMap(protocol -> protocol.protocol().keySet().stream()).count());
         assertTrue(statistics.getPrepareStatementCount() <= 7, "Loading sixteen deals must not query each board separately: " + statistics.getPrepareStatementCount());
+    }
+
+    @Test
+    void optionalAnalysisIsSavedWithStandaloneBoardsAndChangedDealsClearStaleTables() {
+        int standaloneId = boards.addBoard(1, firstFile);
+        var standaloneBoard = repository.getById(standaloneId).orElseThrow();
+        assertEquals(9, standaloneBoard.doubleDummy().tricks().get("N").hearts());
+        assertEquals(16, deals.addPbn(td, firstFile));
+        var original = repository.getById(ids.get(1)).orElseThrow();
+        String withoutAnalysis = firstFile.replaceAll("\\[Ability[^]]*]", "");
+        assertEquals(16, deals.addPbn(td, withoutAnalysis));
+        assertEquals(original.doubleDummy(), repository.getById(ids.get(1)).orElseThrow().doubleDummy());
+        assertEquals(16, deals.addPbn(td, withoutAnalysis.replace("[Deal \"N:", "[Deal \"E:")));
+        var changed = repository.getById(ids.get(1)).orElseThrow();
+        assertNotEquals(original.deal(), changed.deal());
+        assertNull(changed.doubleDummy());
+        tournaments.startTournament(td);
+        tournaments.setPreliminaryResultsStatus(td);
+        tournaments.finishTournament(td);
+        String analysis = "[Board \"1\"][DoubleDummyTricks \"0123456789abcd012345\"]";
+        assertEquals(1, deals.addPbn(td, analysis));
+        var filled = repository.getById(ids.get(1)).orElseThrow();
+        assertEquals(changed.deal(), filled.deal());
+        assertNotNull(filled.doubleDummy());
+        assertEquals(0, deals.addPbn(td, analysis.replace("01234", "11234")));
+        assertEquals(filled, repository.getById(ids.get(1)).orElseThrow());
+        assertEquals(0, deals.addPbn(td, firstFile));
+        assertEquals(filled, repository.getById(ids.get(1)).orElseThrow());
+        assertEquals(1, deals.addPbn(td, analysis.replace("Board \"1\"", "Board \"99\"")));
+        assertNull(repository.getById(ids.get(99)).orElseThrow().deal());
+        assertNotNull(repository.getById(ids.get(99)).orElseThrow().doubleDummy());
     }
 
     @Test
@@ -176,6 +225,8 @@ class PbnImportTests {
         var imported = repository.getBoardsForTournament(movingTournament);
         assertTrue(imported.stream().allMatch(board -> board.deal() != null));
         assertEquals(created.stream().map(BoardDto::id).sorted().toList(), imported.stream().map(BoardDto::id).sorted().toList());
+        assertEquals(0, deals.addPbn(td, secondFile));
+        assertEquals(Set.copyOf(imported), Set.copyOf(repository.getBoardsForTournament(movingTournament)));
         tournaments.addPair(td, north, user());
         tournaments.addPair(td, east, user());
         movements.addMovement(new MovementDto("howell", 1, 2, List.of(new MovementBodyNode(1, 2, 1, 1, 0))));

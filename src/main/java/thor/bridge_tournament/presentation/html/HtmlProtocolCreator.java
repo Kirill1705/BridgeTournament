@@ -5,6 +5,7 @@ import org.jsoup.nodes.Element;
 import org.springframework.stereotype.Component;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
+import thor.bridge_tournament.core.port.dto.board.DoubleDummyDto;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
@@ -98,6 +99,7 @@ public class HtmlProtocolCreator {
         var rows = protocol.entrySet().stream().filter(row -> row.getKey().status() == BoardEntryStatus.APPROVED).toList();
         Element boardElement = document.body().appendElement("div").addClass("board-card");
         if (board.deal() != null) boardElement.addClass("has-deal");
+        if (board.doubleDummy() != null) boardElement.addClass("has-analysis");
         Element information = boardElement.appendElement("aside").addClass("board-info");
         information.appendElement("h2").text("Сдача " + board.number());
         Element metadata = information.appendElement("dl");
@@ -112,6 +114,7 @@ public class HtmlProtocolCreator {
         });
         addMetadata(metadata, "Подсчёт", countType.equalsIgnoreCase("MP") ? "MP (%)" : countType);
         if (board.deal() != null) createDeal(information, board);
+        if (board.doubleDummy() != null) createDoubleDummy(information, board.doubleDummy());
         Element tableContainer = boardElement.appendElement("div").addClass("protocol-table");
         if (rows.isEmpty()) {
             tableContainer.appendElement("p").addClass("empty-protocol").text("Результаты этой сдачи ещё не введены.");
@@ -161,6 +164,27 @@ public class HtmlProtocolCreator {
             label.appendElement("strong").appendElement("u").text(direction);
         } else {
             label.text(direction);
+        }
+    }
+
+    private void createDoubleDummy(Element information, DoubleDummyDto analysis) {
+        information.appendElement("p").addClass("double-dummy-title").text("Взятки на открытых картах");
+        var container = information.appendElement("div").addClass("double-dummy");
+        for (var sides : List.of(List.of("N", "S"), List.of("E", "W"))) {
+            var table = container.appendElement("table").addClass("double-dummy-table");
+            var header = table.appendElement("thead").appendElement("tr");
+            header.appendElement("th");
+            header.appendElement("th").text("БК");
+            for (String suit : List.of("S", "H", "D", "C")) appendSuits(header.appendElement("th"), suit);
+            var body = table.appendElement("tbody");
+            for (String side : sides) {
+                var row = body.appendElement("tr").attr("data-direction", side);
+                row.appendElement("th").attr("scope", "row").text(side);
+                var value = analysis.tricks().get(side);
+                for (int tricks : List.of(value.noTrump(), value.spades(), value.hearts(), value.diamonds(), value.clubs())) {
+                    row.appendElement("td").text(String.valueOf(tricks));
+                }
+            }
         }
     }
 
@@ -250,9 +274,9 @@ public class HtmlProtocolCreator {
                         ".board-info h2 { margin: 0 0 16px; font-size: 20px; overflow-wrap: anywhere; }" +
                         ".board-info dl { margin: 0; } .board-info dt { margin-top: 12px; color: #666; font-size: 11px; }" +
                         ".board-info dd { margin: 4px 0 0; font-weight: bold; font-size: 14px; }" +
-                        ".board-card.has-deal { grid-template-columns: 340px minmax(0, 1fr); }" +
+                        ".board-card.has-deal, .board-card.has-analysis { grid-template-columns: 340px minmax(0, 1fr); }" +
                         ".protocol-table { min-width: 0; overflow-x: auto; } .empty-protocol { color: #666; padding: 12px 0; }" +
-                        "@media (max-width: 700px) { body { padding: 8px; } .board-card, .board-card.has-deal { grid-template-columns: 1fr; gap: 12px; padding: 12px; } .board-info dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; } .board-info dt, .board-info dd { margin: 0; } }" +
+                        "@media (max-width: 700px) { body { padding: 8px; } .board-card, .board-card.has-deal, .board-card.has-analysis { grid-template-columns: 1fr; gap: 12px; padding: 12px; } .board-info dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; } .board-info dt, .board-info dd { margin: 0; } }" +
                         ".top-section { display: flex; justify-content: space-between; margin-bottom: 15px; font-weight: bold; }" +
                         ".hands-grid { display: grid; grid-template-columns: minmax(0, 1fr) 50px minmax(0, 1fr); gap: 8px 4px; align-items: center; margin-top: 18px; }" +
                         ".hand { font: 12px/1.5 monospace; white-space: nowrap; }" +
@@ -266,7 +290,12 @@ public class HtmlProtocolCreator {
                         ".results-table { min-width: 0; }" +
                         "th, td { border: 1px solid #ddd; padding: 6px; text-align: left; }" +
                         "th { background-color: #e6e6e6; font-weight: bold; }" +
-                        "tr:nth-child(even) { background-color: #fcfcfc; }"
+                        "tr:nth-child(even) { background-color: #fcfcfc; }" +
+                        ".double-dummy-title { margin: 18px 0 6px; font-size: 12px; }" +
+                        ".double-dummy { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }" +
+                        ".double-dummy-table { min-width: 0; font-size: 11px; }" +
+                        ".double-dummy-table th, .double-dummy-table td { padding: 3px 2px; text-align: center; border-color: #b8ceb8; }" +
+                        ".double-dummy-table th { background-color: #e8f3e8; }"
         );
         return style;
     }

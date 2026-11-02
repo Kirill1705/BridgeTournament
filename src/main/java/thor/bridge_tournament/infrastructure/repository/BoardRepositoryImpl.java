@@ -4,9 +4,10 @@ import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
-import thor.bridge_tournament.core.port.dto.board.DealDto;
+import thor.bridge_tournament.core.port.dto.board.BoardDetailsDto;
 import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import jakarta.persistence.EntityManager;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
 import thor.bridge_tournament.infrastructure.jpa.repository.BoardJpaRepository;
@@ -53,12 +54,22 @@ public class BoardRepositoryImpl implements BoardRepository {
 
     @Override
     @Transactional
-    public void saveDeals(Map<Integer, DealDto> deals) {
-        if (deals.isEmpty()) return;
+    public void saveDetails(Map<Integer, BoardDetailsDto> details) {
+        if (details.isEmpty()) return;
         entityManager.flush();
-        var rows = new java.util.ArrayList<Object[]>();
-        deals.forEach((id, deal) -> deal.hands().forEach((side, hand) -> rows.add(new Object[]{id, side, hand})));
-        jdbc.batchUpdate("INSERT INTO board_hands(board_id,direction,cards) VALUES (?,?,?) ON CONFLICT (board_id,direction) DO UPDATE SET cards=EXCLUDED.cards", rows);
+        var hands = new java.util.ArrayList<Object[]>();
+        var tricks = new java.util.ArrayList<Object[]>();
+        details.forEach((id, data) -> {
+            if (data.deal() != null) data.deal().hands().forEach((side, hand) -> hands.add(new Object[]{id, side, hand}));
+            if (data.doubleDummy() != null) data.doubleDummy().tricks().forEach((side, value) -> tricks.add(new Object[]{
+                    id, side, value.clubs(), value.diamonds(), value.hearts(), value.spades(), value.noTrump()}));
+        });
+        var parameters = Map.of("boards", details.keySet());
+        var named = new NamedParameterJdbcTemplate(jdbc);
+        named.update("DELETE FROM board_hands WHERE board_id IN (:boards)", parameters);
+        named.update("DELETE FROM board_double_dummy WHERE board_id IN (:boards)", parameters);
+        if (!hands.isEmpty()) jdbc.batchUpdate("INSERT INTO board_hands(board_id,direction,cards) VALUES (?,?,?)", hands);
+        if (!tricks.isEmpty()) jdbc.batchUpdate("INSERT INTO board_double_dummy(board_id,direction,clubs,diamonds,hearts,spades,no_trump) VALUES (?,?,?,?,?,?,?)", tricks);
         entityManager.clear();
     }
 }

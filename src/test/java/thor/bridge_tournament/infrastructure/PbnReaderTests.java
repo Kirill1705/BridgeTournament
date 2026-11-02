@@ -6,6 +6,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import thor.bridge_tournament.core.domain.board.Direction;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.mapping.DealMapper;
+import thor.bridge_tournament.core.mapping.DoubleDummyMapper;
+import thor.bridge_tournament.core.port.dto.board.DoubleDummyDto;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,16 +25,73 @@ class PbnReaderTests {
         var boards = reader.read(Files.readString(Path.of("src/test/resources/pbn", name)));
         assertEquals(name.equals("deals-1-16.pbn") ? 16 : 8, boards.size());
         boards.values().forEach(dto -> {
-            var deal = DealMapper.fromDto(dto);
+            var deal = DealMapper.fromDto(dto.deal());
             assertEquals(52, deal.hands().values().stream().flatMap(hand -> hand.cards().stream()).distinct().count());
-            assertEquals(dto, DealMapper.toDto(deal));
+            assertEquals(dto.deal(), DealMapper.toDto(deal));
+            assertEquals(dto.doubleDummy(), DoubleDummyMapper.toDto(DoubleDummyMapper.fromDto(dto.doubleDummy())));
         });
         if (name.equals("deals-23-30.pbn")) {
-            assertEquals("QJ3.Q82.AQJ86.84", boards.get(23).hands().get("S"));
-            assertEquals("98.T5.KT754.7632", boards.get(23).hands().get("N"));
-            assertEquals("JT6.Q82.AQ76.K87", boards.get(24).hands().get("W"));
-            assertEquals("KJ9.AQJ4.KQ.AK97", boards.get(26).hands().get("E"));
-        } else assertEquals("K52..9876.AKT864", boards.get(10).hands().get("W"));
+            assertEquals("QJ3.Q82.AQJ86.84", boards.get(23).deal().hands().get("S"));
+            assertEquals("98.T5.KT754.7632", boards.get(23).deal().hands().get("N"));
+            assertEquals("JT6.Q82.AQ76.K87", boards.get(24).deal().hands().get("W"));
+            assertEquals("KJ9.AQJ4.KQ.AK97", boards.get(26).deal().hands().get("E"));
+            assertEquals(new DoubleDummyDto.TricksDto(3, 7, 2, 2, 3), boards.get(23).doubleDummy().tricks().get("N"));
+            assertEquals(new DoubleDummyDto.TricksDto(10, 6, 11, 11, 8), boards.get(23).doubleDummy().tricks().get("E"));
+        } else {
+            assertEquals("K52..9876.AKT864", boards.get(10).deal().hands().get("W"));
+            assertEquals(new DoubleDummyDto.TricksDto(5, 6, 9, 9, 7), boards.get(1).doubleDummy().tricks().get("N"));
+        }
+    }
+
+    @Test
+    void standardTableAndCompactExtensionIndependentlyDecodeTheSameActualFile() throws Exception {
+        String pbn = Files.readString(Path.of("src/test/resources/pbn/deals-23-30.pbn"));
+        var compactOnly = reader.read(pbn.replaceAll("(?s)\\[OptimumResultTable[^]]*].*?(?=\\[|\\z)", ""));
+        var tableOnly = reader.read(pbn.replaceAll("\\[DoubleDummyTricks[^]]*]", ""));
+        assertEquals(reader.read(pbn), compactOnly);
+        assertEquals(compactOnly, tableOnly);
+    }
+
+    @Test
+    void tablesHonorColumnNamesFormattingQuotedExtrasArbitraryRowOrderAndAllDeclarers() {
+        String encoded = "0123456789abcd012345";
+        var rows = new java.util.ArrayList<String>();
+        var sides = List.of("N", "S", "E", "W");
+        var strains = List.of("NT", "S", "H", "D", "C");
+        for (int side = 0; side < 4; side++) {
+            for (int strain = 0; strain < 5; strain++) {
+                rows.add(Character.digit(encoded.charAt(side * 5 + strain), 16) + " " + sides.get(side)
+                        + " " + strains.get(strain) + " \"extra column\"");
+            }
+        }
+        java.util.Collections.reverse(rows);
+        var table = reader.read("[Board \"1\"][OptimumResultTable \"+Result\\2R;Declarer;Denomination\\2R;Note\"]\n"
+                + String.join(" ", rows)).get(1);
+        var compact = reader.read("[Board \"1\"][DoubleDummyTricks \"" + encoded + "\"]").get(1);
+        assertEquals(compact, table);
+        assertNull(table.deal());
+        assertEquals(new DoubleDummyDto.TricksDto(0, 13, 12, 11, 10), table.doubleDummy().tricks().get("E"));
+        assertEquals(new DoubleDummyDto.TricksDto(9, 8, 7, 6, 5), table.doubleDummy().tricks().get("S"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"N NT ?", "N NT 0", "N NT -"})
+    void incompleteOptionalTablesDoNotInventTrickCountsOrDiscardTheDeal(String row) {
+        var board = reader.read("[Board \"1\"][Deal \"N:" + DEAL
+                + "\"][OptimumResultTable \"Declarer;Denomination;Result\"]\n" + row).get(1);
+        assertNotNull(board.deal());
+        assertNull(board.doubleDummy());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"[Ability \"N:7996F\"]", "[Ability \"Q:79965\"]", "[DoubleDummyTricks \"0123\"]",
+            "[DoubleDummyTricks \"0123456789abcd01234f\"]",
+            "[OptimumResultTable \"Declarer;Denomination;Result\"] N NT 14",
+            "[OptimumResultTable \"Declarer;Denomination;Result\"] N XX 3",
+            "[OptimumResultTable \"Declarer;Denomination;Result\"] N NT",
+            "[DoubleDummyTricks \"0123456789abcd012345\"][OptimumResultTable \"Declarer;Denomination;Result\"] N NT 1"})
+    void invalidOrContradictoryOptionalDataIsRejected(String analysis) {
+        assertThrows(DomainValidationException.class, () -> reader.read("[Board \"1\"][Deal \"N:" + DEAL + "\"]" + analysis));
     }
 
     @Test
@@ -64,7 +123,7 @@ class PbnReaderTests {
 
     @Test
     void openingLeaderIsClockwiseFromDeclarerAndReadingOldEntriesDoesNotValidateTheirLead() {
-        var deal = DealMapper.fromDto(reader.read("[Board \"1\"][Deal \"N:" + DEAL + "\"]").get(1));
+        var deal = DealMapper.fromDto(reader.read("[Board \"1\"][Deal \"N:" + DEAL + "\"]").get(1).deal());
         for (var declarer : Direction.values()) {
             var leader = Direction.values()[(declarer.ordinal() + 1) % 4];
             var lead = deal.hands().get(leader).cards().iterator().next();

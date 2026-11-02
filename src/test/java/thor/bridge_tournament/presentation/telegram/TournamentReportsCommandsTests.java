@@ -10,8 +10,10 @@ import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
+import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
+import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentResultsDto;
@@ -45,7 +47,7 @@ class TournamentReportsCommandsTests {
     void reportUsesAuthorsUuidReadsOnceAndDeletesTemporaryFileEvenWhenDeliveryFails(String command, boolean failDelivery) throws Exception {
         var report = new TournamentResultsDto(new TournamentDto(UUID.randomUUID(), author, List.of(author), "MP", 8, 4,
                 "Club", TournamentStatus.PRELIMINARY_RESULTS, true), List.of());
-        var protocols = List.of(new TournamentProtocolDto(new BoardDto(1, 1, "N", "NO_ONE"), Map.of(), "IMP"));
+        var protocols = List.of(protocol(1, BoardEntryStatus.APPROVED));
         var file = Files.createTempFile(directory, "report-", ".html").toFile();
         when(results.getResults(author)).thenReturn(report);
         when(results.getProtocols(author)).thenReturn(protocols);
@@ -79,13 +81,33 @@ class TournamentReportsCommandsTests {
         verifyNoMoreInteractions(results, creator);
     }
 
-    @Test
-    void emptyTournamentProtocolsExplainAbsenceWithoutCreatingOrSendingFile() throws Exception {
-        when(results.getProtocols(author)).thenReturn(List.of());
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void emptyOrUnplayedTournamentProtocolsExplainAbsenceWithoutCreatingOrSendingFile(boolean hasBoards) throws Exception {
+        when(results.getProtocols(author)).thenReturn(hasBoards ? List.of(protocol(1, null), protocol(2, BoardEntryStatus.DRAFT)) : List.of());
         assertTrue(new GetTournamentProtocolsHandler(results, creator).handle(message("/tournamentprotocols"), client, author).isEmpty());
         verifyNoInteractions(creator);
         verify(client, never()).execute(any(SendDocument.class));
         verify(client).execute(argThat((SendMessage sent) -> sent.getText().contains("пока нет сдач")));
+    }
+
+    @Test
+    void reportOmitsEmptyAndDraftOnlyBoardsAndCountsOnlyPlayedBoards() throws Exception {
+        var played = protocol(7, BoardEntryStatus.APPROVED);
+        when(results.getProtocols(author)).thenReturn(List.of(protocol(1, null), played, protocol(2, BoardEntryStatus.DRAFT)));
+        var file = Files.createTempFile(directory, "played-", ".html").toFile();
+        when(creator.create(List.of(played))).thenReturn(file);
+        new GetTournamentProtocolsHandler(results, creator).handle(message("/tournamentprotocols"), client, author);
+        verify(creator).create(List.of(played));
+        verify(client).execute(argThat((SendDocument sent) -> sent.getCaption().equals("Протоколы текущего турнира. Сдач: 1")));
+        assertFalse(file.exists());
+    }
+
+    private TournamentProtocolDto protocol(int number, BoardEntryStatus status) {
+        var board = new BoardDto(number, number, "N", "NO_ONE");
+        var rows = status == null ? Map.<BoardEntryDto, Double>of() : Map.of(new BoardEntryDto(UUID.randomUUID(), board,
+                null, null, null, "pass", null, null, 0, 0, status, 1), 0d);
+        return new TournamentProtocolDto(board, rows, "IMP");
     }
 
     @ParameterizedTest

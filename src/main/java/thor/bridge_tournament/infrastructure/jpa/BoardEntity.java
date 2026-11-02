@@ -32,4 +32,9 @@ public class BoardEntity extends BaseEntity {
     @MapKeyColumn(name = "direction", length = 1)
     @Column(name = "cards", nullable = false, length = 16)
     private Map<String, String> hands = new HashMap<>();
+
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "board_double_dummy", joinColumns = @JoinColumn(name = "board_id"))
+    @MapKeyColumn(name = "direction", length = 1)
+    private Map<String, DoubleDummyTricksEntity> doubleDummy = new HashMap<>();
 }

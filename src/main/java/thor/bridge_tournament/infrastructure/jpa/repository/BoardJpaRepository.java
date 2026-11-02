@@ -13,14 +13,14 @@ import java.util.UUID;
 
 public interface BoardJpaRepository extends JpaRepository<BoardEntity, Integer> {
     @Override
-    @EntityGraph(attributePaths = "hands")
+    @EntityGraph(attributePaths = {"hands", "doubleDummy"})
     Optional<BoardEntity> findById(Integer id);
 
-    @EntityGraph(attributePaths = "hands")
+    @EntityGraph(attributePaths = {"hands", "doubleDummy"})
     @Query("SELECT b FROM BoardEntity b WHERE b.removed = false AND b.id IN (SELECT tb.id.boardId FROM TournamentBoardEntity tb WHERE tb.id.tournamentId = :tournamentId)")
     List<BoardEntity> getAllTournamentBoards(UUID tournamentId);
 
-    @EntityGraph(attributePaths = "hands")
+    @EntityGraph(attributePaths = {"hands", "doubleDummy"})
     @Query("SELECT b FROM BoardEntity b WHERE b.removed = false AND b.number = :number AND b.id IN (SELECT tb.id.boardId FROM TournamentBoardEntity tb WHERE tb.id.tournamentId = :tournamentId)")
     Optional<BoardEntity> findTournamentBoard(UUID tournamentId, int number);
 
