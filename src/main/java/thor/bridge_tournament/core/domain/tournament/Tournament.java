@@ -111,8 +111,8 @@ public class Tournament {
     }
 
     public void checkPersonalResultsAvailable() {
-        if (status != TournamentStatus.PRELIMINARY_RESULTS) {
-            throw new DomainValidationException("Персональные результаты игроку доступны только в PRELIMINARY_RESULTS. Сейчас: " + status);
+        if (status != TournamentStatus.PRELIMINARY_RESULTS && status != TournamentStatus.FINISHED) {
+            throw new DomainValidationException("Персональные результаты игроку доступны после публикации предварительных результатов: PRELIMINARY_RESULTS или FINISHED. Сейчас: " + status);
         }
     }
 

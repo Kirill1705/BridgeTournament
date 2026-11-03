@@ -145,7 +145,7 @@ public class TelegramCommandMenu {
         if (resultsAvailable(player) || resultsAvailable(director)) {
             names.addAll(List.of("tournamentprotocols", "tournamentresults"));
         }
-        if (player != null && player.status() == TournamentStatus.PRELIMINARY_RESULTS) names.add("personalresults");
+        if (resultsAvailable(player)) names.add("personalresults");
         if (director != null) names.add("personalresultsbytd");
         if (director != null && director.withMovement()
                 && (director.status() == TournamentStatus.STARTED || director.status() == TournamentStatus.PRELIMINARY_RESULTS)) {

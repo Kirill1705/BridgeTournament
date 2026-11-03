@@ -83,7 +83,7 @@ class TournamentStatusTests {
         } else {
             assertThrows(DomainValidationException.class, tournament::checkEntryAllowed);
         }
-        if (status == TournamentStatus.PRELIMINARY_RESULTS) assertDoesNotThrow(tournament::checkPersonalResultsAvailable);
+        if (status == TournamentStatus.PRELIMINARY_RESULTS || status == TournamentStatus.FINISHED) assertDoesNotThrow(tournament::checkPersonalResultsAvailable);
         else assertThrows(DomainValidationException.class, tournament::checkPersonalResultsAvailable);
     }
 
