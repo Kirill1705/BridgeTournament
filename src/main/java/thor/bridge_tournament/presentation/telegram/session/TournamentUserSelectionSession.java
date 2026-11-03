@@ -100,7 +100,7 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
                                     false, data.getRegistrationTournamentId()));
                         } else {
                             UUID partnerId = data.getAction() == Action.PAIR ? data.getSelected().getLast().id() : null;
-                            if (data.getTournament() != null) tournaments.joinTournament(data.getTournament().id(), userId, partnerId);
+                            if (data.getRegistrationTournamentId() != null) tournaments.joinTournament(data.getRegistrationTournamentId(), userId, partnerId);
                             else if (partnerId == null) tournaments.addPlayer(data.getDirector().id(), userId);
                             else tournaments.addPair(data.getDirector().id(), userId, partnerId);
                         }
