@@ -42,7 +42,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class TelegramCommandMenuTests {
-    private static final List<String> DIRECTOR = List.of("addtournamententrybytd", "tournamentresults", "tournamentprotocols",
+    private static final List<String> DIRECTOR = List.of("addtournamententrybytd", "tournamentresults", "tournamentprotocols", "personalresultsbytd",
             "help", "settings", "addtd", "addtournamentpair", "movementcardbytd", "finishtournament", "preliminaryresults",
             "removeplayer", "starttournament", "addpbn");
     private static final List<String> IDLE = List.of("help", "settings", "joinwithoutpartner", "join", "create");
@@ -135,6 +135,7 @@ class TelegramCommandMenuTests {
     void publishedPlayerResultsAreCombinedWithIdleCommands(TournamentStatus status, boolean movement) {
         var expected = new ArrayList<>(List.of("tournamentresults", "tournamentprotocols", "help", "settings", "joinwithoutpartner", "join", "create"));
         if (status == TournamentStatus.PRELIMINARY_RESULTS) {
+            expected.add(2, "personalresults");
             expected.addFirst("fix");
             expected.addFirst("addtournamententry");
             if (!movement) expected.add("leave");
@@ -183,9 +184,10 @@ class TelegramCommandMenuTests {
 
     @Test
     void finishedDirectorRoleDoesNotHideAnActivePlayerRoleAndItsResults() {
-        assertEquals(List.of("addtournamententry", "fix", "tournamentresults", "tournamentprotocols", "help", "settings", "leave", "addpbn"),
+        assertEquals(List.of("addtournamententry", "fix", "tournamentresults", "tournamentprotocols", "personalresultsbytd", "help", "settings", "leave", "addpbn"),
                 TelegramCommandMenu.commandNames(context(tournament(TournamentStatus.STARTED, false), tournament(TournamentStatus.FINISHED, false))));
         var expected = new ArrayList<>(DIRECTOR);
+        expected.add(expected.indexOf("personalresultsbytd"), "personalresults");
         expected.addFirst("fix");
         expected.addFirst("addtournamententry");
         assertEquals(expected, TelegramCommandMenu.commandNames(context(tournament(TournamentStatus.PRELIMINARY_RESULTS, true),

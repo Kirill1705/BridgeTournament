@@ -118,10 +118,12 @@ class TournamentTests {
                 .map(thor.bridge_tournament.core.port.dto.board.BoardEntryDto::id).toList());
         assertEquals(tournamentId, currentRepository.getTournamentIdByPlayer(extraFirst).orElseThrow());
         tournaments.setPreliminaryResultsStatus(td);
-        assertThrows(DomainValidationException.class, () -> tournaments.addTournamentDirector(td, user("lateDirector")));
+        tournaments.addTournamentDirector(td, user("lateDirector"));
         assertThrows(DomainValidationException.class, () -> tournaments.removePlayer(anotherDirector, single));
-        assertThrows(DomainValidationException.class, () -> tournaments.addPlayer(td, user("lateSingle")));
-        assertThrows(DomainValidationException.class, () -> tournaments.addPair(td, user("lateFirst"), user("lateSecond")));
+        tournaments.addPlayer(td, user("lateSingle"));
+        tournaments.addPair(td, user("lateFirst"), user("lateSecond"));
+        tournaments.removePlayer(td, user("lateFirst"));
+        assertThrows(DomainValidationException.class, () -> tournaments.joinTournament(tournamentId, user("selfJoin"), null));
         tournaments.finishTournament(td);
         assertThrows(DomainValidationException.class, () -> tournaments.addPlayer(td, user("afterFinish")));
     }
@@ -145,10 +147,11 @@ class TournamentTests {
         entityManager.clear();
         assertThrows(DomainValidationException.class, () -> tournaments.startTournament(td));
         assertEquals(1, movements.getMovementCard(player).size(), "Repeated start must not duplicate meetings");
-        assertThrows(DomainValidationException.class, () -> tournaments.addPlayer(td, user("lateMovingPlayer")));
-        assertThrows(DomainValidationException.class, () -> tournaments.addPair(td, user("lateMovingFirst"), user("lateMovingSecond")));
-        assertThrows(DomainValidationException.class, () -> tournaments.addTournamentDirector(td, user("lateMovingDirector")));
-        assertThrows(DomainValidationException.class, () -> tournaments.removePlayer(td, player));
+        tournaments.addPlayer(td, user("lateMovingPlayer"));
+        tournaments.addPair(td, user("lateMovingFirst"), user("lateMovingSecond"));
+        tournaments.addTournamentDirector(td, user("lateMovingDirector"));
+        tournaments.removePlayer(td, user("lateMovingFirst"));
+        assertThrows(DomainValidationException.class, () -> tournaments.joinTournament(tournamentId, user("selfMovingJoin"), null));
         assertThrows(DomainValidationException.class, () -> results.getProtocols(player));
         var raw = new RawBoardEntry("4S", "N", "CK", 0);
         var saved = entries.addTournamentBoardEntryForPlayer(player, 1, raw, null);
@@ -158,6 +161,10 @@ class TournamentTests {
         assertEquals(TournamentStatus.PRELIMINARY_RESULTS, results.getResults(player).tournament().status());
         assertEquals(2, results.getProtocols(player).size());
         assertThrows(DomainValidationException.class, () -> tournaments.setPreliminaryResultsStatus(td));
+        tournaments.addPair(td, user("preliminaryFirst"), user("preliminarySecond"));
+        tournaments.addTournamentDirector(td, user("preliminaryDirector"));
+        tournaments.removePlayer(td, user("preliminaryFirst"));
+        assertEquals(1, movements.getMovementCard(player).size(), "Editing participants must not rebuild movement");
         // Publication must keep correction open until FINISHED.
         assertEquals(saved.entryId(), entries.addTournamentBoardEntryForPlayer(player, 1, raw, null).entryId());
         tournaments.finishTournament(td);

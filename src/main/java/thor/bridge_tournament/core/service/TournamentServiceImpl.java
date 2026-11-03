@@ -94,6 +94,7 @@ public class TournamentServiceImpl implements TournamentService {
             if (!tournament.getTds().contains(ownerId)) {
                 throw new DomainValidationException("Добавлять игроков может только судья турнира");
             }
+            tournament.checkParticipantsCanBeChanged();
             addPlayer(tournament, playerId);
         });
     }
@@ -105,6 +106,7 @@ public class TournamentServiceImpl implements TournamentService {
             if (!tournament.getTds().contains(ownerId)) {
                 throw new DomainValidationException("Добавлять пары может только судья турнира");
             }
+            tournament.checkParticipantsCanBeChanged();
             addPair(tournament, initiatorId, partnerId);
         });
     }
@@ -149,7 +151,6 @@ public class TournamentServiceImpl implements TournamentService {
     }
 
     private void addPlayer(Tournament tournament, UUID playerId) {
-        tournament.checkPlayersCanBeAdded();
         var player = availablePlayer(playerId, tournament.getUuid());
         var repository = currentTournamentManager.getTournamentRepository();
         if (repository.getAllPlayerIds(tournament.getUuid()).contains(playerId)) {
@@ -185,7 +186,6 @@ public class TournamentServiceImpl implements TournamentService {
     }
 
     private void addPair(Tournament tournament, UUID initiatorId, UUID partnerId) {
-        tournament.checkPlayersCanBeAdded();
         if (initiatorId.equals(partnerId)) {
             throw new DomainValidationException("В паре должны быть два разных игрока");
         }

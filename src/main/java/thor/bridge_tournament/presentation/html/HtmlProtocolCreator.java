@@ -10,6 +10,7 @@ import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentResultsDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.PersonalTournamentResultsDto;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 
@@ -83,6 +84,51 @@ public class HtmlProtocolCreator {
             }
         }
         return writeDocument(document);
+    }
+
+    public File create(PersonalTournamentResultsDto results) {
+        String countType = CountType.valueOf(results.tournament().countType()).getFormatStandardName();
+        Document document = createDocument("Персональные результаты: " + results.tournament().name());
+        var report = document.body().appendElement("section").addClass("personal-report");
+        report.appendElement("h1").text(results.tournament().name() == null ? "Турнир" : results.tournament().name());
+        report.appendElement("h2").text(formatUser(results.pair().firstPlayer()) + " — " + formatUser(results.pair().secondPlayer()));
+        report.appendElement("p").text(results.tournament().status().getDisplayName() + ". " + countType
+                + " указаны для вашей оси; обычные очки — для NS.");
+        if (results.boards().isEmpty()) {
+            report.appendElement("p").addClass("empty-protocol").text("У пары пока нет утверждённых результатов.");
+        } else {
+            var table = report.appendElement("div").addClass("protocol-table").appendElement("table").addClass("personal-table");
+            var header = table.appendElement("thead").appendElement("tr");
+            for (String name : List.of("Сдача", "Ось", "Контракт", "Атака", "Результат", "Очки NS",
+                    countType.equals("MP") ? "MP (%)" : "IMP", "Соперники")) header.appendElement("th").text(name);
+            var body = table.appendElement("tbody");
+            for (var value : results.boards()) {
+                var entry = value.entry();
+                var row = body.appendElement("tr");
+                row.appendElement("td").text(String.valueOf(entry.board().number()));
+                row.appendElement("td").text(value.side().name());
+                var contract = row.appendElement("td");
+                appendSuits(contract, entry.contract());
+                if (entry.declarer() != null) contract.appendText(" " + entry.declarer());
+                appendSuits(row.appendElement("td"), entry.lead());
+                row.appendElement("td").text(convertResult(entry.result()));
+                row.appendElement("td").text((entry.points() > 0 ? "+" : "") + entry.points());
+                row.appendElement("td").text(formatPoints(value.duplicatePoints()));
+                row.appendElement("td").text(convertPair(value.opponents()));
+            }
+        }
+        if (results.result() != null) {
+            var summary = report.appendElement("dl").addClass("personal-summary");
+            if (countType.equals("IMP")) addMetadata(summary, "Сумма IMP за сдачи",
+                    formatPoints(results.boards().stream().mapToDouble(PersonalTournamentResultsDto.BoardResult::duplicatePoints).sum()));
+            addMetadata(summary, countType.equals("MP") ? "Средний MP (%)" : "Суммарный результат (IMP)", formatPoints(results.result().points()));
+            addMetadata(summary, "Место в турнире", String.valueOf(results.result().rank()));
+        }
+        return writeDocument(document);
+    }
+
+    private String formatPoints(double value) {
+        return String.format(Locale.ROOT, "%.2f", value == 0 ? 0d : value);
     }
 
     private Document createDocument(String title) {
@@ -295,7 +341,14 @@ public class HtmlProtocolCreator {
                         ".double-dummy { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }" +
                         ".double-dummy-table { min-width: 0; font-size: 11px; }" +
                         ".double-dummy-table th, .double-dummy-table td { padding: 3px 2px; text-align: center; border-color: #b8ceb8; }" +
-                        ".double-dummy-table th { background-color: #e8f3e8; }"
+                        ".double-dummy-table th { background-color: #e8f3e8; }" +
+                        ".personal-report { max-width: 1400px; margin: 0 auto; background: white; padding: 16px; border: 1px solid #ccc; }" +
+                        ".personal-report h1, .personal-report h2, .personal-report > p { text-align: center; }" +
+                        ".personal-report h1 { font-size: 20px; } .personal-report h2 { font-size: 16px; color: #27647c; }" +
+                        ".personal-table th { background: #e0f6df; } .personal-table th, .personal-table td { border-color: #8ca8bb; text-align: center; }" +
+                        ".personal-table td:nth-child(3), .personal-table td:nth-child(4) { white-space: nowrap; }" +
+                        ".personal-summary { display: grid; grid-template-columns: auto auto; gap: 10px 24px; max-width: 550px; margin: 24px auto 0; }" +
+                        ".personal-summary dt { text-align: right; } .personal-summary dd { margin: 0; font-weight: bold; }"
         );
         return style;
     }

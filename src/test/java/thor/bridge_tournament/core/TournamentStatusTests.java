@@ -83,6 +83,24 @@ class TournamentStatusTests {
         } else {
             assertThrows(DomainValidationException.class, tournament::checkEntryAllowed);
         }
+        if (status == TournamentStatus.PRELIMINARY_RESULTS) assertDoesNotThrow(tournament::checkPersonalResultsAvailable);
+        else assertThrows(DomainValidationException.class, tournament::checkPersonalResultsAvailable);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"CREATED,false,true", "CREATED,true,true", "STARTED,false,true", "STARTED,true,false",
+            "PRELIMINARY_RESULTS,false,false", "PRELIMINARY_RESULTS,true,false", "FINISHED,false,false", "FINISHED,true,false"})
+    void directorEditingAndSelfRegistrationHaveSeparateRestrictions(TournamentStatus status, boolean moving, boolean canJoin) {
+        var tournament = new Tournament(director, 8, 4, "Club", UUID.randomUUID(), new java.util.HashSet<>(Set.of(director)), CountType.MP, status, moving);
+        if (canJoin) assertDoesNotThrow(tournament::checkPlayersCanBeAdded);
+        else assertThrows(DomainValidationException.class, tournament::checkPlayersCanBeAdded);
+        if (status == TournamentStatus.FINISHED) {
+            assertThrows(DomainValidationException.class, tournament::checkParticipantsCanBeChanged);
+            assertThrows(DomainValidationException.class, () -> tournament.addTd(player));
+        } else {
+            assertDoesNotThrow(tournament::checkParticipantsCanBeChanged);
+            assertDoesNotThrow(() -> tournament.addTd(player));
+        }
     }
 
     @ParameterizedTest

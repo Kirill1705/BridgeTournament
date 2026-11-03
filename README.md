@@ -201,6 +201,7 @@ docker compose --env-file .env -p bridgetournament-vps -f current/docker-compose
 | `/movementcard` | Карточка движения своей пары |
 | `/tournamentresults` | Итоги в чате и HTML: места, очки, МБ |
 | `/tournamentprotocols` | Все протоколы одним HTML-файлом |
+| `/personalresults` | HTML результатов своей пары, только в PRELIMINARY_RESULTS |
 | `/tds`, `/players` | Судьи и участники текущего турнира |
 
 ### Команды судей
@@ -217,6 +218,7 @@ docker compose --env-file .env -p bridgetournament-vps -f current/docker-compose
 | `/addtournamentboard` | Добавить существующую сдачу по ID из `/addboard` |
 | `/addtournamententrybytd` | Ввести или исправить результат двух пар |
 | `/movementcardbytd` | Карточка движения выбранной пары |
+| `/personalresultsbytd` | HTML результатов выбранного игрока, в любом состоянии |
 | `/removeentry` | Снять сдачу с пары в турнире с движением |
 | `/addpbn` | Загрузить расклады и таблицы взяток для сдач турнира |
 
@@ -257,7 +259,8 @@ docker compose --env-file .env -p bridgetournament-vps -f current/docker-compose
 
 | Действие | Когда разрешено |
 | --- | --- |
-| Добавить игроков/судей, удалить игрока | `CREATED`; также `STARTED` без движения |
+| Судье добавить игроков/судей, удалить игрока | Любое состояние до `FINISHED` |
+| Игроку записаться в турнир | `CREATED`; также `STARTED` без движения |
 | `/leave` | `CREATED`; также `STARTED`/`PRELIMINARY_RESULTS` без движения |
 | `/changeplayer` | Любое состояние до `FINISHED` |
 | Ввод и исправление результатов | `STARTED`, `PRELIMINARY_RESULTS` |
@@ -267,6 +270,7 @@ docker compose --env-file .env -p bridgetournament-vps -f current/docker-compose
 
 В `FINISHED` никто не может вводить, исправлять, подтверждать или отклонять
 результаты. Изменение статуса уведомляет участников с настройкой «Статус турнира».
+Изменение состава судьёй после старта не перестраивает готовое движение.
 
 ### Участники и поиск
 
@@ -350,6 +354,11 @@ HTML итогов содержит турнир, состояние, режим 
 записи внутри сортируются в core по убыванию duplicate points для NS.
 Игроки и авторы во всех HTML — «Фамилия Имя», без username.
 Масти цветные, ровно сыгранный контракт обозначен `=`.
+Персональный HTML содержит только сыгранные утверждённые сдачи выбранной пары:
+ось, контракт и разыгрывающего, атаку, результат, очки NS, IMP/MP для своей оси,
+соперников, итог и место. Штрафы и присуждения пока не поддерживаются.
+`/personalresults` есть в меню игрока только в `PRELIMINARY_RESULTS`,
+`/personalresultsbytd` — у судьи в любом состоянии, с выбором игрока или поиском по фамилии.
 
 ## PBN, расклады и взятки на открытых картах
 
