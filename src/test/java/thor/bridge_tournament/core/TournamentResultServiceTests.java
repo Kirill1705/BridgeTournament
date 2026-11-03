@@ -74,13 +74,13 @@ class TournamentResultServiceTests {
 
     @ParameterizedTest
     @EnumSource(TournamentStatus.class)
-    void personalResultsArePreliminaryOnlyForPlayersButAlwaysAvailableToTheActualDirector(TournamentStatus status) {
+    void personalResultsArePublishedForPlayersButAlwaysAvailableToTheActualDirector(TournamentStatus status) {
         var pair = new PairDto(UUID.randomUUID(), new UserDto(playerId, null, "Иван", "Иванов", 5d), profile());
         when(current.getByPlayerId(playerId)).thenReturn(tournament("MP", status, Set.of(playerId)));
         when(current.getByTd(playerId)).thenReturn(tournament("MP", status, Set.of(playerId)));
         when(tournaments.getAllPairs(tournamentId)).thenReturn(List.of(pair.id()));
         when(pairs.filterByIds(List.of(pair.id()))).thenReturn(List.of(pair));
-        if (status == TournamentStatus.PRELIMINARY_RESULTS) assertTrue(service.getPersonalResults(playerId).boards().isEmpty());
+        if (status == TournamentStatus.PRELIMINARY_RESULTS || status == TournamentStatus.FINISHED) assertTrue(service.getPersonalResults(playerId).boards().isEmpty());
         else assertThrows(DomainValidationException.class, () -> service.getPersonalResults(playerId));
         var report = service.getPersonalResultsByTd(playerId, pair.secondPlayer().id());
         assertEquals(pair, report.pair());

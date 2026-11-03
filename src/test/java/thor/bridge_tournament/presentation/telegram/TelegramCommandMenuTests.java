@@ -134,8 +134,8 @@ class TelegramCommandMenuTests {
     @CsvSource({"PRELIMINARY_RESULTS, true", "PRELIMINARY_RESULTS, false", "FINISHED, true", "FINISHED, false"})
     void publishedPlayerResultsAreCombinedWithIdleCommands(TournamentStatus status, boolean movement) {
         var expected = new ArrayList<>(List.of("tournamentresults", "tournamentprotocols", "help", "settings", "joinwithoutpartner", "join", "create"));
+        expected.add(2, "personalresults");
         if (status == TournamentStatus.PRELIMINARY_RESULTS) {
-            expected.add(2, "personalresults");
             expected.addFirst("fix");
             expected.addFirst("addtournamententry");
             if (!movement) expected.add("leave");

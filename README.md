@@ -201,7 +201,7 @@ docker compose --env-file .env -p bridgetournament-vps -f current/docker-compose
 | `/movementcard` | Карточка движения своей пары |
 | `/tournamentresults` | Итоги в чате и HTML: места, очки, МБ |
 | `/tournamentprotocols` | Все протоколы одним HTML-файлом |
-| `/personalresults` | HTML результатов своей пары, только в PRELIMINARY_RESULTS |
+| `/personalresults` | HTML результатов своей пары в PRELIMINARY_RESULTS и FINISHED |
 | `/tds`, `/players` | Судьи и участники текущего турнира |
 
 ### Команды судей
@@ -357,7 +357,7 @@ HTML итогов содержит турнир, состояние, режим 
 Персональный HTML содержит только сыгранные утверждённые сдачи выбранной пары:
 ось, контракт и разыгрывающего, атаку, результат, очки NS, IMP/MP для своей оси,
 соперников, итог и место. Штрафы и присуждения пока не поддерживаются.
-`/personalresults` есть в меню игрока только в `PRELIMINARY_RESULTS`,
+`/personalresults` есть в меню игрока в `PRELIMINARY_RESULTS` и `FINISHED`,
 `/personalresultsbytd` — у судьи в любом состоянии, с выбором пары или поиском по фамилии/username любого её игрока.
 
 ## PBN, расклады и взятки на открытых картах
