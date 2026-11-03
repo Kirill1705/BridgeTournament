@@ -50,22 +50,27 @@ class PersonalResultsCommandsTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"button", "surname", "username"})
-    void directorSelectsFromOwnTournamentByButtonsSurnameOrUsernameWithoutReloadingTheList(String input) throws Exception {
+    @ValueSource(strings = {"button", "surname", "username", "partner_username"})
+    void directorSelectsPairByButtonsOrEitherPlayersSurnameOrUsernameWithoutReloadingTheList(String input) throws Exception {
+        var partner = new UserDto(UUID.randomUUID(), "partner", "Пётр", "Иванов", 5d);
+        var pair = new PairDto(UUID.randomUUID(), partner, player);
         when(tournaments.getTds(td.id())).thenReturn(List.of(td));
-        when(tournaments.getAllPlayers(td.id())).thenReturn(new TournamentPlayers(List.of(), List.of(new PairDto(UUID.randomUUID(), player, td))));
-        when(results.getPersonalResultsByTd(td.id(), player.id())).thenReturn(report);
+        when(tournaments.getAllPlayers(td.id())).thenReturn(new TournamentPlayers(List.of(td), List.of(pair)));
+        when(results.getPersonalResultsByTd(td.id(), partner.id())).thenReturn(report);
         var session = new GetPersonalResultsByTdHandler(results, tournaments, messages)
                 .handle(message("/personalresultsbytd"), client, td.id()).orElseThrow();
-        String choice = selectionButton(client, ":user:" + player.id());
-        assertFalse(session.handleMessage(callback(choice.replace(player.id().toString(), UUID.randomUUID().toString())), client));
+        assertTrue(selectionButtons(client).stream().noneMatch(button -> button.getCallbackData().contains(":user:")));
+        assertTrue(selectionButtons(client).stream().anyMatch(button -> button.getText().contains("Иванов П. — Смирнова А.")));
+        String choice = selectionButton(client, ":pair:" + pair.id());
+        assertFalse(session.handleMessage(callback(choice.replace(pair.id().toString(), UUID.randomUUID().toString())), client));
         if (input.equals("surname")) {
             assertFalse(session.handleMessage(message("Смирнова"), client));
-            choice = selectionButton(client, ":user:" + player.id());
+            choice = selectionButton(client, ":pair:" + pair.id());
         }
-        assertTrue(session.handleMessage(input.equals("username") ? message("@player") : callback(choice), client));
+        var selected = input.equals("username") ? message("@player") : input.equals("partner_username") ? message("@partner") : callback(choice);
+        assertTrue(session.handleMessage(selected, client));
         assertTrue(session.handleMessage(message("duplicate"), client));
-        verify(results).getPersonalResultsByTd(td.id(), player.id());
+        verify(results).getPersonalResultsByTd(td.id(), partner.id());
         verifyNoMoreInteractions(results);
         verify(messages).send(client, 100L, report);
         verify(tournaments).getAllPlayers(td.id());
