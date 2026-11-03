@@ -124,6 +124,10 @@ class TournamentTests {
         tournaments.addPair(td, user("lateFirst"), user("lateSecond"));
         tournaments.removePlayer(td, user("lateFirst"));
         assertThrows(DomainValidationException.class, () -> tournaments.joinTournament(tournamentId, user("selfJoin"), null));
+        var selfJoin = new AddTournamentPlayerHandler(tournaments, users)
+                .handle(message("/joinwithoutpartner"), client, user("selfJoinByUsername")).orElseThrow();
+        assertThrows(DomainValidationException.class, () -> selfJoin.handleMessage(message("@free_td_" + countType), client));
+        assertTrue(currentRepository.getTournamentIdByPlayer(user("selfJoinByUsername")).isEmpty());
         tournaments.finishTournament(td);
         assertThrows(DomainValidationException.class, () -> tournaments.addPlayer(td, user("afterFinish")));
     }
