@@ -36,7 +36,7 @@ import java.util.stream.Collectors;
 public class TelegramCommandMenu {
     private static final List<String> ADMIN_COMMANDS = List.of("registeruser", "linktg");
     private static final List<String> COMMAND_ORDER = List.of("addtournamententry", "fix", "nextround", "movementcard",
-            "addtournamententrybytd", "tournamentresults", "tournamentprotocols", "help", "settings");
+            "addtournamententrybytd", "tournamentresults", "tournamentprotocols", "personalresults", "personalresultsbytd", "help", "settings");
     private static final List<String> DIRECTOR_COMMANDS = List.of("addtd", "addtournamententrybytd", "addtournamentpair",
             "movementcardbytd", "finishtournament", "preliminaryresults", "removeplayer", "starttournament",
             "tournamentprotocols", "tournamentresults");
@@ -145,6 +145,8 @@ public class TelegramCommandMenu {
         if (resultsAvailable(player) || resultsAvailable(director)) {
             names.addAll(List.of("tournamentprotocols", "tournamentresults"));
         }
+        if (player != null && player.status() == TournamentStatus.PRELIMINARY_RESULTS) names.add("personalresults");
+        if (director != null) names.add("personalresultsbytd");
         if (director != null && director.withMovement()
                 && (director.status() == TournamentStatus.STARTED || director.status() == TournamentStatus.PRELIMINARY_RESULTS)) {
             names.add("removeentry");

@@ -18,6 +18,8 @@ import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.PairTournamentResultDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentResultsDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.PersonalTournamentResultsDto;
+import thor.bridge_tournament.core.domain.board.PairSide;
 
 import java.io.File;
 import java.nio.file.Files;
@@ -30,6 +32,33 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HtmlProtocolCreatorTests {
+    @ParameterizedTest
+    @ValueSource(strings = {"IMP", "MP"})
+    void personalReportContainsOnlyProvidedPlayedBoardsColoredContractsOpponentsAndPairTotals(String countType) throws Exception {
+        var first = new BoardEntryDto(UUID.randomUUID(), new BoardDto(7, 7, "N", "-"), pair, pair, named, "4H", "N", "sK", 0, 420);
+        var last = new BoardEntryDto(UUID.randomUUID(), new BoardDto(9, 9, "N", "-"), pair, pair, named, "3NT", "W", "cA", -1, 50);
+        var tournament = new TournamentDto(UUID.randomUUID(), named.id(), List.of(named.id()), CountType.fromStandardName(countType).name(),
+                null, null, "Персональные результаты", TournamentStatus.PRELIMINARY_RESULTS, false);
+        var rows = List.of(new PersonalTournamentResultsDto.BoardResult(first, PairSide.NS, pair, countType.equals("MP") ? 100d : 5d),
+                new PersonalTournamentResultsDto.BoardResult(last, PairSide.EW, pair, countType.equals("MP") ? 50d : -3d));
+        var rank = new PairTournamentResultDto(2, pair, countType.equals("MP") ? 75d : 2d, countType, 0);
+        var document = read(creator.create(new PersonalTournamentResultsDto(tournament, pair, rows, rank)));
+        assertEquals("Иванова Анна — Петров Пётр", document.selectFirst("h2").text());
+        var cells = document.select(".personal-table tbody tr");
+        assertEquals(2, cells.size());
+        assertEquals(List.of("7", "NS", "4♥ N", "♠K", "=", "+420", countType.equals("MP") ? "100.00" : "5.00",
+                "Иванова Анна & Петров Пётр"), cells.getFirst().select("td").stream().map(org.jsoup.nodes.Element::text).toList());
+        assertEquals("EW", cells.getLast().select("td").get(1).text());
+        assertEquals("-1", cells.getLast().select("td").get(4).text());
+        assertTrue(document.select(".personal-summary").text().contains(countType.equals("MP") ? "75.00" : "2.00"));
+        assertEquals("2", document.select(".personal-summary dd").last().text());
+        assertFalse(document.outerHtml().contains("@partner"));
+        assertTrue(document.select("script, img, link").isEmpty());
+        var empty = read(creator.create(new PersonalTournamentResultsDto(tournament, pair, List.of(), null)));
+        assertTrue(empty.select("tr").isEmpty());
+        assertTrue(empty.text().contains("нет утверждённых результатов"));
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void openCardTricksAppearBelowTheDealAsTwoCompactTablesWithColoredSuits(boolean hasDeal) throws Exception {

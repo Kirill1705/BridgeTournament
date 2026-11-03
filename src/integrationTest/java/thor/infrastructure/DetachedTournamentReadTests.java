@@ -132,6 +132,16 @@ class DetachedTournamentReadTests {
     }
 
     @Test
+    void readsPersonalResultsWithPlayersAndOpponentsInBulkWithoutCallerTransaction() {
+        var report = results.getPersonalResultsByTd(fixture.director(), fixture.ns().firstPlayer().id());
+        assertEquals(fixture.ns(), report.pair());
+        assertEquals(List.of(1, 2), report.boards().stream().map(row -> row.entry().board().number()).toList());
+        assertTrue(report.boards().stream().allMatch(row -> row.opponents().equals(fixture.ew())));
+        assertNotNull(report.result());
+        assertTrue(statistics.getPrepareStatementCount() <= 7, "Personal report must use bulk reads: " + statistics.getPrepareStatementCount());
+    }
+
+    @Test
     void readsMovementCardWithAllBoardsAndPlayerProfilesWithoutCallerTransaction() {
         assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
         var card = nodes.getAllMovementsForPlayer(fixture.ns().firstPlayer().id(), fixture.tournamentId());

@@ -92,7 +92,9 @@ public class Tournament {
     }
 
     public void checkPlayersCanBeAdded() {
-        checkParticipantsCanBeChanged();
+        if (status != TournamentStatus.CREATED && !(status == TournamentStatus.STARTED && !withMovement)) {
+            throw new DomainValidationException("Записаться в турнир можно в CREATED, а без движения — также в STARTED. Сейчас: " + status);
+        }
     }
 
     public void checkPlayerCanLeave() {
@@ -103,8 +105,14 @@ public class Tournament {
     }
 
     public void checkParticipantsCanBeChanged() {
-        if (status != TournamentStatus.CREATED && !(status == TournamentStatus.STARTED && !withMovement)) {
-            throw new DomainValidationException("Менять состав участников и судей можно в CREATED, а в турнире без движения — также в STARTED. Сейчас: " + status);
+        if (status == TournamentStatus.FINISHED) {
+            throw new DomainValidationException("Турнир завершён. Менять состав участников и судей больше нельзя.");
+        }
+    }
+
+    public void checkPersonalResultsAvailable() {
+        if (status != TournamentStatus.PRELIMINARY_RESULTS) {
+            throw new DomainValidationException("Персональные результаты игроку доступны только в PRELIMINARY_RESULTS. Сейчас: " + status);
         }
     }
 
