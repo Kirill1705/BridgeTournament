@@ -11,9 +11,9 @@ public class MpBoardCalculator implements BoardCalculator {
     @Override
     public Map<BoardEntry, Double> calculate(List<BoardEntry> entries) {
         Map<BoardEntry, Double> result = new HashMap<>();
-        var boards = entries.stream().filter(BoardEntry::isApproved).collect(Collectors.groupingBy(entry -> entry.getBoard().getId()));
-        for (var boardEntries : boards.values()) {
-            for (var entry : boardEntries) {
+        Map<Integer, List<BoardEntry>> boards = entries.stream().filter(BoardEntry::isApproved).collect(Collectors.groupingBy(entry -> entry.getBoard().getId()));
+        for (List<BoardEntry> boardEntries : boards.values()) {
+            for (BoardEntry entry : boardEntries) {
                 long lower = boardEntries.stream().filter(other -> other.getPoints() < entry.getPoints()).count();
                 long equal = boardEntries.stream().filter(other -> other.getPoints() == entry.getPoints()).count() - 1;
                 double percent = boardEntries.size() == 1 ? 50d

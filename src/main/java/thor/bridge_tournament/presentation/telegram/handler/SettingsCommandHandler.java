@@ -8,6 +8,7 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.input.UserSettingsService;
 import thor.bridge_tournament.presentation.telegram.session.SettingsSession;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
+import thor.bridge_tournament.presentation.telegram.TelegramCommand;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -16,13 +17,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class SettingsCommandHandler implements CommandHandler {
     @Getter
-    private final String name = "settings";
+    private final TelegramCommand command = TelegramCommand.SETTINGS;
     private final UserSettingsService service;
-
-    @Override
-    public boolean canHandle(String command) {
-        return name.equalsIgnoreCase(command);
-    }
 
     @Override
     public Optional<UserSession> handle(Update update, TelegramClient client, UUID userId) {

@@ -5,6 +5,7 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryEditDto;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
+import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.input.BoardEntryEditService;
 import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.presentation.telegram.session.state.entry.ConfirmAddEntryState;
@@ -39,7 +40,7 @@ public class FixEntrySession extends AbstractAddEntrySession {
     }
 
     private static AddEntryData restore(BoardEntryEditDto saved) {
-        var entry = saved.entry();
+        BoardEntryDto entry = saved.entry();
         var data = new AddEntryData();
         data.setBoardLabel(saved.tournamentEntry() ? "Номер сдачи" : "Идентификатор сдачи");
         data.setBoardNumber(saved.tournamentEntry() ? entry.board().number() : entry.board().id());

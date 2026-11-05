@@ -4,12 +4,14 @@ import org.junit.jupiter.api.Test;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
+import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryConfirmationOutcome;
 import thor.bridge_tournament.core.port.input.BoardEntryConfirmationService;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler;
 import thor.bridge_tournament.presentation.telegram.handler.*;
+import thor.bridge_tournament.presentation.telegram.handler.CommandHandler;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
 import java.nio.charset.StandardCharsets;
@@ -21,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.*;
 
-class BoardEntryConfirmationCommandsTests {
+public class BoardEntryConfirmationCommandsTests {
     private final UUID userId = UUID.randomUUID();
     private final UUID entryId = UUID.randomUUID();
     private final BoardEntryConfirmationService service = mock(BoardEntryConfirmationService.class);
@@ -30,10 +32,11 @@ class BoardEntryConfirmationCommandsTests {
     private final BoardEntryConfirmationHandler handler = new BoardEntryConfirmationHandler(service, identities);
 
     @Test
-    void globalConfirmationUsesAuthenticatedUuidAndRevisionWithoutLosingActiveSession() throws Exception {
-        var command = mock(CommandHandler.class);
-        var session = mock(UserSession.class);
+    public void globalConfirmationUsesAuthenticatedUuidAndRevisionWithoutLosingActiveSession() throws Exception {
+        CommandHandler command = mock(CommandHandler.class);
+        UserSession session = mock(UserSession.class);
         when(command.canHandle("settings")).thenReturn(true);
+        when(command.getCommand()).thenReturn(TelegramCommand.fromName("settings").orElseThrow());
         when(command.handle(any(), any(), eq(userId))).thenReturn(Optional.of(session));
         when(identities.resolve(any(), any())).thenReturn(Optional.of(userId));
         when(service.confirm(userId, entryId, 3)).thenReturn(BoardEntryConfirmationOutcome.APPROVED);
@@ -50,11 +53,11 @@ class BoardEntryConfirmationCommandsTests {
     }
 
     @Test
-    void rejectionAndAlreadyProcessedCallbacksWorkWithoutAnInteractiveSession() throws Exception {
+    public void rejectionAndAlreadyProcessedCallbacksWorkWithoutAnInteractiveSession() throws Exception {
         when(identities.resolve(any(), any())).thenReturn(Optional.of(userId));
         when(service.reject(userId, entryId, 2)).thenReturn(BoardEntryConfirmationOutcome.REJECTED)
                 .thenReturn(BoardEntryConfirmationOutcome.ALREADY_PROCESSED);
-        var update = callback(new BoardEntryConfirmationCallback(entryId, BoardEntryConfirmationCallback.Action.REJECT, 2).encode());
+        Update update = callback(new BoardEntryConfirmationCallback(entryId, BoardEntryConfirmationCallback.Action.REJECT, 2).encode());
         handler.handle(update, client);
         handler.handle(update, client);
         verify(service, times(2)).reject(userId, entryId, 2);
@@ -62,7 +65,7 @@ class BoardEntryConfirmationCommandsTests {
     }
 
     @Test
-    void unregisteredUsersAndMalformedCallbacksCannotReachTheInputPort() throws Exception {
+    public void unregisteredUsersAndMalformedCallbacksCannotReachTheInputPort() throws Exception {
         when(identities.resolve(any(), any())).thenReturn(Optional.empty());
         handler.handle(callback(new BoardEntryConfirmationCallback(entryId, BoardEntryConfirmationCallback.Action.CONFIRM, 1).encode()), client);
         handler.handle(callback("entry:confirm:invalid:1"), client);
@@ -72,8 +75,8 @@ class BoardEntryConfirmationCommandsTests {
     }
 
     @Test
-    void revisionPayloadFitsTelegramLimitAndOlderRevisionIsNotLostInParsing() {
-        var payload = new BoardEntryConfirmationCallback(entryId, BoardEntryConfirmationCallback.Action.CONFIRM, Integer.MAX_VALUE).encode();
+    public void revisionPayloadFitsTelegramLimitAndOlderRevisionIsNotLostInParsing() {
+        String payload = new BoardEntryConfirmationCallback(entryId, BoardEntryConfirmationCallback.Action.CONFIRM, Integer.MAX_VALUE).encode();
         assertTrue(payload.getBytes(StandardCharsets.UTF_8).length <= 64);
         assertEquals(Integer.MAX_VALUE, BoardEntryConfirmationCallback.parse(payload).orElseThrow().revision());
     }

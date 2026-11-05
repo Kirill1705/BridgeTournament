@@ -57,7 +57,7 @@ public abstract class AbstractAddEntrySession extends AbstractSessionWithState<A
             return;
         }
         if (savedResult == null) {
-            var data = getData();
+            AddEntryData data = getData();
             savedResult = saveEntry(new RawBoardEntry(data.getContractString(), data.getDeclarer(),
                     data.getLeadString(), data.getSign() != null ? data.getResultInt() : 0));
         }

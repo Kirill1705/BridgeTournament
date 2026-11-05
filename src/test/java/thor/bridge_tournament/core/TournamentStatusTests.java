@@ -14,12 +14,12 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class TournamentStatusTests {
+public class TournamentStatusTests {
     private final UUID director = UUID.randomUUID();
     private final UUID player = UUID.randomUUID();
 
     @Test
-    void defaultTournamentHasNoMovementAndAllowsAbsentCounts() {
+    public void defaultTournamentHasNoMovementAndAllowsAbsentCounts() {
         var tournament = new Tournament(director, null, null, CountType.MP, "Свободная игра");
         assertFalse(tournament.isWithMovement());
         assertNull(tournament.getBoards());
@@ -30,7 +30,7 @@ class TournamentStatusTests {
     }
 
     @Test
-    void newTournamentBelongsToCreatorAndFollowsAllStages() {
+    public void newTournamentBelongsToCreatorAndFollowsAllStages() {
         var tournament = new Tournament(director, 8, 4, CountType.MP, "Club", true);
         assertEquals(TournamentStatus.CREATED, tournament.getStatus());
         assertDoesNotThrow(() -> tournament.checkDirector(director));
@@ -49,8 +49,8 @@ class TournamentStatusTests {
             "PRELIMINARY_RESULTS, STARTED", "PRELIMINARY_RESULTS, PRELIMINARY_RESULTS",
             "FINISHED, STARTED", "FINISHED, PRELIMINARY_RESULTS", "FINISHED, FINISHED"
     })
-    void repeatedSkippedAndBackwardTransitionsDoNotChangeState(TournamentStatus from, TournamentStatus target) {
-        var tournament = tournament(from);
+    public void repeatedSkippedAndBackwardTransitionsDoNotChangeState(TournamentStatus from, TournamentStatus target) {
+        Tournament tournament = tournament(from);
         assertThrows(DomainValidationException.class, () -> {
             switch (target) {
                 case STARTED -> tournament.start();
@@ -64,8 +64,8 @@ class TournamentStatusTests {
 
     @ParameterizedTest
     @EnumSource(TournamentStatus.class)
-    void resultsAreAlwaysAvailableToDirectorAndOnlyPublishedResultsToPlayer(TournamentStatus status) {
-        var tournament = tournament(status);
+    public void resultsAreAlwaysAvailableToDirectorAndOnlyPublishedResultsToPlayer(TournamentStatus status) {
+        Tournament tournament = tournament(status);
         assertDoesNotThrow(() -> tournament.checkResultsAvailable(director));
         if (status == TournamentStatus.CREATED || status == TournamentStatus.STARTED) {
             assertThrows(DomainValidationException.class, () -> tournament.checkResultsAvailable(player));
@@ -76,8 +76,8 @@ class TournamentStatusTests {
 
     @ParameterizedTest
     @EnumSource(TournamentStatus.class)
-    void entryIsAllowedOnlyWhileTournamentIsOpen(TournamentStatus status) {
-        var tournament = tournament(status);
+    public void entryIsAllowedOnlyWhileTournamentIsOpen(TournamentStatus status) {
+        Tournament tournament = tournament(status);
         if (status == TournamentStatus.STARTED || status == TournamentStatus.PRELIMINARY_RESULTS) {
             assertDoesNotThrow(tournament::checkEntryAllowed);
         } else {
@@ -90,7 +90,7 @@ class TournamentStatusTests {
     @ParameterizedTest
     @CsvSource({"CREATED,false,true", "CREATED,true,true", "STARTED,false,true", "STARTED,true,false",
             "PRELIMINARY_RESULTS,false,false", "PRELIMINARY_RESULTS,true,false", "FINISHED,false,false", "FINISHED,true,false"})
-    void directorEditingAndSelfRegistrationHaveSeparateRestrictions(TournamentStatus status, boolean moving, boolean canJoin) {
+    public void directorEditingAndSelfRegistrationHaveSeparateRestrictions(TournamentStatus status, boolean moving, boolean canJoin) {
         var tournament = new Tournament(director, 8, 4, "Club", UUID.randomUUID(), new java.util.HashSet<>(Set.of(director)), CountType.MP, status, moving);
         if (canJoin) assertDoesNotThrow(tournament::checkPlayersCanBeAdded);
         else assertThrows(DomainValidationException.class, tournament::checkPlayersCanBeAdded);
@@ -106,7 +106,7 @@ class TournamentStatusTests {
     @ParameterizedTest
     @CsvSource({"CREATED,false,true", "CREATED,true,true", "STARTED,false,true", "STARTED,true,false",
             "PRELIMINARY_RESULTS,false,true", "PRELIMINARY_RESULTS,true,false", "FINISHED,false,false", "FINISHED,true,false"})
-    void leavingDependsOnStatusAndMovement(TournamentStatus status, boolean moving, boolean allowed) {
+    public void leavingDependsOnStatusAndMovement(TournamentStatus status, boolean moving, boolean allowed) {
         var tournament = new Tournament(director, 8, 4, "Club", UUID.randomUUID(), Set.of(director), CountType.MP, status, moving);
         if (allowed) assertDoesNotThrow(tournament::checkPlayerCanLeave);
         else assertThrows(DomainValidationException.class, tournament::checkPlayerCanLeave);
@@ -119,7 +119,7 @@ class TournamentStatusTests {
     @ParameterizedTest
     @CsvSource({"CREATED,false,false", "STARTED,false,false", "PRELIMINARY_RESULTS,false,false", "FINISHED,false,false",
             "CREATED,true,false", "STARTED,true,true", "PRELIMINARY_RESULTS,true,true", "FINISHED,true,false"})
-    void withdrawalIsLimitedToStartedOrPreliminaryMovingTournaments(TournamentStatus status, boolean moving, boolean allowed) {
+    public void withdrawalIsLimitedToStartedOrPreliminaryMovingTournaments(TournamentStatus status, boolean moving, boolean allowed) {
         var tournament = new Tournament(director, 4, 2, "Турнир", UUID.randomUUID(), Set.of(director), CountType.MP, status, moving);
         if (allowed) assertDoesNotThrow(tournament::checkBoardCanBeWithdrawn);
         else assertThrows(DomainValidationException.class, tournament::checkBoardCanBeWithdrawn);

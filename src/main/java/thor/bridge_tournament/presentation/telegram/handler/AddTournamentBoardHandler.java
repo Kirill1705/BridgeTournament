@@ -11,6 +11,7 @@ import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 import thor.bridge_tournament.presentation.telegram.session.AddTournamentBoardSession;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
+import thor.bridge_tournament.presentation.telegram.TelegramCommand;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -19,13 +20,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AddTournamentBoardHandler implements CommandHandler {
     @Getter
-    private final String name = "addtournamentboard";
+    private final TelegramCommand command = TelegramCommand.ADD_TOURNAMENT_BOARD;
     private final TournamentService tournaments;
-
-    @Override
-    public boolean canHandle(String command) {
-        return name.equalsIgnoreCase(command);
-    }
 
     @Override
     public Optional<UserSession> handle(Update update, TelegramClient client, UUID userId) throws TelegramApiException {

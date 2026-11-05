@@ -7,7 +7,7 @@ import thor.bridge_tournament.infrastructure.mapping.UserSettingJsonCodec;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class UserSettingJsonCodecTests {
+public class UserSettingJsonCodecTests {
     private enum Mode { ALL, NONE }
     private final UserSettingJsonCodec codec = new UserSettingJsonCodec();
     private final BooleanUserSetting flag = new BooleanUserSetting(SettingKey.REQUEST_RESULT_CONFIRMATION, "Флаг", true);
@@ -15,13 +15,13 @@ class UserSettingJsonCodecTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"\"true\"", "1", "null", "[]", "{}", "true false", "invalid"})
-    void corruptBooleanStorageIsNotCoercedOrSilentlyReplacedByDefault(String json) {
+    public void corruptBooleanStorageIsNotCoercedOrSilentlyReplacedByDefault(String json) {
         assertThrows(IllegalStateException.class, () -> codec.decode(flag, json));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"true", "1", "null", "\"UNKNOWN\"", "[]", "{}"})
-    void enumStorageRequiresAStringContainingAKnownConstant(String json) {
+    public void enumStorageRequiresAStringContainingAKnownConstant(String json) {
         assertThrows(IllegalStateException.class, () -> codec.decode(mode, json));
     }
 }

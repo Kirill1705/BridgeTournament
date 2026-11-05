@@ -30,12 +30,13 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.ExecutorService;
 
 @Component
 @Slf4j
 public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSingleThreadUpdateConsumer {
-    private static final Set<String> MENU_CHANGING_COMMANDS = Set.of("start", "register", "registeruser", "linktg", "create", "join", "joinwithoutpartner", "leave",
-            "addtd", "addtournamentpair", "removeplayer", "changeplayer", "starttournament", "preliminaryresults", "finishtournament");
+    private static final Set<TelegramCommand> MENU_CHANGING_COMMANDS = Set.of(TelegramCommand.START, TelegramCommand.REGISTER, TelegramCommand.REGISTER_USER, TelegramCommand.LINK_TG, TelegramCommand.CREATE, TelegramCommand.JOIN, TelegramCommand.JOIN_WITHOUT_PARTNER, TelegramCommand.LEAVE,
+            TelegramCommand.ADD_TD, TelegramCommand.ADD_TOURNAMENT_PAIR, TelegramCommand.REMOVE_PLAYER, TelegramCommand.CHANGE_PLAYER, TelegramCommand.START_TOURNAMENT, TelegramCommand.PRELIMINARY_RESULTS, TelegramCommand.FINISH_TOURNAMENT);
 
     private final String botToken;
     private final TelegramClient telegramClient;
@@ -110,9 +111,9 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
             }
             commandMenu.refresh(update, telegramClient);
             String name = command.strip().split("\\s+", 2)[0].split("@", 2)[0].toLowerCase(Locale.ROOT);
-            boolean changesMenu = MENU_CHANGING_COMMANDS.contains(name);
+            boolean changesMenu = TelegramCommand.fromName(name).map(MENU_CHANGING_COMMANDS::contains).orElse(false);
             try {
-                var previous = sessions.remove(sessionKey);
+                UserSession previous = sessions.remove(sessionKey);
                 if (previous instanceof AuditedSession audited) {
                     audited.cancel(update);
                 }
@@ -165,9 +166,9 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
         if (!stopping.compareAndSet(false, true)) {
             return;
         }
-        var chats = sessions.keySet().stream().map(SessionKey::chatId).distinct().toList();
+        List<Long> chats = sessions.keySet().stream().map(SessionKey::chatId).distinct().toList();
         log.info("Bot stopping: active_sessions={} notification_chats={}", sessions.size(), chats.size());
-        var notifications = Executors.newVirtualThreadPerTaskExecutor();
+        ExecutorService notifications = Executors.newVirtualThreadPerTaskExecutor();
         for (long chatId : chats) {
             notifications.submit(() -> {
                 try {

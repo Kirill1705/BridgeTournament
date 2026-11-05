@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
@@ -14,6 +15,7 @@ import thor.bridge_tournament.presentation.telegram.session.AuditedSession;
 import thor.bridge_tournament.presentation.telegram.TelegramCommandLog;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.CommandSuggestions;
+import thor.bridge_tournament.presentation.telegram.TelegramCommand;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
@@ -27,7 +29,7 @@ import java.util.UUID;
 @Component
 @RequiredArgsConstructor
 public class MainCommandHandler {
-    private static final Set<String> PUBLIC_COMMANDS = Set.of("start", "help", "register", "cancel");
+    private static final Set<TelegramCommand> PUBLIC_COMMANDS = Set.of(TelegramCommand.START, TelegramCommand.HELP, TelegramCommand.REGISTER, TelegramCommand.CANCEL);
     @Getter
     private final List<CommandHandler> handlers;
     private final UserIdentityService identityService;
@@ -37,7 +39,7 @@ public class MainCommandHandler {
 
     public List<String> suggestCommands(String command) {
         return CommandSuggestions.find(command, handlers.stream().filter(handler -> !(handler instanceof AdminCommandHandler))
-                .map(CommandHandler::getName).toList());
+                .map(CommandHandler::getCommand).map(TelegramCommand::getName).toList());
     }
 
     public boolean isAddressedToThisBot(String command) {
@@ -57,11 +59,11 @@ public class MainCommandHandler {
             for (CommandHandler handler: handlers) {
                 if (handler.canHandle(name)) {
                     if (!(handler instanceof AdminCommandHandler)
-                            && (!PUBLIC_COMMANDS.contains(name) || TelegramUtils.getUser(update).getUserName() != null)) {
-                        var sender = TelegramUtils.getUser(update);
-                        var resolvedId = identityService.resolve(
+                            && (!PUBLIC_COMMANDS.contains(handler.getCommand()) || TelegramUtils.getUser(update).getUserName() != null)) {
+                        User sender = TelegramUtils.getUser(update);
+                        Optional<UUID> resolvedId = identityService.resolve(
                                 new ExternalIdentity(IdentityProvider.TELEGRAM, sender.getId().toString()), sender.getUserName());
-                        if (resolvedId.isEmpty() && !PUBLIC_COMMANDS.contains(name)) {
+                        if (resolvedId.isEmpty() && !PUBLIC_COMMANDS.contains(handler.getCommand())) {
                             telegramClient.execute(SendMessage.builder().chatId(TelegramUtils.getChatId(update))
                                     .text("Сначала зарегистрируйтесь с помощью /register: укажите имя, фамилию и разряд.").build());
                             TelegramCommandLog.write(update, null, name, "rejected_unregistered", null);
@@ -69,7 +71,7 @@ public class MainCommandHandler {
                         }
                         userId = resolvedId.orElse(null);
                     }
-                    var session = handler.handle(update, telegramClient, userId);
+                    Optional<UserSession> session = handler.handle(update, telegramClient, userId);
                     TelegramCommandLog.write(update, userId, name, session.isPresent() ? "dialog_started" : "handled", null);
                     UUID actorId = userId;
                     return session.map(value -> new AuditedSession(name, actorId, value));

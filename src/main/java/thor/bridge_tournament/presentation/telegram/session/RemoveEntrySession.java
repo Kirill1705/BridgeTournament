@@ -6,6 +6,7 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
+import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.exception.BoardWithdrawalConfirmationRequiredException;
@@ -15,6 +16,7 @@ import thor.bridge_tournament.core.port.input.MovementService;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 import thor.bridge_tournament.presentation.telegram.session.state.tournament.PairSelectionInput;
+import thor.bridge_tournament.presentation.telegram.session.state.tournament.SelectionButtons;
 
 import java.util.List;
 import java.util.UUID;
@@ -48,8 +50,8 @@ public class RemoveEntrySession implements UserSession {
         if (completed) return true;
         try {
             if (selectedPair == null) {
-                var candidates = movements.getPairsForWithdrawal(tdId);
-                var selection = pairs.handle(update, client, candidates);
+                List<PairDto> candidates = movements.getPairsForWithdrawal(tdId);
+                SelectionButtons.Selection<PairDto> selection = pairs.handle(update, client, candidates);
                 if (selection.cancelled()) return cancel(client);
                 if (selection.value() == null) {
                     sendPairs(client, candidates);
@@ -62,7 +64,7 @@ public class RemoveEntrySession implements UserSession {
             }
             if (confirmation != null) {
                 if (!update.hasCallbackQuery()) return false;
-                var callback = update.getCallbackQuery();
+                CallbackQuery callback = update.getCallbackQuery();
                 client.execute(AnswerCallbackQuery.builder().callbackQueryId(callback.getId()).build());
                 if ((confirmationToken + "no").equals(callback.getData())) return cancel(client);
                 if (!(confirmationToken + "yes").equals(callback.getData())) return false;
@@ -102,7 +104,7 @@ public class RemoveEntrySession implements UserSession {
         boolean changed = confirmation != null;
         confirmation = entry;
         confirmationToken = UUID.randomUUID().toString().substring(0, 8) + ":withdraw:";
-        var keyboard = InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(
+        InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(
                 InlineKeyboardButton.builder().text("Да").callbackData(confirmationToken + "yes").build(),
                 InlineKeyboardButton.builder().text("Нет").callbackData(confirmationToken + "no").build())).build();
         client.execute(SendMessage.builder().chatId(chatId)

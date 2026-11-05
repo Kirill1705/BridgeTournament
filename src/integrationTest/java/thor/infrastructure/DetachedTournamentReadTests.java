@@ -23,7 +23,14 @@ import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
+import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
+import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentSummaryDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.PersonalTournamentResultsDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.TournamentResultsDto;
 import thor.bridge_tournament.core.port.input.BoardService;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserService;
@@ -41,6 +48,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -52,7 +60,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-class DetachedTournamentReadTests {
+public class DetachedTournamentReadTests {
     @Autowired private TournamentService tournaments;
     @Autowired private UserService users;
     @Autowired private CurrentTournamentManager current;
@@ -72,7 +80,7 @@ class DetachedTournamentReadTests {
     private Statistics statistics;
 
     @BeforeAll
-    void createCommittedFixture() {
+    public void createCommittedFixture() {
         // Only setup has an outer transaction. Reads must work as in a Telegram update handler.
         // The dedicated Testcontainers database is discarded with this test context.
         fixture = new TransactionTemplate(transactions).execute(status -> {
@@ -81,12 +89,12 @@ class DetachedTournamentReadTests {
             tournaments.createTournament(owner, 4, "IMP", "Detached reads", 2, true);
             tournaments.addTournamentDirector(owner, director);
             UUID tournamentId = current.getByTd(owner).getUuid();
-            var players = IntStream.rangeClosed(1, 4)
+            List<UUID> players = IntStream.rangeClosed(1, 4)
                     .mapToObj(i -> users.register(new UserDto(null, "player" + i, "Игрок" + i, "Фамилия", 3.0)))
                     .toList();
             tournaments.addPair(owner, players.get(0), players.get(1));
             tournaments.addPair(owner, players.get(2), players.get(3));
-            var pairs = tournaments.getAllPlayers(owner).pairs();
+            List<PairDto> pairs = tournaments.getAllPlayers(owner).pairs();
             PairDto ns = pairs.get(0);
             PairDto ew = pairs.get(1);
             nodes.addNodes(List.of(
@@ -97,13 +105,13 @@ class DetachedTournamentReadTests {
             for (int number = 1; number <= 2; number++) {
                 int boardId = boardRepository.findByTournament(tournamentId, number).orElseThrow().id();
                 boardIds.add(boardId);
-                var board = boardRepository.getById(boardId).orElseThrow();
+                BoardDto board = boardRepository.getById(boardId).orElseThrow();
                 entryIds.add(entries.save(new BoardEntryDto(null, board, ns, ew, ns.firstPlayer(), "pass", null, null, 0, 0)));
                 entryIds.add(entries.save(new BoardEntryDto(null, board, ew, ns, ew.firstPlayer(), "pass", null, null, 0, 0)));
             }
-            var board = boardRepository.getById(boardIds.getLast()).orElseThrow();
+            BoardDto board = boardRepository.getById(boardIds.getLast()).orElseThrow();
             entryIds.add(entries.save(new BoardEntryDto(null, board, null, null, ns.secondPlayer(), "pass", null, null, 0, 0)));
-            var firstMeeting = nodes.findNode(ns.firstPlayer().id(), tournamentId, 1).orElseThrow();
+            TournamentNode firstMeeting = nodes.findNode(ns.firstPlayer().id(), tournamentId, 1).orElseThrow();
             // Tournament protocols include only entries explicitly attached to a meeting.
             for (int i = 0; i < entryIds.size() - 1; i += 2) {
                 nodes.addEntry(firstMeeting.id(), entryIds.get(i));
@@ -114,16 +122,16 @@ class DetachedTournamentReadTests {
     }
 
     @BeforeEach
-    void resetQueryCount() {
+    public void resetQueryCount() {
         statistics.clear();
     }
 
     @Test
-    void readsTournamentAndDirectorProfilesWithoutCallerTransaction() {
+    public void readsTournamentAndDirectorProfilesWithoutCallerTransaction() {
         assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
-        var tournament = tournamentRepository.getById(fixture.tournamentId());
+        TournamentDto tournament = tournamentRepository.getById(fixture.tournamentId());
         assertEquals(Set.of(fixture.owner(), fixture.director()), Set.copyOf(tournament.tds()));
-        var profiles = tournaments.getTds(fixture.director()).stream()
+        Map<UUID, UserDto> profiles = tournaments.getTds(fixture.director()).stream()
                 .collect(Collectors.toMap(UserDto::id, profile -> profile));
         assertEquals(Set.of(fixture.owner(), fixture.director()), profiles.keySet());
         assertEquals("Анна", profiles.get(fixture.owner()).name());
@@ -132,8 +140,8 @@ class DetachedTournamentReadTests {
     }
 
     @Test
-    void readsPersonalResultsWithPlayersAndOpponentsInBulkWithoutCallerTransaction() {
-        var report = results.getPersonalResultsByTd(fixture.director(), fixture.ns().firstPlayer().id());
+    public void readsPersonalResultsWithPlayersAndOpponentsInBulkWithoutCallerTransaction() {
+        PersonalTournamentResultsDto report = results.getPersonalResultsByTd(fixture.director(), fixture.ns().firstPlayer().id());
         assertEquals(fixture.ns(), report.pair());
         assertEquals(List.of(1, 2), report.boards().stream().map(row -> row.entry().board().number()).toList());
         assertTrue(report.boards().stream().allMatch(row -> row.opponents().equals(fixture.ew())));
@@ -142,9 +150,9 @@ class DetachedTournamentReadTests {
     }
 
     @Test
-    void readsMovementCardWithAllBoardsAndPlayerProfilesWithoutCallerTransaction() {
+    public void readsMovementCardWithAllBoardsAndPlayerProfilesWithoutCallerTransaction() {
         assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
-        var card = nodes.getAllMovementsForPlayer(fixture.ns().firstPlayer().id(), fixture.tournamentId());
+        List<TournamentNode> card = nodes.getAllMovementsForPlayer(fixture.ns().firstPlayer().id(), fixture.tournamentId());
         assertEquals(2, card.size());
         assertEquals(List.of(1, 2), card.getFirst().boards().stream().sorted().toList());
         assertEquals(List.of(3, 4), card.getLast().boards().stream().sorted().toList());
@@ -156,15 +164,15 @@ class DetachedTournamentReadTests {
     }
 
     @Test
-    void readsNextAndSpecificMeetingWithAllBoardsWithoutCallerTransaction() {
+    public void readsNextAndSpecificMeetingWithAllBoardsWithoutCallerTransaction() {
         assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
         UUID player = fixture.ns().firstPlayer().id();
-        var next = nodes.findNextNodeForPlayer(player, fixture.tournamentId()).orElseThrow();
+        TournamentNode next = nodes.findNextNodeForPlayer(player, fixture.tournamentId()).orElseThrow();
         assertEquals(2, next.round());
         assertEquals(List.of(3, 4), next.boards().stream().sorted().toList());
         assertEquals(2, statistics.getPrepareStatementCount(), "Fetch one meeting with SQL pagination, then its boards");
         statistics.clear();
-        var byBoard = nodes.findNode(player, fixture.tournamentId(), 3).orElseThrow();
+        TournamentNode byBoard = nodes.findNode(player, fixture.tournamentId(), 3).orElseThrow();
         assertEquals(next.id(), byBoard.id());
         assertEquals(List.of(3, 4), byBoard.boards().stream().sorted().toList());
         assertEquals(fixture.ew(), byBoard.ns());
@@ -173,18 +181,18 @@ class DetachedTournamentReadTests {
     }
 
     @Test
-    void readsPairsAndPlayerProfilesInOneQuery() {
+    public void readsPairsAndPlayerProfilesInOneQuery() {
         assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
-        var result = pairs.filterByIds(List.of(fixture.ns().id(), fixture.ew().id()));
+        List<PairDto> result = pairs.filterByIds(List.of(fixture.ns().id(), fixture.ew().id()));
         assertEquals(Set.of(fixture.ns(), fixture.ew()), Set.copyOf(result));
         assertEquals(1, statistics.getPrepareStatementCount());
     }
 
     @Test
-    void readsBoardEntriesWithCompleteProfilesWithoutNPlusOne() {
+    public void readsBoardEntriesWithCompleteProfilesWithoutNPlusOne() {
         assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
         int firstBoard = fixture.boardIds().getFirst();
-        var boardEntries = entries.findByBoardId(firstBoard);
+        List<BoardEntryDto> boardEntries = entries.findByBoardId(firstBoard);
         assertEquals(2, boardEntries.size());
         assertEquals(Set.of(fixture.ns(), fixture.ew()), boardEntries.stream().map(BoardEntryDto::ns).collect(Collectors.toSet()));
         assertEquals(Set.of(fixture.ns(), fixture.ew()), boardEntries.stream().map(BoardEntryDto::ew).collect(Collectors.toSet()));
@@ -194,7 +202,7 @@ class DetachedTournamentReadTests {
         assertEquals(1, statistics.getPrepareStatementCount());
 
         statistics.clear();
-        var tournamentEntries = entries.findByTournamentId(fixture.tournamentId());
+        List<BoardEntryDto> tournamentEntries = entries.findByTournamentId(fixture.tournamentId());
         assertEquals(Set.of(fixture.entryIds().get(0), fixture.entryIds().get(2)),
                 tournamentEntries.stream().map(BoardEntryDto::id).collect(Collectors.toSet()));
         assertTrue(tournamentEntries.stream().allMatch(entry -> entry.ns() != null && entry.ew() != null));
@@ -206,9 +214,9 @@ class DetachedTournamentReadTests {
     }
 
     @Test
-    void allParticipantsAreReadInBulkWithoutTransactionOrPerPlayerQueries() {
+    public void allParticipantsAreReadInBulkWithoutTransactionOrPerPlayerQueries() {
         assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
-        var result = tournaments.getAllPlayers(fixture.director());
+        TournamentPlayers result = tournaments.getAllPlayers(fixture.director());
         assertEquals(Set.of(fixture.ns(), fixture.ew()), Set.copyOf(result.pairs()));
         assertTrue(result.playersWithOutPair().isEmpty());
         assertTrue(statistics.getPrepareStatementCount() <= 6,
@@ -216,11 +224,11 @@ class DetachedTournamentReadTests {
     }
 
     @Test
-    void participantQueryCountStaysBoundedForManyPairsAndWaitingPlayers() {
+    public void participantQueryCountStaysBoundedForManyPairsAndWaitingPlayers() {
         UUID owner = new TransactionTemplate(transactions).execute(status -> {
             UUID td = users.register(new UserDto(null, null, "Судья", "Тестовый", 1d));
             tournaments.createTournament(td, 4, "MP", "Many participants", 2, true);
-            var players = IntStream.rangeClosed(1, 27)
+            List<UUID> players = IntStream.rangeClosed(1, 27)
                     .mapToObj(i -> users.register(new UserDto(null, null, "Игрок" + i, "Тестовый", 3d))).toList();
             for (int i = 0; i < 24; i += 2) {
                 tournaments.addPair(td, players.get(i), players.get(i + 1));
@@ -229,21 +237,21 @@ class DetachedTournamentReadTests {
             return td;
         });
         statistics.clear();
-        var participants = tournaments.getAllPlayers(owner);
+        TournamentPlayers participants = tournaments.getAllPlayers(owner);
         assertEquals(13, participants.pairs().size());
         assertEquals(1, participants.playersWithOutPair().size());
         assertTrue(participants.pairs().stream().allMatch(pair -> pair.firstPlayer().name() != null && pair.secondPlayer().name() != null));
         assertTrue(statistics.getPrepareStatementCount() <= 7,
                 "Listing 27 participants must use bulk profile queries, not one query per player");
         statistics.clear();
-        var currentTours = tournaments.getCurrentTournaments(owner);
+        CurrentTournamentsDto currentTours = tournaments.getCurrentTournaments(owner);
         assertEquals(13, currentTours.directorTournament().players().pairs().size());
         assertEquals(1, currentTours.directorTournament().players().playersWithOutPair().size());
         assertTrue(statistics.getPrepareStatementCount() <= 8, "Current tournaments must load profiles in bulk");
     }
 
     @Test
-    void recentTournamentsUseCreationTimeIncludeEveryStatusAndLoadOnlySummariesInOneQuery() {
+    public void recentTournamentsUseCreationTimeIncludeEveryStatusAndLoadOnlySummariesInOneQuery() {
         UUID td = user();
         var ids = new java.util.HashMap<Integer, UUID>();
         for (int minutes : new int[]{90, 59, 20, 5, 1, -60, 10}) {
@@ -257,7 +265,7 @@ class DetachedTournamentReadTests {
         }
         statistics.clear();
 
-        var recent = tournaments.getRecentTournaments();
+        List<TournamentSummaryDto> recent = tournaments.getRecentTournaments();
 
         assertEquals(1, statistics.getPrepareStatementCount(), "Tournament names must not load directors or participants separately");
         assertEquals(List.of(ids.get(1), ids.get(5), ids.get(20), ids.get(59)), recent.stream()
@@ -265,7 +273,7 @@ class DetachedTournamentReadTests {
     }
 
     @Test
-    void joiningByUuidKeepsTheChosenTournamentEvenWhenItsDirectorHasCreatedAnotherOne() {
+    public void joiningByUuidKeepsTheChosenTournamentEvenWhenItsDirectorHasCreatedAnotherOne() {
         UUID td = user();
         UUID player = user();
         UUID partner = user();
@@ -307,7 +315,7 @@ class DetachedTournamentReadTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"IMP", "MP"})
-    void masterPointsReadAllTwelvePairsOutsideTransactionWithoutPerPlayerQueries(String countType) {
+    public void masterPointsReadAllTwelvePairsOutsideTransactionWithoutPerPlayerQueries(String countType) {
         UUID owner = new TransactionTemplate(transactions).execute(status -> {
             UUID td = users.register(new UserDto(null, null, "Судья", "Тестовый", 1d));
             tournaments.createTournament(td, 18, countType, "Master points", null, false);
@@ -316,7 +324,7 @@ class DetachedTournamentReadTests {
                 UUID second = users.register(new UserDto(null, null, "Игрок", "Второй", category));
                 tournaments.addPair(td, first, second);
             }
-            var participants = tournaments.getAllPlayers(td).pairs();
+            List<PairDto> participants = tournaments.getAllPlayers(td).pairs();
             tournaments.startTournament(td);
             tournamentEntries.addTournamentBoardEntryByTd(td, 1, new RawBoardEntry("pass", null, null, 0),
                     participants.get(0).firstPlayer().id(), participants.get(1).firstPlayer().id());
@@ -325,7 +333,7 @@ class DetachedTournamentReadTests {
         statistics.clear();
 
         assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
-        var report = results.getResults(owner);
+        TournamentResultsDto report = results.getResults(owner);
 
         assertEquals(2, report.ranks().size());
         assertTrue(report.ranks().stream().allMatch(rank -> rank.rank() == 1 && rank.masterPoints() == 3));

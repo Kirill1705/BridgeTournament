@@ -12,6 +12,7 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentSummaryDto;
+import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
@@ -61,7 +62,7 @@ public class TournamentRegistrationState implements SessionState<TournamentUserS
 
     @Override
     public boolean handle(Update update, TelegramClient client, SessionWithState<TournamentUserSelectionData> session) throws TelegramApiException {
-        var data = session.getData();
+        TournamentUserSelectionData data = session.getData();
         if (data.isComplete()) {
             if (update.hasCallbackQuery()) {
                 client.execute(AnswerCallbackQuery.builder().callbackQueryId(update.getCallbackQuery().getId()).build());
@@ -75,25 +76,25 @@ public class TournamentRegistrationState implements SessionState<TournamentUserS
             return false;
         }
         if (!data.hasTournament() && tournamentButtons.handles(update)) {
-            var selection = tournamentButtons.handle(update, client, recentTournaments);
+            SelectionButtons.Selection<TournamentSummaryDto> selection = tournamentButtons.handle(update, client, recentTournaments);
             if (selection.cancelled()) {
                 data.setCancelled(true);
                 return true;
             }
             if (selection.value() == null) return false;
-            var participants = tournaments.getRegistrationPlayers(selection.value().id());
+            TournamentPlayers participants = tournaments.getRegistrationPlayers(selection.value().id());
             if (!checkInitiator(participants, data, client, TelegramUtils.getChatId(update))) return false;
             data.setTournament(selection.value());
             data.setRegistrationTournamentId(selection.value().id());
             lookup.reset();
             return data.isComplete();
         }
-        var selection = lookup.handle(update, client, users, data.getRegistrationTournamentId());
+        UserSelectionButtons.Selection selection = lookup.handle(update, client, users, data.getRegistrationTournamentId());
         if (selection.cancelled()) {
             data.setCancelled(true);
             return true;
         }
-        var selected = selection.user();
+        UserDto selected = selection.user();
         if (selected == null) {
             return false;
         }

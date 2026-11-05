@@ -1,6 +1,7 @@
 package thor.bridge_tournament.core.domain;
 
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
+import thor.bridge_tournament.core.domain.board.BoardEntry;
 import thor.bridge_tournament.core.domain.tournament.BoardCalculator;
 import thor.bridge_tournament.core.mapping.BoardEntryMapper;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
@@ -18,14 +19,14 @@ public final class BoardEntryResults {
 
     public static PairBoardResult calculate(BoardEntryDto entry, List<BoardEntryDto> entries,
                                              BoardCalculator calculator, String countType) {
-        var domainEntry = BoardEntryMapper.fromDto(entry);
-        var actual = BoardEntryMapper.toDto(domainEntry);
+        BoardEntry domainEntry = BoardEntryMapper.fromDto(entry);
+        BoardEntryDto actual = BoardEntryMapper.toDto(domainEntry);
         if (entry.status() == BoardEntryStatus.DRAFT) {
             return new PairBoardResult(entry.id(), countType, actual.points(), 0d, Map.of(), actual, domainEntry.leadWarning());
         }
-        var approved = entries.stream().filter(row -> row.status() == BoardEntryStatus.APPROVED)
+        List<BoardEntry> approved = entries.stream().filter(row -> row.status() == BoardEntryStatus.APPROVED)
                 .map(BoardEntryMapper::fromDto).toList();
-        var protocol = sortProtocol(calculator.calculate(approved).entrySet().stream().collect(Collectors.toMap(
+        Map<BoardEntryDto, Double> protocol = sortProtocol(calculator.calculate(approved).entrySet().stream().collect(Collectors.toMap(
                 row -> BoardEntryMapper.toDto(row.getKey()), Map.Entry::getValue)));
         double points = protocol.entrySet().stream().filter(row -> row.getKey().id().equals(entry.id()))
                 .findFirst().orElseThrow().getValue();

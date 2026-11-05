@@ -11,6 +11,7 @@ import thor.bridge_tournament.core.port.dto.tournament.TournamentSummaryDto;
 import java.time.Instant;
 import thor.bridge_tournament.core.port.output.repository.TournamentRepository;
 import thor.bridge_tournament.infrastructure.jpa.repository.TournamentJpaRepository;
+import thor.bridge_tournament.infrastructure.jpa.TournamentEntity;
 import thor.bridge_tournament.infrastructure.mapping.TournamentMapper;
 
 import java.util.List;
@@ -42,7 +43,7 @@ public class TournamentRepositoryImpl implements TournamentRepository {
     @Override
     @Transactional
     public TournamentDto getByIdForUpdate(UUID uuid) {
-        var tournament = repository.findById(uuid).orElseThrow();
+        TournamentEntity tournament = repository.findById(uuid).orElseThrow();
         // Refresh must not discard state changes already made in this transaction, such as start().
         entityManager.flush();
         entityManager.refresh(tournament, LockModeType.PESSIMISTIC_WRITE);

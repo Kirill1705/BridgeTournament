@@ -23,7 +23,7 @@ import java.lang.annotation.Target;
 @ActiveProfiles("test")
 @ComponentScan(basePackages = {"thor.bridge_tournament.core.service", "thor.bridge_tournament.infrastructure"})
 @MockitoBean(types = BoardResultSender.class)
-@interface InfrastructureTest {
+public @interface InfrastructureTest {
     @AliasFor(annotation = DataJpaTest.class, attribute = "properties")
     String[] properties() default {};
 }

@@ -10,6 +10,7 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.settings.BooleanUserSetting;
 import thor.bridge_tournament.core.domain.settings.EnumUserSetting;
+import thor.bridge_tournament.core.domain.settings.UserSetting;
 import thor.bridge_tournament.core.port.input.UserSettingsService;
 import thor.bridge_tournament.presentation.telegram.session.SessionWithState;
 import thor.bridge_tournament.presentation.telegram.session.state.SessionState;
@@ -49,7 +50,7 @@ public class SettingsState implements SessionState<SettingsData> {
             }
             case VALUE -> {
                 text = "Выберите новое значение настройки «" + data.getSelected().setting().title() + "».";
-                var values = values(data);
+                List<String> values = values(data);
                 for (int index = 0; index < values.size(); index++) {
                     String label = data.getSelected().setting() instanceof BooleanUserSetting
                             ? (values.get(index).equals("true") ? "Да" : "Нет") : values.get(index);
@@ -68,7 +69,7 @@ public class SettingsState implements SessionState<SettingsData> {
             return session.getData().isComplete();
         }
         client.execute(AnswerCallbackQuery.builder().callbackQueryId(update.getCallbackQuery().getId()).build());
-        var data = session.getData();
+        SettingsData data = session.getData();
         if (data.isComplete()) {
             return true;
         }
@@ -81,7 +82,7 @@ public class SettingsState implements SessionState<SettingsData> {
             case SELECT -> {
                 int index = index(action, "select:", data.getSettings().size());
                 if (index >= 0) {
-                    var setting = data.getSettings().get(index);
+                    UserSetting<?> setting = data.getSettings().get(index);
                     data.setSelected(service.getSetting(userId, setting.key().name()));
                     step = Step.REVIEW;
                     token = newToken();
@@ -98,7 +99,7 @@ public class SettingsState implements SessionState<SettingsData> {
                 }
             }
             case VALUE -> {
-                var values = values(data);
+                List<String> values = values(data);
                 int index = index(action, "value:", values.size());
                 if (index >= 0) {
                     data.setValue(values.get(index));

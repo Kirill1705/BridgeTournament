@@ -3,6 +3,7 @@ package thor.bridge_tournament.infrastructure.mapping;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import thor.bridge_tournament.core.domain.settings.BooleanUserSetting;
 import thor.bridge_tournament.core.domain.settings.EnumUserSetting;
 import thor.bridge_tournament.core.domain.settings.UserSetting;
@@ -22,7 +23,7 @@ public class UserSettingJsonCodec {
 
     public <T> T decode(UserSetting<T> setting, String json) {
         try {
-            var node = mapper.readTree(json);
+            JsonNode node = mapper.readTree(json);
             T value;
             if (setting instanceof BooleanUserSetting && node != null && node.isBoolean()) {
                 value = setting.valueType().cast(node.booleanValue());

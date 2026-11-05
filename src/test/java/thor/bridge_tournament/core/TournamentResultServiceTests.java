@@ -2,6 +2,7 @@ package thor.bridge_tournament.core;
 
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,6 +18,11 @@ import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.PairTournamentResultDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.PersonalTournamentResultsDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.TournamentReportDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.TournamentResultsDto;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
 import thor.bridge_tournament.core.port.output.repository.PairRepository;
@@ -33,7 +39,7 @@ import java.util.stream.IntStream;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-class TournamentResultServiceTests {
+public class TournamentResultServiceTests {
     private final UUID playerId = UUID.randomUUID();
     private final UUID tournamentId = UUID.randomUUID();
     private final CurrentTournamentManager current = mock(CurrentTournamentManager.class);
@@ -44,37 +50,104 @@ class TournamentResultServiceTests {
     private final TournamentResultServiceImpl service = new TournamentResultServiceImpl(current, entries, boards, pairs);
 
     @BeforeEach
-    void repositories() {
+    public void repositories() {
         when(current.getTournamentRepository()).thenReturn(tournaments);
     }
 
     @ParameterizedTest
     @EnumSource(TournamentStatus.class)
-    void directorCanReadReportAndProtocolsInEveryStateWithoutPlayerRegistration(TournamentStatus status) {
-        var tournament = tournament("MP", status, Set.of(playerId));
+    public void directorCanReadReportAndProtocolsInEveryStateWithoutPlayerRegistration(TournamentStatus status) {
+        Tournament tournament = tournament("MP", status, Set.of(playerId));
         when(current.getByPlayerId(playerId)).thenThrow(new TournamentNotFoundException(playerId));
         when(current.getByTd(playerId)).thenReturn(tournament);
         when(entries.findByTournamentId(tournamentId)).thenReturn(List.of());
         when(boards.getBoardsForTournament(tournamentId)).thenReturn(List.of(new BoardDto(1, 1, "N", "NO_ONE")));
-        var report = service.getResults(playerId);
+        TournamentResultsDto report = service.getResults(playerId);
         assertEquals(tournamentId, report.tournament().id());
         assertEquals(status, report.tournament().status());
         assertTrue(report.ranks().isEmpty());
         assertEquals(1, service.getProtocols(playerId).size());
+        TournamentReportDto combined = service.getReport(playerId, true);
+        assertEquals(status, combined.results().tournament().status());
+        assertTrue(combined.personalResults().isEmpty());
+        assertTrue(combined.protocols().isEmpty());
     }
 
     @Test
-    void staleDirectorPointerDoesNotBypassSelectedTournamentsReadRestriction() {
+    public void staleDirectorPointerDoesNotBypassSelectedTournamentsReadRestriction() {
         when(current.getByPlayerId(playerId)).thenThrow(new TournamentNotFoundException(playerId));
         when(current.getByTd(playerId)).thenReturn(tournament("IMP", TournamentStatus.STARTED, Set.of(UUID.randomUUID())));
         assertThrows(DomainValidationException.class, () -> service.getProtocols(playerId));
         assertThrows(DomainValidationException.class, () -> service.getResults(playerId));
+        assertThrows(DomainValidationException.class, () -> service.getReport(playerId, true));
         verifyNoInteractions(entries, boards);
     }
 
     @ParameterizedTest
+    @EnumSource(value = TournamentStatus.class, names = {"CREATED", "STARTED"})
+    public void bothUnifiedReportsRemainUnavailableToPlayersBeforePublication(TournamentStatus status) {
+        when(current.getByPlayerId(playerId)).thenReturn(tournament("IMP", status, Set.of()));
+        assertThrows(DomainValidationException.class, () -> service.getReport(playerId, false));
+        assertThrows(DomainValidationException.class, () -> service.getReport(playerId, true));
+        verifyNoInteractions(entries, boards, pairs);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"IMP,false,PRELIMINARY_RESULTS", "IMP,true,FINISHED", "MP,false,FINISHED", "MP,true,PRELIMINARY_RESULTS"})
+    public void unifiedReportsShareOneCalculationAndBulkReadForAllTheirPages(String countType, boolean extended, TournamentStatus status) {
+        var own = new PairDto(UUID.randomUUID(), profile(), new UserDto(playerId, null, "Иван", "Иванов", 5d));
+        PairDto opponent = pair();
+        var referenceNs = new PairDto(UUID.randomUUID(), profile(), own.secondPlayer());
+        PairDto referenceEw = pair();
+        // The reference pairs have left the tournament; their recorded results must remain navigable.
+        List<PairDto> participants = List.of(own, opponent);
+        List<UUID> ids = participants.stream().map(PairDto::id).toList();
+        when(current.getByPlayerId(playerId)).thenReturn(tournament(countType, status, Set.of()));
+        when(tournaments.getAllPairs(tournamentId)).thenReturn(ids);
+        when(pairs.filterByIds(ids)).thenReturn(participants);
+        var records = new ArrayList<BoardEntryDto>();
+        for (int number : List.of(3, 1)) {
+            var board = new BoardDto(number + 100, number, "N", "-");
+            PairDto ns = number == 1 ? own : opponent;
+            PairDto ew = number == 1 ? opponent : own;
+            records.add(new BoardEntryDto(UUID.randomUUID(), board, ns, ew, ns.firstPlayer(), "4S", "N", "cK", 0, 420));
+            records.add(new BoardEntryDto(UUID.randomUUID(), board, referenceNs, referenceEw, referenceNs.firstPlayer(), "pass", null, null, 0, 0));
+        }
+        records.add(new BoardEntryDto(UUID.randomUUID(), new BoardDto(102, 2, "N", "-"), own, opponent, own.firstPlayer(),
+                "7NT", "N", "cK", 0, 1520, BoardEntryStatus.DRAFT, 1));
+        when(entries.findByTournamentId(tournamentId)).thenReturn(records);
+
+        TournamentReportDto report = service.getReport(playerId, extended);
+        assertEquals(4, report.results().ranks().size());
+        assertEquals(extended ? 4 : 1, report.personalResults().size());
+        assertEquals(List.of(1, 3), report.protocols().stream().map(protocol -> protocol.board().number()).toList());
+        assertTrue(report.protocols().stream().allMatch(protocol -> protocol.protocol().size() == 2));
+        PersonalTournamentResultsDto personal = report.personalResults().stream().filter(page -> page.pair().equals(own)).findFirst().orElseThrow();
+        assertEquals(List.of(1, 3), personal.boards().stream().map(row -> row.entry().board().number()).toList());
+        assertEquals(countType.equals("MP") ? List.of(100d, 0d) : List.of(5d, -5d),
+                personal.boards().stream().map(row -> row.duplicatePoints()).toList());
+        assertEquals(report.results().ranks().stream().filter(rank -> rank.pair().equals(own)).findFirst().orElseThrow(), personal.result());
+        verify(current).getByPlayerId(playerId);
+        verify(entries).findByTournamentId(tournamentId);
+        verify(tournaments).getAllPairs(tournamentId);
+        verify(pairs).filterByIds(ids);
+        verifyNoMoreInteractions(entries, tournaments, pairs);
+        verifyNoInteractions(boards);
+
+        UUID directorId = UUID.randomUUID();
+        when(current.getByPlayerId(directorId)).thenThrow(new TournamentNotFoundException(directorId));
+        when(current.getByTd(directorId)).thenReturn(tournament(countType, TournamentStatus.STARTED, Set.of(directorId)));
+        // A director who is not in either pair receives standings and protocols, without a personal page.
+        when(entries.findByTournamentId(tournamentId)).thenReturn(List.of(records.get(1)));
+        TournamentReportDto directorsReport = service.getReport(directorId, false);
+        assertEquals(2, directorsReport.results().ranks().size());
+        assertEquals(1, directorsReport.protocols().size());
+        assertTrue(directorsReport.personalResults().isEmpty());
+    }
+
+    @ParameterizedTest
     @EnumSource(TournamentStatus.class)
-    void personalResultsArePublishedForPlayersButAlwaysAvailableToTheActualDirector(TournamentStatus status) {
+    public void personalResultsArePublishedForPlayersButAlwaysAvailableToTheActualDirector(TournamentStatus status) {
         var pair = new PairDto(UUID.randomUUID(), new UserDto(playerId, null, "Иван", "Иванов", 5d), profile());
         when(current.getByPlayerId(playerId)).thenReturn(tournament("MP", status, Set.of(playerId)));
         when(current.getByTd(playerId)).thenReturn(tournament("MP", status, Set.of(playerId)));
@@ -82,7 +155,7 @@ class TournamentResultServiceTests {
         when(pairs.filterByIds(List.of(pair.id()))).thenReturn(List.of(pair));
         if (status == TournamentStatus.PRELIMINARY_RESULTS || status == TournamentStatus.FINISHED) assertTrue(service.getPersonalResults(playerId).boards().isEmpty());
         else assertThrows(DomainValidationException.class, () -> service.getPersonalResults(playerId));
-        var report = service.getPersonalResultsByTd(playerId, pair.secondPlayer().id());
+        PersonalTournamentResultsDto report = service.getPersonalResultsByTd(playerId, pair.secondPlayer().id());
         assertEquals(pair, report.pair());
         assertTrue(report.boards().isEmpty());
         assertNull(report.result());
@@ -94,28 +167,28 @@ class TournamentResultServiceTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"IMP", "MP"})
-    void personalResultsUseBothAxesExcludeDraftsAndShareTheRankCalculationWithoutExtraReads(String countType) {
+    public void personalResultsUseBothAxesExcludeDraftsAndShareTheRankCalculationWithoutExtraReads(String countType) {
         var own = new PairDto(UUID.randomUUID(), new UserDto(playerId, null, "Иван", "Иванов", 5d), profile());
-        var opponent = pair();
-        var referenceNs = pair();
-        var referenceEw = pair();
-        var participants = List.of(own, opponent, referenceNs, referenceEw);
-        var ids = participants.stream().map(PairDto::id).toList();
+        PairDto opponent = pair();
+        PairDto referenceNs = pair();
+        PairDto referenceEw = pair();
+        List<PairDto> participants = List.of(own, opponent, referenceNs, referenceEw);
+        List<UUID> ids = participants.stream().map(PairDto::id).toList();
         when(current.getByPlayerId(playerId)).thenReturn(tournament(countType));
         when(tournaments.getAllPairs(tournamentId)).thenReturn(ids);
         when(pairs.filterByIds(ids)).thenReturn(participants);
         var records = new ArrayList<BoardEntryDto>();
         for (int number : List.of(3, 1)) {
             var board = new BoardDto(number, number, "N", "-");
-            var ns = number == 1 ? own : opponent;
-            var ew = number == 1 ? opponent : own;
+            PairDto ns = number == 1 ? own : opponent;
+            PairDto ew = number == 1 ? opponent : own;
             records.add(new BoardEntryDto(UUID.randomUUID(), board, ns, ew, ns.firstPlayer(), "4S", "N", "cK", 0, 420));
             records.add(new BoardEntryDto(UUID.randomUUID(), board, referenceNs, referenceEw, referenceNs.firstPlayer(), "pass", null, null, 0, 0));
         }
         records.add(new BoardEntryDto(UUID.randomUUID(), new BoardDto(2, 2, "N", "-"), own, opponent, own.firstPlayer(),
                 "7NT", "N", "cK", 0, 1520, BoardEntryStatus.DRAFT, 1));
         when(entries.findByTournamentId(tournamentId)).thenReturn(records);
-        var report = service.getPersonalResults(playerId);
+        PersonalTournamentResultsDto report = service.getPersonalResults(playerId);
         assertEquals(List.of(1, 3), report.boards().stream().map(row -> row.entry().board().number()).toList());
         assertEquals(List.of(PairSide.NS, PairSide.EW), report.boards().stream().map(row -> row.side()).toList());
         assertTrue(report.boards().stream().allMatch(row -> row.opponents().equals(opponent)));
@@ -132,15 +205,15 @@ class TournamentResultServiceTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"IMP", "MP"})
-    void protocolsUseBulkReadsKeepEmptyBoardsAndSortByNumberThenId(String countType) {
+    public void protocolsUseBulkReadsKeepEmptyBoardsAndSortByNumberThenId(String countType) {
         when(current.getByPlayerId(playerId)).thenReturn(tournament(countType));
         var played = new BoardDto(107, 7, "N", "NO_ONE");
         var unplayed = new BoardDto(109, 2, "E", "NS");
         var sameNumber = new BoardDto(110, 7, "S", "EW");
-        var entry = entry(pair(), pair(), "4S");
+        BoardEntryDto entry = entry(pair(), pair(), "4S");
         when(boards.getBoardsForTournament(tournamentId)).thenReturn(List.of(sameNumber, played, unplayed));
         when(entries.findByTournamentId(tournamentId)).thenReturn(List.of(entry));
-        var result = service.getProtocols(playerId);
+        List<TournamentProtocolDto> result = service.getProtocols(playerId);
         assertEquals(List.of(unplayed, played, sameNumber), result.stream().map(protocol -> protocol.board()).toList());
         assertTrue(result.getFirst().protocol().isEmpty());
         assertTrue(result.getLast().protocol().isEmpty());
@@ -155,17 +228,17 @@ class TournamentResultServiceTests {
     }
 
     @Test
-    void mpOrdersHigherScoresFirstAndUsesCompetitionRanksForTies() {
-        var high = pair();
-        var equalHigh = pair();
-        var low = pair();
-        var other1 = pair();
-        var other2 = pair();
-        var other3 = pair();
+    public void mpOrdersHigherScoresFirstAndUsesCompetitionRanksForTies() {
+        PairDto high = pair();
+        PairDto equalHigh = pair();
+        PairDto low = pair();
+        PairDto other1 = pair();
+        PairDto other2 = pair();
+        PairDto other3 = pair();
         when(current.getByPlayerId(playerId)).thenReturn(tournament("MP"));
         when(entries.findByTournamentId(tournamentId)).thenReturn(List.of(
                 entry(low, other1, "1C"), entry(high, other2, "4S"), entry(equalHigh, other3, "4S")));
-        var result = service.getRanks(playerId);
+        List<PairTournamentResultDto> result = service.getRanks(playerId);
         assertEquals(List.of(100d, 75d, 75d, 25d, 25d, 0d),
                 result.stream().map(rank -> rank.points()).toList());
         assertEquals(List.of(1, 2, 2, 4, 4, 6), result.stream().map(rank -> rank.rank()).toList());
@@ -175,16 +248,16 @@ class TournamentResultServiceTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"IMP", "MP"})
-    void masterPointsUseAllRegisteredPairsWithOneBulkLoadEvenWhenOnlyTwoHavePlayed(String countType) {
-        var participants = workbookPairs();
+    public void masterPointsUseAllRegisteredPairsWithOneBulkLoadEvenWhenOnlyTwoHavePlayed(String countType) {
+        List<PairDto> participants = workbookPairs();
         when(current.getByPlayerId(playerId)).thenReturn(new Tournament(UUID.randomUUID(), 18, 4, "Tournament", tournamentId,
                 Set.of(), CountType.fromStandardName(countType), TournamentStatus.FINISHED, true));
-        var ids = participants.stream().map(PairDto::id).toList();
+        List<UUID> ids = participants.stream().map(PairDto::id).toList();
         when(tournaments.getAllPairs(tournamentId)).thenReturn(ids);
         when(pairs.filterByIds(ids)).thenReturn(participants);
         when(entries.findByTournamentId(tournamentId)).thenReturn(List.of(entry(participants.get(0), participants.get(1), "4S")));
 
-        var result = service.getResults(playerId);
+        TournamentResultsDto result = service.getResults(playerId);
 
         assertEquals(2, result.ranks().size());
         assertTrue(result.ranks().stream().allMatch(rank -> rank.rank() == 1 && rank.masterPoints() == 3));
@@ -197,25 +270,25 @@ class TournamentResultServiceTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"IMP", "MP"})
-    void missingBoardCountUsesDistinctPlayedNumbersInsteadOfEntryCountOrHighestBoardNumber(String countType) {
-        var participants = workbookPairs();
+    public void missingBoardCountUsesDistinctPlayedNumbersInsteadOfEntryCountOrHighestBoardNumber(String countType) {
+        List<PairDto> participants = workbookPairs();
         when(current.getByPlayerId(playerId)).thenReturn(new Tournament(UUID.randomUUID(), null, null, "Tournament", tournamentId,
                 Set.of(), CountType.fromStandardName(countType), TournamentStatus.FINISHED, false));
-        var ids = participants.stream().map(PairDto::id).toList();
+        List<UUID> ids = participants.stream().map(PairDto::id).toList();
         when(tournaments.getAllPairs(tournamentId)).thenReturn(ids);
         when(pairs.filterByIds(ids)).thenReturn(participants);
         var records = new ArrayList<BoardEntryDto>();
         for (int number = 50; number < 68; number++) {
             var board = new BoardDto(1000 + number, number, "N", "NO_ONE");
             for (int match = 0; match < 2; match++) {
-                var ns = participants.get(match * 2);
-                var ew = participants.get(match * 2 + 1);
+                PairDto ns = participants.get(match * 2);
+                PairDto ew = participants.get(match * 2 + 1);
                 records.add(new BoardEntryDto(UUID.randomUUID(), board, ns, ew, ns.firstPlayer(), "pass", null, null, 0, 0));
             }
         }
         when(entries.findByTournamentId(tournamentId)).thenReturn(records);
 
-        var result = service.getResults(playerId);
+        TournamentResultsDto result = service.getResults(playerId);
 
         assertEquals(4, result.ranks().size());
         assertTrue(result.ranks().stream().allMatch(rank -> rank.rank() == 1 && rank.masterPoints() == 2));
@@ -223,7 +296,7 @@ class TournamentResultServiceTests {
     }
 
     private List<PairDto> workbookPairs() {
-        var categories = List.of(5d, 4d, 5d, 5d, 2d, 3d, 5d, 5d, 5d, 5d, 5d, 2.5);
+        List<Double> categories = List.of(5d, 4d, 5d, 5d, 2d, 3d, 5d, 5d, 5d, 5d, 5d, 2.5);
         return IntStream.range(0, categories.size()).mapToObj(index -> new PairDto(UUID.randomUUID(),
                 new UserDto(UUID.randomUUID(), null, "Имя", "Фамилия", categories.get(index)),
                 new UserDto(UUID.randomUUID(), null, "Имя", "Фамилия", categories.get(index)))).toList();

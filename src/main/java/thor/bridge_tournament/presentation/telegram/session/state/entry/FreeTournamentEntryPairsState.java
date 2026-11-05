@@ -11,6 +11,7 @@ import thor.bridge_tournament.presentation.telegram.session.SessionWithState;
 import thor.bridge_tournament.presentation.telegram.session.state.SessionState;
 import thor.bridge_tournament.presentation.telegram.session.state.entry.data.AddEntryData;
 import thor.bridge_tournament.presentation.telegram.session.state.tournament.PairSelectionInput;
+import thor.bridge_tournament.presentation.telegram.session.state.tournament.SelectionButtons;
 
 import java.util.List;
 import java.util.UUID;
@@ -39,8 +40,8 @@ public class FreeTournamentEntryPairsState implements SessionState<AddEntryData>
 
     @Override
     public boolean handle(Update update, TelegramClient client, SessionWithState<AddEntryData> session) throws TelegramApiException {
-        var selected = input.handle(update, client, pairs);
-        var data = session.getData();
+        SelectionButtons.Selection<PairDto> selected = input.handle(update, client, pairs);
+        AddEntryData data = session.getData();
         if (selected.cancelled()) {
             data.setCancelled(true);
             return true;
@@ -49,7 +50,7 @@ public class FreeTournamentEntryPairsState implements SessionState<AddEntryData>
             return false;
         }
         if (data.getFirstPairPlayer() == null) {
-            var opponents = options.getAvailablePairsByTd(tdId, data.getBoardNumber(), selected.value().firstPlayer().id());
+            List<PairDto> opponents = options.getAvailablePairsByTd(tdId, data.getBoardNumber(), selected.value().firstPlayer().id());
             if (opponents.isEmpty()) {
                 TournamentMessages.send(client, TelegramUtils.getChatId(update),
                         "В турнире нет другой пары. Добавьте участников и начните ввод заново.");

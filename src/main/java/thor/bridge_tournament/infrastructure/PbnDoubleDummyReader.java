@@ -12,18 +12,19 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
+import java.util.regex.Matcher;
 
 /** Accumulates the optional encodings, rejecting disagreement instead of choosing one silently. */
-final class PbnDoubleDummyReader {
+public final class PbnDoubleDummyReader {
     private static final List<String> DENOMINATIONS = List.of("C", "D", "H", "S", "NT");
     private static final Pattern ELEMENT = Pattern.compile("\"((?:\\\\.|[^\"\\\\])*)\"|(\\S+)");
     private final int[][] tricks = new int[4][5];
 
-    PbnDoubleDummyReader() {
-        for (var row : tricks) Arrays.fill(row, -1);
+    public PbnDoubleDummyReader() {
+        for (int[] row : tricks) Arrays.fill(row, -1);
     }
 
-    void read(String tag, String value, String section) {
+    public void read(String tag, String value, String section) {
         if (unknown(value)) return;
         switch (tag) {
             case "ABILITY" -> {
@@ -36,7 +37,7 @@ final class PbnDoubleDummyReader {
             }
             case "DOUBLEDUMMYTRICKS" -> {
                 if (value.length() != 20) throw new DomainValidationException("DoubleDummyTricks должен содержать 20 чисел");
-                var sides = List.of(Direction.N, Direction.S, Direction.E, Direction.W);
+                List<Direction> sides = List.of(Direction.N, Direction.S, Direction.E, Direction.W);
                 for (int i = 0; i < sides.size(); i++) compactSide(sides.get(i), value.substring(i * 5, i * 5 + 5));
             }
             case "OPTIMUMRESULTTABLE" -> table(value, section);
@@ -50,14 +51,14 @@ final class PbnDoubleDummyReader {
     }
 
     private void table(String header, String section) {
-        var columns = Arrays.stream(header.split(";", -1)).map(column -> column.strip().replaceFirst("^[+-]", "")
+        List<String> columns = Arrays.stream(header.split(";", -1)).map(column -> column.strip().replaceFirst("^[+-]", "")
                 .split("\\\\", 2)[0].toLowerCase(Locale.ROOT)).toList();
         int declarer = columns.indexOf("declarer");
         int denomination = columns.indexOf("denomination");
         int result = columns.indexOf("result");
         if (declarer < 0 || denomination < 0 || result < 0) return;
         var elements = new ArrayList<String>();
-        var matcher = ELEMENT.matcher(section);
+        Matcher matcher = ELEMENT.matcher(section);
         while (matcher.find()) elements.add(matcher.group(1) == null ? matcher.group(2) : matcher.group(1));
         if (elements.size() % columns.size() == 1 && elements.getLast().equals("*")) elements.removeLast();
         if (elements.size() % columns.size() != 0) {
@@ -98,11 +99,11 @@ final class PbnDoubleDummyReader {
         tricks[side.ordinal()][denomination] = value;
     }
 
-    DoubleDummyDto toDto() {
+    public DoubleDummyDto toDto() {
         if (Arrays.stream(tricks).flatMapToInt(Arrays::stream).anyMatch(value -> value < 0)) return null;
         var values = new EnumMap<Direction, DoubleDummyTable.Tricks>(Direction.class);
-        for (var side : Direction.values()) {
-            var row = tricks[side.ordinal()];
+        for (Direction side : Direction.values()) {
+            int[] row = tricks[side.ordinal()];
             values.put(side, new DoubleDummyTable.Tricks(row[0], row[1], row[2], row[3], row[4]));
         }
         return DoubleDummyMapper.toDto(new DoubleDummyTable(values));

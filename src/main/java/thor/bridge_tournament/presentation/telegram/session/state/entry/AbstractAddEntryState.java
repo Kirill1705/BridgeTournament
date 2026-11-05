@@ -7,6 +7,7 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
+import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.presentation.telegram.session.SessionWithState;
@@ -32,7 +33,7 @@ public abstract class AbstractAddEntryState implements SessionState<AddEntryData
         if (!update.hasCallbackQuery()) {
             return false;
         }
-        var callback = update.getCallbackQuery();
+        CallbackQuery callback = update.getCallbackQuery();
         client.execute(AnswerCallbackQuery.builder().callbackQueryId(callback.getId()).build());
         if (callback.getMessage() == null || callback.getMessage().getMessageId() != session.getData().getMessageId()) {
             return false;
@@ -68,7 +69,7 @@ public abstract class AbstractAddEntryState implements SessionState<AddEntryData
 
     private void sendMessage(TelegramClient client, long chatId, AddEntryData data) throws TelegramApiException {
         String text = data.toFormattedString() + "\n\n" + getPrompt();
-        var builder = InlineKeyboardMarkup.builder();
+        InlineKeyboardMarkup.InlineKeyboardMarkupBuilder<?, ? extends InlineKeyboardMarkup.InlineKeyboardMarkupBuilder<?, ?>> builder = InlineKeyboardMarkup.builder();
         List<InlineKeyboardRow> rows = getKeyboardRows();
         for (InlineKeyboardRow row: rows) {
             builder.keyboardRow(row);

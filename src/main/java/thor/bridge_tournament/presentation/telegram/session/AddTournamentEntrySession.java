@@ -34,7 +34,7 @@ public class AddTournamentEntrySession extends AbstractAddEntrySession {
 
     @Override
     protected PairBoardResult saveEntry(RawBoardEntry entry) {
-        var data = getData();
+        AddEntryData data = getData();
         if (data.getOpponent() == null) {
             return service.addTournamentBoardEntryForPlayer(userId, data.getBoardNumber(), entry, null);
         }

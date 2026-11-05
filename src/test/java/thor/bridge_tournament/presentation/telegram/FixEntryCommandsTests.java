@@ -12,9 +12,11 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.*;
+import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.input.BoardEntryEditService;
 import thor.bridge_tournament.presentation.telegram.handler.FixEntryHandler;
+import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
 import java.util.List;
 import java.util.Map;
@@ -24,16 +26,16 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.*;
 
-class FixEntryCommandsTests {
+public class FixEntryCommandsTests {
     private final UserDto author = user();
     private final BoardEntryEditService service = mock(BoardEntryEditService.class);
     private final TelegramClient client = mock(TelegramClient.class);
     private final UUID entryId = UUID.randomUUID();
 
     @BeforeEach
-    void messages() throws Exception {
+    public void messages() throws Exception {
         when(client.execute(any(SendMessage.class))).thenAnswer(call -> {
-            var result = message("input").getMessage();
+            Message result = message("input").getMessage();
             result.setMessageId(123);
             return result;
         });
@@ -43,10 +45,10 @@ class FixEntryCommandsTests {
 
     @ParameterizedTest
     @CsvSource({"false,false,IMP,4NTxx", "true,false,MP,pass", "true,true,IMP,3H"})
-    void startsAtConfirmationAndRestoresEveryFieldWithOriginalRevision(boolean tournament, boolean director, String countType, String contract) throws Exception {
-        var raw = contract.equals("pass") ? new RawBoardEntry(contract, null, null, 0) : new RawBoardEntry(contract, "W", "H10", -2);
+    public void startsAtConfirmationAndRestoresEveryFieldWithOriginalRevision(boolean tournament, boolean director, String countType, String contract) throws Exception {
+        RawBoardEntry raw = contract.equals("pass") ? new RawBoardEntry(contract, null, null, 0) : new RawBoardEntry(contract, "W", "H10", -2);
         stub(raw, countType, tournament, director);
-        var session = new FixEntryHandler(service).handle(message("/fix"), client, author.id()).orElseThrow();
+        UserSession session = new FixEntryHandler(service).handle(message("/fix"), client, author.id()).orElseThrow();
         assertNotNull(selectionButton(client, "ok"));
         assertNotNull(selectionButton(client, "back"));
         verify(service, never()).updateLastEntry(any(), any(), anyInt(), any());
@@ -55,20 +57,20 @@ class FixEntryCommandsTests {
     }
 
     @Test
-    void backEditsResultAndCannotChangeBoardOrPairs() throws Exception {
+    public void backEditsResultAndCannotChangeBoardOrPairs() throws Exception {
         stub(new RawBoardEntry("4S", "N", "CK", 0), "MP", true, false);
-        var session = new FixEntryHandler(service).handle(message("/fix"), client, author.id()).orElseThrow();
+        UserSession session = new FixEntryHandler(service).handle(message("/fix"), client, author.id()).orElseThrow();
         assertFalse(session.handleMessage(button("back"), client));
         assertFalse(session.handleMessage(button("-"), client));
         assertFalse(session.handleMessage(button("1"), client));
         assertTrue(session.handleMessage(button("ok"), client));
         verify(service).updateLastEntry(author.id(), entryId, 2, new RawBoardEntry("4S", "N", "CK", -1));
 
-        var bounded = new FixEntryHandler(service).handle(message("/fix"), client, author.id()).orElseThrow();
+        UserSession bounded = new FixEntryHandler(service).handle(message("/fix"), client, author.id()).orElseThrow();
         for (int i = 0; i < 9; i++) {
             assertFalse(bounded.handleMessage(button("back"), client));
         }
-        var edits = mockingDetails(client).getInvocations().stream().map(call -> call.getArgument(0))
+        List<EditMessageText> edits = mockingDetails(client).getInvocations().stream().map(call -> call.getArgument(0))
                 .filter(EditMessageText.class::isInstance).map(EditMessageText.class::cast).toList();
         assertTrue(edits.getLast().getReplyMarkup().getKeyboard().stream().flatMap(List::stream)
                 .anyMatch(button -> button.getCallbackData().equals("pass")));
@@ -83,7 +85,7 @@ class FixEntryCommandsTests {
     }
 
     private Update button(String data) {
-        var update = callback(data);
+        Update update = callback(data);
         ((Message) update.getCallbackQuery().getMessage()).setMessageId(123);
         return update;
     }

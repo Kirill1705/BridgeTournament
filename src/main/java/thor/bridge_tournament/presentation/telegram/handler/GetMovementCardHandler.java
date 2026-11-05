@@ -10,6 +10,7 @@ import thor.bridge_tournament.core.port.input.MovementService;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
+import thor.bridge_tournament.presentation.telegram.TelegramCommand;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -18,13 +19,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class GetMovementCardHandler implements CommandHandler {
     @Getter
-    private final String name = "movementcard";
+    private final TelegramCommand command = TelegramCommand.MOVEMENT_CARD;
     private final MovementService service;
-
-    @Override
-    public boolean canHandle(String command) {
-        return name.equalsIgnoreCase(command);
-    }
 
     @Override
     public Optional<UserSession> handle(Update update, TelegramClient client, UUID userId) throws TelegramApiException {

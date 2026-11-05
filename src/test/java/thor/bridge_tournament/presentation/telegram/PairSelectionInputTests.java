@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.presentation.telegram.session.state.tournament.PairSelectionInput;
@@ -15,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.*;
 
-class PairSelectionInputTests {
+public class PairSelectionInputTests {
     private final PairDto first = pair("Иванов", "first", "Петров", "partner");
     private final PairDto second = pair("Иванов", "second", "Смирнов", "other");
     private final List<PairDto> pairs = List.of(first, second);
@@ -24,15 +25,15 @@ class PairSelectionInputTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"@first", "@PARTNER", "@@partner"})
-    void usernameOfEitherPlayerSelectsThePair(String query) throws Exception {
+    public void usernameOfEitherPlayerSelectsThePair(String query) throws Exception {
         assertEquals(first, input.handle(message(query), client, pairs).value());
     }
 
     @Test
-    void surnameShowsMatchingPairsWithInitialsAndRequiresButtonSelection() throws Exception {
+    public void surnameShowsMatchingPairsWithInitialsAndRequiresButtonSelection() throws Exception {
         assertNull(input.handle(message("иванов"), client, pairs).value());
         input.sendInfo(client, 100L, "Выберите пару", pairs);
-        var buttons = selectionButtons(client);
+        List<InlineKeyboardButton> buttons = selectionButtons(client);
         assertEquals(2, buttons.stream().filter(button -> button.getCallbackData().contains(":pair:")).count());
         assertTrue(buttons.stream().anyMatch(button -> button.getText().contains("Иванов И. — Смирнов И.")));
         assertTrue(buttons.stream().noneMatch(button -> button.getText().contains("@")));
@@ -40,7 +41,7 @@ class PairSelectionInputTests {
     }
 
     @Test
-    void textAndForgedButtonsCannotSelectUnavailablePairAndOldSearchButtonsExpire() throws Exception {
+    public void textAndForgedButtonsCannotSelectUnavailablePairAndOldSearchButtonsExpire() throws Exception {
         assertNull(input.handle(message("@second"), client, List.of(first)).value());
         input.sendInfo(client, 100L, "Выберите пару", pairs);
         String old = selectionButton(client, ":pair:" + first.id());

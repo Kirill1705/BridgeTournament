@@ -4,28 +4,32 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import thor.bridge_tournament.core.domain.board.Direction;
+import thor.bridge_tournament.core.domain.board.Deal;
+import thor.bridge_tournament.core.domain.card.Card;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.mapping.DealMapper;
 import thor.bridge_tournament.core.mapping.DoubleDummyMapper;
 import thor.bridge_tournament.core.port.dto.board.DoubleDummyDto;
+import thor.bridge_tournament.core.port.dto.board.BoardDetailsDto;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class PbnReaderTests {
+public class PbnReaderTests {
     private final PbnReaderImpl reader = new PbnReaderImpl();
     private static final String DEAL = "AQ95.Q852.KQ4.Q4 KT4.J3.T9653.A97 876.AKT97.AJ8.J5 J32.64.72.KT8632";
 
     @ParameterizedTest
     @ValueSource(strings = {"deals-1-16.pbn", "deals-23-30.pbn"})
-    void readsActualPbnExamplesIncludingVoidsTablesAndDifferentStartingSeats(String name) throws Exception {
-        var boards = reader.read(Files.readString(Path.of("src/test/resources/pbn", name)));
+    public void readsActualPbnExamplesIncludingVoidsTablesAndDifferentStartingSeats(String name) throws Exception {
+        Map<Integer, BoardDetailsDto> boards = reader.read(Files.readString(Path.of("src/test/resources/pbn", name)));
         assertEquals(name.equals("deals-1-16.pbn") ? 16 : 8, boards.size());
         boards.values().forEach(dto -> {
-            var deal = DealMapper.fromDto(dto.deal());
+            Deal deal = DealMapper.fromDto(dto.deal());
             assertEquals(52, deal.hands().values().stream().flatMap(hand -> hand.cards().stream()).distinct().count());
             assertEquals(dto.deal(), DealMapper.toDto(deal));
             assertEquals(dto.doubleDummy(), DoubleDummyMapper.toDto(DoubleDummyMapper.fromDto(dto.doubleDummy())));
@@ -44,20 +48,20 @@ class PbnReaderTests {
     }
 
     @Test
-    void standardTableAndCompactExtensionIndependentlyDecodeTheSameActualFile() throws Exception {
+    public void standardTableAndCompactExtensionIndependentlyDecodeTheSameActualFile() throws Exception {
         String pbn = Files.readString(Path.of("src/test/resources/pbn/deals-23-30.pbn"));
-        var compactOnly = reader.read(pbn.replaceAll("(?s)\\[OptimumResultTable[^]]*].*?(?=\\[|\\z)", ""));
-        var tableOnly = reader.read(pbn.replaceAll("\\[DoubleDummyTricks[^]]*]", ""));
+        Map<Integer, BoardDetailsDto> compactOnly = reader.read(pbn.replaceAll("(?s)\\[OptimumResultTable[^]]*].*?(?=\\[|\\z)", ""));
+        Map<Integer, BoardDetailsDto> tableOnly = reader.read(pbn.replaceAll("\\[DoubleDummyTricks[^]]*]", ""));
         assertEquals(reader.read(pbn), compactOnly);
         assertEquals(compactOnly, tableOnly);
     }
 
     @Test
-    void tablesHonorColumnNamesFormattingQuotedExtrasArbitraryRowOrderAndAllDeclarers() {
+    public void tablesHonorColumnNamesFormattingQuotedExtrasArbitraryRowOrderAndAllDeclarers() {
         String encoded = "0123456789abcd012345";
         var rows = new java.util.ArrayList<String>();
-        var sides = List.of("N", "S", "E", "W");
-        var strains = List.of("NT", "S", "H", "D", "C");
+        List<String> sides = List.of("N", "S", "E", "W");
+        List<String> strains = List.of("NT", "S", "H", "D", "C");
         for (int side = 0; side < 4; side++) {
             for (int strain = 0; strain < 5; strain++) {
                 rows.add(Character.digit(encoded.charAt(side * 5 + strain), 16) + " " + sides.get(side)
@@ -65,9 +69,9 @@ class PbnReaderTests {
             }
         }
         java.util.Collections.reverse(rows);
-        var table = reader.read("[Board \"1\"][OptimumResultTable \"+Result\\2R;Declarer;Denomination\\2R;Note\"]\n"
+        BoardDetailsDto table = reader.read("[Board \"1\"][OptimumResultTable \"+Result\\2R;Declarer;Denomination\\2R;Note\"]\n"
                 + String.join(" ", rows)).get(1);
-        var compact = reader.read("[Board \"1\"][DoubleDummyTricks \"" + encoded + "\"]").get(1);
+        BoardDetailsDto compact = reader.read("[Board \"1\"][DoubleDummyTricks \"" + encoded + "\"]").get(1);
         assertEquals(compact, table);
         assertNull(table.deal());
         assertEquals(new DoubleDummyDto.TricksDto(0, 13, 12, 11, 10), table.doubleDummy().tricks().get("E"));
@@ -76,8 +80,8 @@ class PbnReaderTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"N NT ?", "N NT 0", "N NT -"})
-    void incompleteOptionalTablesDoNotInventTrickCountsOrDiscardTheDeal(String row) {
-        var board = reader.read("[Board \"1\"][Deal \"N:" + DEAL
+    public void incompleteOptionalTablesDoNotInventTrickCountsOrDiscardTheDeal(String row) {
+        BoardDetailsDto board = reader.read("[Board \"1\"][Deal \"N:" + DEAL
                 + "\"][OptimumResultTable \"Declarer;Denomination;Result\"]\n" + row).get(1);
         assertNotNull(board.deal());
         assertNull(board.doubleDummy());
@@ -90,15 +94,15 @@ class PbnReaderTests {
             "[OptimumResultTable \"Declarer;Denomination;Result\"] N XX 3",
             "[OptimumResultTable \"Declarer;Denomination;Result\"] N NT",
             "[DoubleDummyTricks \"0123456789abcd012345\"][OptimumResultTable \"Declarer;Denomination;Result\"] N NT 1"})
-    void invalidOrContradictoryOptionalDataIsRejected(String analysis) {
+    public void invalidOrContradictoryOptionalDataIsRejected(String analysis) {
         assertThrows(DomainValidationException.class, () -> reader.read("[Board \"1\"][Deal \"N:" + DEAL + "\"]" + analysis));
     }
 
     @Test
-    void allFourOrientationsAndCommentsProduceTheSameDeal() {
-        var expected = reader.read("[Board \"1\"][Deal \"N:" + DEAL + "\"]");
-        var hands = List.of(DEAL.split(" "));
-        for (var side : Direction.values()) {
+    public void allFourOrientationsAndCommentsProduceTheSameDeal() {
+        Map<Integer, BoardDetailsDto> expected = reader.read("[Board \"1\"][Deal \"N:" + DEAL + "\"]");
+        List<String> hands = List.of(DEAL.split(" "));
+        for (Direction side : Direction.values()) {
             var rotated = new java.util.ArrayList<>(hands);
             java.util.Collections.rotate(rotated, -side.ordinal());
             String pbn = "{ [Board \"999\"] }\n% [Deal \"bad\"]\n[Board \"1\"]\n[Deal \"" + side + ":" + String.join(" ", rotated) + "\"]";
@@ -109,12 +113,12 @@ class PbnReaderTests {
     @ParameterizedTest
     @ValueSource(strings = {"", "[Board \"0\"]", "[Board \"x\"]", "[Board \"1\"][Deal \"N:- - - -\"]",
             "[Board \"1\"][Deal \"N:AA... - - -\"]", "[Deal \"N:bad\"]", "{ unfinished", "[Board \"1]"})
-    void rejectsInvalidAndIncompleteFiles(String content) {
+    public void rejectsInvalidAndIncompleteFiles(String content) {
         assertThrows(DomainValidationException.class, () -> reader.read(content));
     }
 
     @Test
-    void rejectsDuplicateCardsAcrossHandsAndConflictingDealsButAcceptsRepeatedIdenticalGames() {
+    public void rejectsDuplicateCardsAcrossHandsAndConflictingDealsButAcceptsRepeatedIdenticalGames() {
         String first = "[Board \"1\"][Deal \"N:" + DEAL + "\"]";
         assertThrows(DomainValidationException.class, () -> reader.read(first.replace("KT4.J3.T9653.A97", "AQ95.Q852.KQ4.Q4")));
         assertThrows(DomainValidationException.class, () -> reader.read(first + first.replace("N:", "E:")));
@@ -122,18 +126,18 @@ class PbnReaderTests {
     }
 
     @Test
-    void openingLeaderIsClockwiseFromDeclarerAndReadingOldEntriesDoesNotValidateTheirLead() {
-        var deal = DealMapper.fromDto(reader.read("[Board \"1\"][Deal \"N:" + DEAL + "\"]").get(1).deal());
-        for (var declarer : Direction.values()) {
-            var leader = Direction.values()[(declarer.ordinal() + 1) % 4];
-            var lead = deal.hands().get(leader).cards().iterator().next();
+    public void openingLeaderIsClockwiseFromDeclarerAndReadingOldEntriesDoesNotValidateTheirLead() {
+        Deal deal = DealMapper.fromDto(reader.read("[Board \"1\"][Deal \"N:" + DEAL + "\"]").get(1).deal());
+        for (Direction declarer : Direction.values()) {
+            Direction leader = Direction.values()[(declarer.ordinal() + 1) % 4];
+            Card lead = deal.hands().get(leader).cards().iterator().next();
             var board = new thor.bridge_tournament.core.domain.board.Board(1, 1, Direction.N,
                     thor.bridge_tournament.core.domain.board.Vulnerable.NO_ONE, deal);
             var entry = new thor.bridge_tournament.core.domain.board.BoardEntry(null, board, null, null,
                     new thor.bridge_tournament.core.domain.Contract("4S"), declarer, lead, 0, null);
             assertNull(entry.leadWarning());
             assertDoesNotThrow(entry::validateLead);
-            var wrongLead = deal.hands().get(declarer).cards().iterator().next();
+            Card wrongLead = deal.hands().get(declarer).cards().iterator().next();
             var old = new thor.bridge_tournament.core.domain.board.BoardEntry(null, board, null, null,
                     new thor.bridge_tournament.core.domain.Contract("4S"), declarer, wrongLead, 0, null);
             assertTrue(old.leadWarning().contains(leader.name()));

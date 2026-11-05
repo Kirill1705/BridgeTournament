@@ -15,7 +15,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class BoardDomainTests {
+public class BoardDomainTests {
     @ParameterizedTest
     @CsvSource({
             "1,N,NO_ONE", "2,E,NS", "3,S,EW", "4,W,ALL",
@@ -23,7 +23,7 @@ class BoardDomainTests {
             "9,N,EW", "10,E,ALL", "11,S,NO_ONE", "12,W,NS",
             "13,N,ALL", "14,E,NO_ONE", "15,S,NS", "16,W,EW"
     })
-    void standardDealerAndVulnerabilityCycleRepeatsEverySixteenBoards(int number, Direction dealer, Vulnerable vulnerable) {
+    public void standardDealerAndVulnerabilityCycleRepeatsEverySixteenBoards(int number, Direction dealer, Vulnerable vulnerable) {
         for (int offset : new int[]{0, 16, 32}) {
             var board = new Board(number + offset);
             assertEquals(dealer, board.getDealer());
@@ -42,7 +42,7 @@ class BoardDomainTests {
             "4SX,-1,ALL,-200", "4SX,-2,ALL,-500", "4SX,-3,ALL,-800",
             "4SXX,-4,NO_ONE,-1600", "4SXX,-3,ALL,-1600"
     })
-    void calculatesContractOvertricksSlamsAndPenaltiesFromNorthSouthPerspective(String contract, int result,
+    public void calculatesContractOvertricksSlamsAndPenaltiesFromNorthSouthPerspective(String contract, int result,
                                                                                Vulnerable vulnerable, int points) {
         var board = new Board(1, 1, Direction.N, vulnerable);
         assertEquals(points, entry(board, contract, Direction.N, result).getPoints());
@@ -52,7 +52,7 @@ class BoardDomainTests {
     }
 
     @Test
-    void vulnerabilityDependsOnDeclarersSideAndPassNeedsNoDeclarer() {
+    public void vulnerabilityDependsOnDeclarersSideAndPassNeedsNoDeclarer() {
         var board = new Board(1, 1, Direction.N, Vulnerable.NS);
         assertEquals(620, entry(board, "4S", Direction.N, 0).getPoints());
         assertEquals(-420, entry(board, "4S", Direction.E, 0).getPoints());
@@ -61,13 +61,13 @@ class BoardDomainTests {
 
     @ParameterizedTest
     @ValueSource(ints = {-1, 0})
-    void rejectsNonPositiveBoardNumber(int number) {
+    public void rejectsNonPositiveBoardNumber(int number) {
         assertThrows(DomainValidationException.class, () -> new Board(number));
     }
 
     @Test
-    void impossibleTrickCountsAreRejectedWithoutChangingExistingResult() {
-        var entry = entry(new Board(1), "4S", Direction.N, 0);
+    public void impossibleTrickCountsAreRejectedWithoutChangingExistingResult() {
+        BoardEntry entry = entry(new Board(1), "4S", Direction.N, 0);
         assertThrows(DomainValidationException.class, () -> entry.setResult(new Contract("4S"), Direction.N, null, 4));
         assertThrows(DomainValidationException.class, () -> entry.setResult(new Contract("4S"), Direction.N, null, -11));
         assertEquals(420, entry.getPoints());

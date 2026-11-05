@@ -9,6 +9,7 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKe
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.input.TournamentService;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 
@@ -23,10 +24,10 @@ public class StartTournamentSession implements UserSession {
     public StartTournamentSession(TournamentService tournaments, UUID userId, Update update, TelegramClient client) throws TelegramApiException {
         this.tournaments = tournaments;
         this.userId = userId;
-        var players = tournaments.getAllPlayers(userId);
+        TournamentPlayers players = tournaments.getAllPlayers(userId);
         String warning = players.playersWithOutPair().size() % 2 == 0 ? ""
                 : "\n⚠ При игре с движением и нечётном количестве игроков без пары один из них не попадёт в расписание.";
-        var keyboard = InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(
+        InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(
                 InlineKeyboardButton.builder().text("Начать турнир").callbackData(token + "start").build(),
                 InlineKeyboardButton.builder().text("Отмена").callbackData(token + "cancel").build())).build();
         client.execute(SendMessage.builder().chatId(TelegramUtils.getChatId(update))

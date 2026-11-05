@@ -19,7 +19,7 @@ public class UserSelectionButtons {
     }
 
     public Selection handle(Update update, TelegramClient client, List<UserDto> users) throws TelegramApiException {
-        var selected = buttons.handle(update, client, users);
+        SelectionButtons.Selection<UserDto> selected = buttons.handle(update, client, users);
         return new Selection(selected.value(), selected.cancelled());
     }
 }

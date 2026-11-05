@@ -19,7 +19,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-class UserSettingsTests {
+public class UserSettingsTests {
     private enum Mode { ALL, ONLY_OTHER_PLAYERS, NONE }
 
     private final BooleanUserSetting confirmation = new BooleanUserSetting(
@@ -32,7 +32,7 @@ class UserSettingsTests {
     private final UserSettingsServiceImpl service = new UserSettingsServiceImpl(registry, repository, users);
 
     @Test
-    void storesFalseAndRepeatedAssignmentsAreIdempotentAndUserSpecific() {
+    public void storesFalseAndRepeatedAssignmentsAreIdempotentAndUserSpecific() {
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();
         service.setSetting(first, " request_result_confirmation ", " false ");
@@ -47,7 +47,7 @@ class UserSettingsTests {
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"yes", "Да", "1", "0", "null", "false true"})
-    void invalidBooleanInputCannotOverwriteExistingValue(String input) {
+    public void invalidBooleanInputCannotOverwriteExistingValue(String input) {
         UUID user = UUID.randomUUID();
         service.setSetting(user, confirmation.key().name(), "true");
         assertThrows(DomainValidationException.class,
@@ -58,7 +58,7 @@ class UserSettingsTests {
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"unknown", "notification_mode", "REQUEST_RESULT_CONFIRMATION; DROP TABLE users"})
-    void unknownKeysFailBeforeRepositoryAccess(String key) {
+    public void unknownKeysFailBeforeRepositoryAccess(String key) {
         UUID user = UUID.randomUUID();
         assertThrows(DomainValidationException.class, () -> service.getSetting(user, key));
         assertThrows(DomainValidationException.class, () -> service.setSetting(user, key, "true"));
@@ -67,7 +67,7 @@ class UserSettingsTests {
     }
 
     @Test
-    void enumSettingsUseTheirOwnTypeDefaultsAndAllowedValues() {
+    public void enumSettingsUseTheirOwnTypeDefaultsAndAllowedValues() {
         var setting = new EnumUserSetting<>(SettingKey.NOTIFY_OWN_BOARD_RESULTS, "Режим", Mode.class, Mode.ALL);
         var enums = new UserSettingsServiceImpl(new UserSettingsRegistry(List.of(setting)), repository, users);
         UUID user = UUID.randomUUID();
@@ -81,7 +81,7 @@ class UserSettingsTests {
     }
 
     @Test
-    void duplicateKeysAreRejectedAndUnknownUsersCannotSaveValues() {
+    public void duplicateKeysAreRejectedAndUnknownUsersCannotSaveValues() {
         assertThrows(IllegalArgumentException.class,
                 () -> new UserSettingsRegistry(List.of(confirmation, confirmation)));
         UUID missing = UUID.randomUUID();

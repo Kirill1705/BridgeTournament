@@ -6,6 +6,7 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
+import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.board.PairSide;
@@ -25,7 +26,7 @@ public class AddTournamentEntryPairSideState implements SessionState<AddEntryDat
 
     @Override
     public void sendInfo(TelegramClient client, long chatId, AddEntryData data) throws TelegramApiException {
-        var keyboard = InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(
+        InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(
                 InlineKeyboardButton.builder().text("NS").callbackData(token + "NS").build(),
                 InlineKeyboardButton.builder().text("EW").callbackData(token + "EW").build()))
                 .keyboardRow(new InlineKeyboardRow(InlineKeyboardButton.builder().text("Отмена").callbackData(token + "cancel").build())).build();
@@ -39,7 +40,7 @@ public class AddTournamentEntryPairSideState implements SessionState<AddEntryDat
         if (!update.hasCallbackQuery()) {
             return false;
         }
-        var callback = update.getCallbackQuery();
+        CallbackQuery callback = update.getCallbackQuery();
         client.execute(AnswerCallbackQuery.builder().callbackQueryId(callback.getId()).build());
         String value = callback.getData();
         if ((token + "cancel").equals(value)) {

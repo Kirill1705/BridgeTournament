@@ -4,17 +4,22 @@ import lombok.RequiredArgsConstructor;
 import thor.bridge_tournament.core.domain.BoardEntryResults;
 import thor.bridge_tournament.core.domain.BoardEntryWorkflow;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
+import thor.bridge_tournament.core.domain.board.BoardEntry;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.mapping.BoardEntryMapper;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryConfirmationOutcome;
+import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
+import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.input.BoardEntryConfirmationService;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentRepository;
 
 import java.util.UUID;
+import java.util.List;
+import java.util.Optional;
 
 @RequiredArgsConstructor
 public class BoardEntryConfirmationServiceImpl implements BoardEntryConfirmationService {
@@ -38,11 +43,11 @@ public class BoardEntryConfirmationServiceImpl implements BoardEntryConfirmation
             // Every writer takes the tournament lock before the entry lock as well.
             Tournament tournament = entries.findTournamentId(entryId)
                     .map(tournaments::getByIdForUpdate).map(TournamentMapper::fromDto).orElse(null);
-            var saved = entries.findByIdForUpdate(entryId);
+            Optional<BoardEntryDto> saved = entries.findByIdForUpdate(entryId);
             if (saved.isEmpty()) {
                 return BoardEntryConfirmationOutcome.ALREADY_PROCESSED;
             }
-            var entry = saved.get();
+            BoardEntryDto entry = saved.get();
             if (!workflow.isOpponent(entry, userId)) {
                 throw new DomainValidationException("Подтверждать или отклонять этот результат могут только соперники автора");
             }
@@ -61,13 +66,13 @@ public class BoardEntryConfirmationServiceImpl implements BoardEntryConfirmation
                 workflow.afterRejected(BoardEntryMapper.toDto(BoardEntryMapper.fromDto(entry)));
                 return BoardEntryConfirmationOutcome.REJECTED;
             }
-            var approved = BoardEntryMapper.fromDto(entry);
+            BoardEntry approved = BoardEntryMapper.fromDto(entry);
             approved.approve();
-            var dto = BoardEntryMapper.toDto(approved);
+            BoardEntryDto dto = BoardEntryMapper.toDto(approved);
             entries.save(dto);
-            var protocol = entries.findByTournamentId(tournament.getUuid()).stream()
+            List<BoardEntryDto> protocol = entries.findByTournamentId(tournament.getUuid()).stream()
                     .filter(row -> row.board().id().equals(dto.board().id())).toList();
-            var result = BoardEntryResults.calculate(dto, protocol, tournament.getCountType().createCalculator(),
+            PairBoardResult result = BoardEntryResults.calculate(dto, protocol, tournament.getCountType().createCalculator(),
                     tournament.getCountType().getFormatStandardName());
             workflow.afterApproved(result);
             return BoardEntryConfirmationOutcome.APPROVED;

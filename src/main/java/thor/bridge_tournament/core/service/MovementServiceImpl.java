@@ -5,11 +5,13 @@ import lombok.extern.slf4j.Slf4j;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.movement.Movement;
 import thor.bridge_tournament.core.domain.tournament.*;
+import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.BoardWithdrawalConfirmationRequiredException;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.mapping.MovementMapper;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
+import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.movement.MovementDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementNextRoundInfo;
@@ -75,11 +77,11 @@ public class MovementServiceImpl implements MovementService {
         Tournament tournament = currentTournamentManager.getByPlayerId(userId);
         tournament.checkWithMovement();
         tournament.checkHasStarted();
-        var scheduled = tournamentGamesRepository.findNextNodeForPlayer(userId, tournament.getUuid());
+        Optional<TournamentNode> scheduled = tournamentGamesRepository.findNextNodeForPlayer(userId, tournament.getUuid());
         if (scheduled.isEmpty()) {
-            var nodes = tournamentGamesRepository.getAllMovementsForPlayer(userId, tournament.getUuid());
-            var withdrawn = tournamentGamesRepository.findWithdrawnUnplayedBoards(nodes.stream().map(TournamentNode::id).toList());
-            var meetings = nodes.stream().filter(node -> withdrawn.containsKey(node.id()))
+            List<TournamentNode> nodes = tournamentGamesRepository.getAllMovementsForPlayer(userId, tournament.getUuid());
+            Map<UUID, List<Integer>> withdrawn = tournamentGamesRepository.findWithdrawnUnplayedBoards(nodes.stream().map(TournamentNode::id).toList());
+            List<PairMovementEntryDto> meetings = nodes.stream().filter(node -> withdrawn.containsKey(node.id()))
                     .map(node -> new PairMovementEntryDto(node.round(), getOpponents(node, userId), node.table(), withdrawn.get(node.id())))
                     .toList();
             if (meetings.isEmpty()) {
@@ -114,12 +116,12 @@ public class MovementServiceImpl implements MovementService {
             tournament.checkDirector(tdId);
             tournament.checkBoardCanBeWithdrawn();
             if (boardNumber <= 0) throw new DomainValidationException("Номер сдачи должен быть положительным");
-            var node = tournamentGamesRepository.findNode(playerId, tournament.getUuid(), boardNumber)
+            TournamentNode node = tournamentGamesRepository.findNode(playerId, tournament.getUuid(), boardNumber)
                     .orElseThrow(() -> new DomainValidationException("В расписании выбранной пары нет этой сдачи"));
             tournamentGamesRepository.lock(node.id());
-            var board = boardRepository.findByTournament(tournament.getUuid(), boardNumber)
+            BoardDto board = boardRepository.findByTournament(tournament.getUuid(), boardNumber)
                     .orElseThrow(() -> new DomainValidationException("В турнире нет этой сдачи"));
-            var saved = boardEntryRepository.findByMeeting(node.id(), board.id())
+            Optional<BoardEntryDto> saved = boardEntryRepository.findByMeeting(node.id(), board.id())
                     .flatMap(entry -> boardEntryRepository.findByIdForUpdate(entry.id()));
             if (saved.isPresent()) {
                 if (!saved.get().equals(confirmedEntry)) {

@@ -14,6 +14,7 @@ import thor.bridge_tournament.presentation.telegram.TelegramFileUtils;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.session.AddEntrySession;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
+import thor.bridge_tournament.presentation.telegram.TelegramCommand;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -22,14 +23,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AddEntryHandler implements CommandHandler {
     @Getter
-    private final String name = "addentry";
+    private final TelegramCommand command = TelegramCommand.ADD_ENTRY;
 
     private final BoardEntryService service;
-
-    @Override
-    public boolean canHandle(String command) {
-        return command.equalsIgnoreCase(name);
-    }
 
     @Override
     public Optional<UserSession> handle(Update update, TelegramClient telegramClient, UUID userId) {

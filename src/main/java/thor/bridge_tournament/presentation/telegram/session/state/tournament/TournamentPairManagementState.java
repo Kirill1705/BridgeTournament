@@ -6,6 +6,7 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.UserDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
@@ -35,7 +36,7 @@ public class TournamentPairManagementState extends TournamentUserSelectionState 
 
     @Override
     public boolean handle(Update update, TelegramClient client, SessionWithState<TournamentUserSelectionData> session) throws TelegramApiException {
-        var data = session.getData();
+        TournamentUserSelectionData data = session.getData();
         if (data.getAction() != TournamentUserSelectionData.Action.DIRECTOR_PAIR) {
             return super.handle(update, client, session);
         }
@@ -45,12 +46,12 @@ public class TournamentPairManagementState extends TournamentUserSelectionState 
             }
             return true;
         }
-        var selection = lookup.handle(update, client, users);
+        UserSelectionButtons.Selection selection = lookup.handle(update, client, users);
         if (selection.cancelled()) {
             data.setCancelled(true);
             return true;
         }
-        var selected = selection.user();
+        UserDto selected = selection.user();
         if (selected == null) {
             return false;
         }
@@ -59,7 +60,7 @@ public class TournamentPairManagementState extends TournamentUserSelectionState 
             TournamentMessages.send(client, chatId, "В паре должны быть два разных игрока. Укажите второго игрока.");
             return false;
         }
-        var participants = tournaments.getAllPlayers(directorId);
+        TournamentPlayers participants = tournaments.getAllPlayers(directorId);
         if (participants.pairs().stream().anyMatch(pair -> pair.firstPlayer().id().equals(selected.id())
                 || pair.secondPlayer().id().equals(selected.id()))) {
             TournamentMessages.send(client, chatId, "Этот игрок уже состоит в паре вашего турнира. Укажите другого игрока.");
@@ -72,8 +73,8 @@ public class TournamentPairManagementState extends TournamentUserSelectionState 
 
     @Override
     protected List<UserDto> getCandidates(TournamentUserSelectionData data) {
-        var participants = tournaments.getAllPlayers(directorId);
-        var candidates = data.getAction() == TournamentUserSelectionData.Action.DIRECTOR_PAIR
+        TournamentPlayers participants = tournaments.getAllPlayers(directorId);
+        List<UserDto> candidates = data.getAction() == TournamentUserSelectionData.Action.DIRECTOR_PAIR
                 ? TournamentMessages.sortedUsers(participants.playersWithOutPair()) : TournamentMessages.allPlayers(participants);
         return candidates.stream().filter(user -> data.getSelected().stream()
                 .noneMatch(selected -> selected.id().equals(user.id()))).toList();

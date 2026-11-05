@@ -8,6 +8,7 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.input.BoardEntryEditService;
 import thor.bridge_tournament.presentation.telegram.session.FixEntrySession;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
+import thor.bridge_tournament.presentation.telegram.TelegramCommand;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -16,13 +17,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class FixEntryHandler implements CommandHandler {
     @Getter
-    private final String name = "fix";
+    private final TelegramCommand command = TelegramCommand.FIX;
     private final BoardEntryEditService service;
-
-    @Override
-    public boolean canHandle(String command) {
-        return name.equalsIgnoreCase(command);
-    }
 
     @Override
     public Optional<UserSession> handle(Update update, TelegramClient client, UUID userId) {

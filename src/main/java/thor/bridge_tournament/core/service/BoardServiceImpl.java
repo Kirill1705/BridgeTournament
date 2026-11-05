@@ -6,6 +6,7 @@ import thor.bridge_tournament.core.mapping.BoardMapper;
 import thor.bridge_tournament.core.port.input.BoardService;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
 import thor.bridge_tournament.core.port.output.PbnReader;
+import thor.bridge_tournament.core.port.dto.board.BoardDetailsDto;
 import thor.bridge_tournament.core.mapping.DealMapper;
 import thor.bridge_tournament.core.mapping.DoubleDummyMapper;
 import thor.bridge_tournament.core.exception.DomainValidationException;
@@ -23,7 +24,7 @@ public class BoardServiceImpl implements BoardService {
 
     @Override
     public int addBoard(int number, String pbn) {
-        var dto = pbnReader.read(pbn).get(number);
+        BoardDetailsDto dto = pbnReader.read(pbn).get(number);
         if (dto == null) throw new DomainValidationException("В PBN нет данных сдачи № " + number + ". Можно создать её без PBN.");
         var board = new Board(number);
         return boardRepository.save(BoardMapper.toDto(new Board(null, number, board.getDealer(), board.getVulnerable(),

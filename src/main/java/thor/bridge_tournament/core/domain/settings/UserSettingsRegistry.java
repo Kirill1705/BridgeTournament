@@ -13,7 +13,7 @@ public class UserSettingsRegistry {
 
     public UserSettingsRegistry(Collection<? extends UserSetting<?>> definitions) {
         var registered = new EnumMap<SettingKey, UserSetting<?>>(SettingKey.class);
-        for (var definition : definitions) {
+        for (UserSetting<?> definition : definitions) {
             if (registered.putIfAbsent(definition.key(), definition) != null) {
                 throw new IllegalArgumentException("Duplicate setting: " + definition.key());
             }
@@ -26,7 +26,7 @@ public class UserSettingsRegistry {
     }
 
     public UserSetting<?> get(SettingKey key) {
-        var setting = settings.get(key);
+        UserSetting<?> setting = settings.get(key);
         if (setting == null) {
             throw new DomainValidationException("Неизвестная настройка: " + key);
         }

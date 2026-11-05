@@ -9,6 +9,7 @@ import thor.bridge_tournament.core.domain.settings.*;
 import thor.bridge_tournament.core.exception.BoardResultDeliveryException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.*;
+import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.output.BoardResultSender;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
@@ -20,7 +21,7 @@ import java.util.function.Supplier;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-class BoardEntryWorkflowTests {
+public class BoardEntryWorkflowTests {
     private final UserDto north = user();
     private final UserDto south = user();
     private final UserDto east = user();
@@ -37,7 +38,7 @@ class BoardEntryWorkflowTests {
             new UserSettingsRegistry(List.of(confirm, notify, ownPairPoints)), sender, transactions);
 
     @Test
-    void onlyOpponentsPreferencesRequireConfirmationAndStandaloneAndDirectorEntriesDoNot() {
+    public void onlyOpponentsPreferencesRequireConfirmationAndStandaloneAndDirectorEntriesDoNot() {
         when(settings.findForUsers(anyCollection(), eq(confirm))).thenReturn(Map.of(east.id(), true, west.id(), false, south.id(), true));
         assertEquals(Set.of(east.id()), workflow.requiredConfirmers(north.id(), ns, ew));
         assertEquals(Set.of(south.id()), workflow.requiredConfirmers(east.id(), ns, ew));
@@ -48,8 +49,8 @@ class BoardEntryWorkflowTests {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void preferencesAreReadInBulkAndOneFailedDeliveryDoesNotPreventOtherNotifications(boolean personalCaption) {
-        var result = result(BoardEntryStatus.APPROVED);
+    public void preferencesAreReadInBulkAndOneFailedDeliveryDoesNotPreventOtherNotifications(boolean personalCaption) {
+        PairBoardResult result = result(BoardEntryStatus.APPROVED);
         when(settings.findForUsers(anyCollection(), eq(notify))).thenReturn(Map.of(east.id(), true));
         when(settings.findForUsers(anyCollection(), eq(ownPairPoints)))
                 .thenReturn(personalCaption ? Map.of(north.id(), true) : Map.of());
@@ -79,7 +80,7 @@ class BoardEntryWorkflowTests {
         public <T> T executeTransactional(Supplier<T> action) { return action.get(); }
         public void executeTransactional(Runnable action) { action.run(); }
         public void afterCommit(Runnable action) { actions.add(action); }
-        void commit() {
+        public void commit() {
             List.copyOf(actions).forEach(Runnable::run);
             actions.clear();
         }

@@ -22,6 +22,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import java.util.Map;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -32,8 +33,8 @@ public class BoardEntryWorkflow {
     private final TransactionalManager transactions;
 
     public Set<UUID> requiredConfirmers(UUID writer, PairDto ns, PairDto ew) {
-        var northSouth = players(ns);
-        var eastWest = players(ew);
+        Set<UUID> northSouth = players(ns);
+        Set<UUID> eastWest = players(ew);
         // Standalone results and directors outside both pairs have no opposing pair.
         Set<UUID> opponents = northSouth.contains(writer) ? eastWest
                 : eastWest.contains(writer) ? northSouth : Set.of();
@@ -47,7 +48,7 @@ public class BoardEntryWorkflow {
     }
 
     public void afterDraftSaved(PairBoardResult result, Set<UUID> recipients) {
-        var confirmers = Set.copyOf(recipients);
+        Set<UUID> confirmers = Set.copyOf(recipients);
         transactions.afterCommit(() -> confirmers.forEach(user -> safely(user, () -> sender.requestConfirmation(user, result))));
     }
 
@@ -55,32 +56,32 @@ public class BoardEntryWorkflow {
         if (entry.writer().id().equals(userId)) {
             return false;
         }
-        var ns = players(entry.ns());
-        var ew = players(entry.ew());
+        Set<UUID> ns = players(entry.ns());
+        Set<UUID> ew = players(entry.ew());
         UUID writer = entry.writer().id();
         return ns.contains(writer) && ew.contains(userId) || ew.contains(writer) && ns.contains(userId);
     }
 
     public void afterPlayerReplaced(UUID userId, List<BoardEntryDto> drafts, CountType countType) {
-        var awaitingConfirmation = drafts.stream().filter(entry -> isOpponent(entry, userId)).toList();
+        List<BoardEntryDto> awaitingConfirmation = drafts.stream().filter(entry -> isOpponent(entry, userId)).toList();
         if (awaitingConfirmation.isEmpty() || !enabled(Set.of(userId), SettingKey.REQUEST_RESULT_CONFIRMATION).contains(userId)) {
             return;
         }
-        for (var entry : awaitingConfirmation) {
+        for (BoardEntryDto entry : awaitingConfirmation) {
             afterDraftSaved(BoardEntryResults.calculate(entry, List.of(), countType.createCalculator(), countType.getFormatStandardName()),
                     Set.of(userId));
         }
     }
 
     public void afterApproved(PairBoardResult result) {
-        var entry = result.entry();
+        BoardEntryDto entry = result.entry();
         Set<UUID> others = new HashSet<>(players(entry.ns()));
         others.addAll(players(entry.ew()));
         others.remove(entry.writer().id());
-        var recipients = enabled(others, SettingKey.NOTIFY_OWN_BOARD_RESULTS);
+        Set<UUID> recipients = enabled(others, SettingKey.NOTIFY_OWN_BOARD_RESULTS);
         Set<UUID> protocolRecipients = new HashSet<>(recipients);
         protocolRecipients.add(entry.writer().id());
-        var ownPairPoints = enabled(protocolRecipients, SettingKey.SHOW_OWN_PAIR_POINTS);
+        Set<UUID> ownPairPoints = enabled(protocolRecipients, SettingKey.SHOW_OWN_PAIR_POINTS);
         transactions.afterCommit(() -> {
             safely(entry.writer().id(), () -> sender.sendProtocol(entry.writer().id(), result,
                     ownPairPoints.contains(entry.writer().id())));
@@ -99,7 +100,7 @@ public class BoardEntryWorkflow {
         if (!(registry.get(key) instanceof BooleanUserSetting setting)) {
             throw new IllegalStateException("Expected a boolean setting: " + key);
         }
-        var values = settings.findForUsers(userIds, setting);
+        Map<UUID, Boolean> values = settings.findForUsers(userIds, setting);
         return userIds.stream().filter(user -> values.getOrDefault(user, setting.defaultValue())).collect(Collectors.toUnmodifiableSet());
     }
 

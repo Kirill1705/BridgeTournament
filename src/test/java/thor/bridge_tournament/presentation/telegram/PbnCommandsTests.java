@@ -7,12 +7,14 @@ import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Document;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.User;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.input.BoardService;
 import thor.bridge_tournament.core.port.input.BoardDealService;
 import thor.bridge_tournament.presentation.telegram.handler.AddBoardHandler;
 import thor.bridge_tournament.presentation.telegram.handler.AddPbnHandler;
+import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
 import java.util.UUID;
 
@@ -21,7 +23,7 @@ import static org.mockito.Mockito.*;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.message;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.callback;
 
-class PbnCommandsTests {
+public class PbnCommandsTests {
     private final BoardService boards = mock(BoardService.class);
     private final BoardDealService deals = mock(BoardDealService.class);
     private final TelegramFileUtils downloads = mock(TelegramFileUtils.class);
@@ -30,8 +32,8 @@ class PbnCommandsTests {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void addBoardWaitsForOptionalPbnAndDoesNotAcceptAnotherUsersButton(boolean attachPbn) throws Exception {
-        var session = new AddBoardHandler(boards, files).handle(message("/addboard"), client, UUID.randomUUID()).orElseThrow();
+    public void addBoardWaitsForOptionalPbnAndDoesNotAcceptAnotherUsersButton(boolean attachPbn) throws Exception {
+        UserSession session = new AddBoardHandler(boards, files).handle(message("/addboard"), client, UUID.randomUUID()).orElseThrow();
         when(boards.addBoard(1)).thenReturn(107);
         when(boards.addBoard(1, "pbn-content")).thenReturn(108);
         when(downloads.downloadFileAndRead("pbn-file", client)).thenReturn("pbn-content");
@@ -39,7 +41,7 @@ class PbnCommandsTests {
         verifyNoInteractions(boards);
         String skip = lastMessage().getReplyMarkup() instanceof org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup keyboard
                 ? keyboard.getKeyboard().getFirst().getFirst().getCallbackData() : "";
-        var outsider = callback(skip);
+        Update outsider = callback(skip);
         outsider.getCallbackQuery().setFrom(new User(42L, "Other", false));
         assertFalse(session.handleMessage(outsider, client));
         assertFalse(session.handleMessage(callback("board:skip:stale"), client));
@@ -51,10 +53,10 @@ class PbnCommandsTests {
     }
 
     @Test
-    void missingBoardErrorStillAllowsExplicitCreationWithoutDeal() throws Exception {
-        var session = new AddBoardHandler(boards, files).handle(message("/addboard"), client, UUID.randomUUID()).orElseThrow();
+    public void missingBoardErrorStillAllowsExplicitCreationWithoutDeal() throws Exception {
+        UserSession session = new AddBoardHandler(boards, files).handle(message("/addboard"), client, UUID.randomUUID()).orElseThrow();
         session.handleMessage(message("99"), client);
-        var markup = (org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup) lastMessage().getReplyMarkup();
+        InlineKeyboardMarkup markup = (org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup) lastMessage().getReplyMarkup();
         String skip = markup.getKeyboard().getFirst().getFirst().getCallbackData();
         when(downloads.downloadFileAndRead("pbn-file", client)).thenReturn("missing-board");
         when(boards.addBoard(99, "missing-board")).thenThrow(new DomainValidationException("Сдача не найдена"));
@@ -65,12 +67,12 @@ class PbnCommandsTests {
     }
 
     @Test
-    void judicialImportPassesAuthorsInternalUuidAndReturnsCountWhileInvalidFileIsNotDownloaded() throws Exception {
+    public void judicialImportPassesAuthorsInternalUuidAndReturnsCountWhileInvalidFileIsNotDownloaded() throws Exception {
         UUID td = UUID.randomUUID();
-        var session = new AddPbnHandler(deals, files).handle(message("/addpbn"), client, td).orElseThrow();
+        UserSession session = new AddPbnHandler(deals, files).handle(message("/addpbn"), client, td).orElseThrow();
         assertThrows(DomainValidationException.class, () -> session.handleMessage(document("wrong.txt"), client));
         verifyNoInteractions(downloads, deals);
-        var outsider = document("example.pbn");
+        Update outsider = document("example.pbn");
         outsider.getMessage().setFrom(new User(42L, "Other", false));
         assertFalse(session.handleMessage(outsider, client));
         when(downloads.downloadFileAndRead("pbn-file", client)).thenReturn("pbn-content");
@@ -81,7 +83,7 @@ class PbnCommandsTests {
     }
 
     private Update document(String name) {
-        var update = message("file");
+        Update update = message("file");
         update.getMessage().setText(null);
         var document = new Document();
         document.setFileId("pbn-file");

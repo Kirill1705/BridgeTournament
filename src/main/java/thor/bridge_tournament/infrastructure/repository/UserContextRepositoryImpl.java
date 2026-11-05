@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.List;
 
 @Repository
 @AllArgsConstructor
@@ -27,14 +28,14 @@ public class UserContextRepositoryImpl implements UserContextRepository {
 
     @Override
     public Map<ExternalIdentity, UserTournamentContextDto> getTournamentContexts(Collection<ExternalIdentity> identities) {
-        var requested = Set.copyOf(identities);
+        Set<ExternalIdentity> requested = Set.copyOf(identities);
         if (requested.isEmpty()) {
             return Map.of();
         }
         var conditions = new ArrayList<String>();
         var parameters = new MapSqlParameterSource();
-        for (var provider : IdentityProvider.values()) {
-            var ids = requested.stream().filter(identity -> identity.provider() == provider).map(ExternalIdentity::externalId).toList();
+        for (IdentityProvider provider : IdentityProvider.values()) {
+            List<String> ids = requested.stream().filter(identity -> identity.provider() == provider).map(ExternalIdentity::externalId).toList();
             if (!ids.isEmpty()) {
                 String key = provider.name();
                 conditions.add("(ea.provider = :provider_" + key + " AND ea.external_id IN (:ids_" + key + "))");

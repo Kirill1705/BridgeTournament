@@ -8,21 +8,17 @@ import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.presentation.telegram.TelegramAdminAccess;
 import thor.bridge_tournament.presentation.telegram.session.RegisterSession;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
+import thor.bridge_tournament.presentation.telegram.TelegramCommand;
 
 @Component
 public class RegisterUserCommandHandler extends AdminCommandHandler {
     @Getter
-    private final String name = "registeruser";
+    private final TelegramCommand command = TelegramCommand.REGISTER_USER;
     private final UserService users;
 
     public RegisterUserCommandHandler(TelegramAdminAccess admins, UserService users) {
         super(admins);
         this.users = users;
-    }
-
-    @Override
-    public boolean canHandle(String command) {
-        return name.equalsIgnoreCase(command);
     }
 
     @Override

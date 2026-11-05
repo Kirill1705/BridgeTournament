@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 @InfrastructureTest
-class BoardResultDeliveryTests {
+public class BoardResultDeliveryTests {
     @Autowired private UserService users;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;
@@ -38,19 +38,19 @@ class BoardResultDeliveryTests {
     private TelegramBoardResultSender sender;
 
     @BeforeEach
-    void configureSenderWithoutARealTelegramClient() {
+    public void configureSenderWithoutARealTelegramClient() {
         sender = new TelegramBoardResultSender(jdbc, client, new BoardResultMessages(new HtmlProtocolCreator()));
     }
 
     @Test
-    void bulkTextUsesOneAccountQueryAndContinuesAfterBlockedOrMissingRecipients() throws Exception {
+    public void bulkTextUsesOneAccountQueryAndContinuesAfterBlockedOrMissingRecipients() throws Exception {
         UUID blocked = user();
         UUID reachable = user();
         UUID missing = user();
         link(blocked, "TELEGRAM", "5000000051");
         link(reachable, "TELEGRAM", "5000000052");
         link(reachable, "WEB", "5000000053");
-        var observedJdbc = spy(jdbc);
+        JdbcTemplate observedJdbc = spy(jdbc);
         sender = new TelegramBoardResultSender(observedJdbc, client, new BoardResultMessages(new HtmlProtocolCreator()));
         doAnswer(call -> {
             SendMessage message = call.getArgument(0);
@@ -60,7 +60,7 @@ class BoardResultDeliveryTests {
             return null;
         }).when(client).execute(any(SendMessage.class));
         assertDoesNotThrow(() -> sender.sendMessage(List.of(blocked, missing, reachable, reachable), "Турнир начался"));
-        var sent = ArgumentCaptor.forClass(SendMessage.class);
+        ArgumentCaptor<SendMessage> sent = ArgumentCaptor.forClass(SendMessage.class);
         verify(client, times(2)).execute(sent.capture());
         assertEquals(Set.of("5000000051", "5000000052"), sent.getAllValues().stream().map(SendMessage::getChatId)
                 .collect(java.util.stream.Collectors.toSet()));
@@ -70,7 +70,7 @@ class BoardResultDeliveryTests {
     }
 
     @Test
-    void resolvesInternalUuidThroughTelegramBindingAndIgnoresOtherUsersAndProviders() throws Exception {
+    public void resolvesInternalUuidThroughTelegramBindingAndIgnoresOtherUsersAndProviders() throws Exception {
         UUID recipient = user();
         UUID other = user();
         link(recipient, "TELEGRAM", "5000000041");
@@ -81,7 +81,7 @@ class BoardResultDeliveryTests {
 
         sender.requestConfirmation(recipient, result(other));
 
-        var message = ArgumentCaptor.forClass(SendMessage.class);
+        ArgumentCaptor<SendMessage> message = ArgumentCaptor.forClass(SendMessage.class);
         verify(client).execute(message.capture());
         assertEquals("5000000041", message.getValue().getChatId());
         assertTrue(message.getValue().getText().contains("Очки (NS): 420"));
@@ -90,7 +90,7 @@ class BoardResultDeliveryTests {
     }
 
     @Test
-    void syntheticAccountsAndProfilesWithoutTelegramBindingAreNotContacted() {
+    public void syntheticAccountsAndProfilesWithoutTelegramBindingAreNotContacted() {
         UUID synthetic = user();
         UUID webOnly = user();
         link(synthetic, "TELEGRAM", "seed:test_user_1");
@@ -101,7 +101,7 @@ class BoardResultDeliveryTests {
     }
 
     @Test
-    void removedProfilesAreExcludedEvenIfTheirTelegramAccountIsStillLinked() {
+    public void removedProfilesAreExcludedEvenIfTheirTelegramAccountIsStillLinked() {
         UUID removed = user();
         link(removed, "TELEGRAM", "5000000045");
         jdbc.update("UPDATE users SET removed = true WHERE id = ?", removed);

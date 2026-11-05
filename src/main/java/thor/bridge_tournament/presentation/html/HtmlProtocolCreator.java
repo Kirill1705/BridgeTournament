@@ -1,6 +1,7 @@
 package thor.bridge_tournament.presentation.html;
 
 import org.jsoup.nodes.Document;
+import org.jsoup.nodes.DataNode;
 import org.jsoup.nodes.Element;
 import org.springframework.stereotype.Component;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
@@ -8,9 +9,12 @@ import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.DoubleDummyDto;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentResultsDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.PersonalTournamentResultsDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.TournamentReportDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.PairTournamentResultDto;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 
@@ -22,6 +26,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Locale;
 import java.util.Comparator;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Component
 public class HtmlProtocolCreator {
@@ -37,9 +44,9 @@ public class HtmlProtocolCreator {
 
     public File create(List<TournamentProtocolDto> protocols) {
         Document document = createDocument("Протоколы турнира");
-        var ordered = protocols.stream().sorted(Comparator.comparingInt((TournamentProtocolDto protocol) -> protocol.board().number())
+        List<TournamentProtocolDto> ordered = protocols.stream().sorted(Comparator.comparingInt((TournamentProtocolDto protocol) -> protocol.board().number())
                 .thenComparing(protocol -> protocol.board().id())).toList();
-        for (var protocol : ordered) {
+        for (TournamentProtocolDto protocol : ordered) {
             createBoardProtocol(document, protocol.board(), protocol.protocol(), protocol.countType());
         }
         if (ordered.isEmpty()) {
@@ -49,11 +56,74 @@ public class HtmlProtocolCreator {
     }
 
     public File create(TournamentResultsDto results) {
-        var tournament = results.tournament();
+        Document document = createDocument("Результаты турнира: " + tournamentTitle(results));
+        createResults(document.body(), results, Set.of());
+        return writeDocument(document);
+    }
+
+    public File create(TournamentReportDto report) {
+        Document document = createDocument("Результаты турнира: " + tournamentTitle(report.results()));
+        Set<UUID> personalPairs = report.personalResults().stream().map(results -> results.pair().id()).collect(Collectors.toSet());
+        Element main = document.body().appendElement("section").attr("id", "results").attr("data-report-page", "");
+        navigation(main, "#protocols", "Протоколы");
+        createResults(main, report.results(), personalPairs);
+        for (PersonalTournamentResultsDto personal : report.personalResults()) {
+            Element page = document.body().appendElement("section").attr("id", pairAnchor(personal.pair()))
+                    .attr("data-report-page", "");
+            navigation(page, "#results", "К результатам");
+            createPersonalResults(page, personal, personalPairs, true);
+        }
+        Element protocols = document.body().appendElement("section").attr("id", "protocols").attr("data-report-page", "");
+        navigation(protocols, "#results", "К результатам");
+        protocols.appendElement("h1").addClass("report-title").text("Протоколы сдач");
+        for (TournamentProtocolDto protocol : report.protocols()) {
+            if (protocol.protocol().keySet().stream().noneMatch(entry -> entry.status() == BoardEntryStatus.APPROVED)) continue;
+            createBoardProtocol(protocols, protocol.board(), protocol.protocol(), protocol.countType(), personalPairs)
+                    .attr("id", boardAnchor(protocol.board()));
+        }
+        if (protocols.select(".board-card").isEmpty()) {
+            protocols.appendElement("p").addClass("report-title").text("В турнире пока нет утверждённых результатов сдач.");
+        }
+        document.body().appendElement("script").appendChild(new DataNode("""
+                (() => {
+                    const pages = [...document.querySelectorAll('[data-report-page]')];
+                    function navigate() {
+                        const target = document.getElementById(location.hash.slice(1)) || document.getElementById('results');
+                        const page = target.closest('[data-report-page]');
+                        if (!page) return;
+                        pages.forEach(candidate => { candidate.hidden = candidate !== page; });
+                        requestAnimationFrame(() => target.scrollIntoView({block: 'start'}));
+                    }
+                    window.addEventListener('hashchange', navigate);
+                    navigate();
+                })();
+                """));
+        return writeDocument(document);
+    }
+
+    private void navigation(Element page, String href, String text) {
+        page.appendElement("nav").addClass("report-navigation").attr("aria-label", "Навигация по отчёту")
+                .appendElement("a").addClass("report-button").attr("href", href).text(text);
+    }
+
+    private String tournamentTitle(TournamentResultsDto results) {
+        String name = results.tournament().name();
+        return name == null || name.isBlank() ? "Турнир" : name;
+    }
+
+    private String pairAnchor(PairDto pair) {
+        return "pair-" + pair.id();
+    }
+
+    private String boardAnchor(BoardDto board) {
+        return "board-" + board.id();
+    }
+
+    private void createResults(Element parent, TournamentResultsDto results, Set<UUID> personalPairs) {
+        TournamentDto tournament = results.tournament();
         String countType = CountType.valueOf(tournament.countType()).getFormatStandardName();
-        String title = tournament.name() == null || tournament.name().isBlank() ? "Турнир" : tournament.name();
-        Document document = createDocument("Результаты турнира: " + title);
-        Element card = document.body().appendElement("div").addClass("board-card");
+        String title = tournamentTitle(results);
+        Element card = parent.appendElement("div").addClass("board-card");
         Element information = card.appendElement("aside").addClass("board-info");
         information.appendElement("h2").text(title);
         Element metadata = information.appendElement("dl");
@@ -75,56 +145,70 @@ public class HtmlProtocolCreator {
             for (String name : List.of("Место", "Пара", countType.equals("MP") ? "MP (%)" : countType, "МБ")) {
                 header.appendElement("th").text(name);
             }
-            for (var rank : results.ranks()) {
+            for (PairTournamentResultDto rank : results.ranks()) {
                 Element row = table.appendElement("tr");
                 row.appendElement("td").text(String.valueOf(rank.rank()));
-                row.appendElement("td").text(formatUser(rank.pair().firstPlayer()) + " — " + formatUser(rank.pair().secondPlayer()));
+                pairName(row.appendElement("td"), rank.pair(), personalPairs,
+                        formatUser(rank.pair().firstPlayer()) + " — " + formatUser(rank.pair().secondPlayer()));
                 row.appendElement("td").text(String.format(Locale.ROOT, "%.2f", rank.points()));
                 row.appendElement("td").text(rank.masterPoints() == 0 ? "" : String.valueOf(rank.masterPoints()));
             }
         }
-        return writeDocument(document);
     }
 
     public File create(PersonalTournamentResultsDto results) {
-        String countType = CountType.valueOf(results.tournament().countType()).getFormatStandardName();
         Document document = createDocument("Персональные результаты: " + results.tournament().name());
-        var report = document.body().appendElement("section").addClass("personal-report");
+        createPersonalResults(document.body(), results, Set.of(), false);
+        return writeDocument(document);
+    }
+
+    private void createPersonalResults(Element parent, PersonalTournamentResultsDto results, Set<UUID> personalPairs, boolean linkBoards) {
+        String countType = CountType.valueOf(results.tournament().countType()).getFormatStandardName();
+        Element report = parent.appendElement("section").addClass("personal-report");
         report.appendElement("h1").text(results.tournament().name() == null ? "Турнир" : results.tournament().name());
         report.appendElement("h2").text(formatUser(results.pair().firstPlayer()) + " — " + formatUser(results.pair().secondPlayer()));
         report.appendElement("p").text(results.tournament().status().getDisplayName() + ". " + countType
-                + " указаны для вашей оси; обычные очки — для NS.");
+                + " указаны для оси этой пары; обычные очки — для NS.");
         if (results.boards().isEmpty()) {
             report.appendElement("p").addClass("empty-protocol").text("У пары пока нет утверждённых результатов.");
         } else {
-            var table = report.appendElement("div").addClass("protocol-table").appendElement("table").addClass("personal-table");
-            var header = table.appendElement("thead").appendElement("tr");
+            Element table = report.appendElement("div").addClass("protocol-table").appendElement("table").addClass("personal-table");
+            Element header = table.appendElement("thead").appendElement("tr");
             for (String name : List.of("Сдача", "Ось", "Контракт", "Атака", "Результат", "Очки NS",
                     countType.equals("MP") ? "MP (%)" : "IMP", "Соперники")) header.appendElement("th").text(name);
-            var body = table.appendElement("tbody");
-            for (var value : results.boards()) {
-                var entry = value.entry();
-                var row = body.appendElement("tr");
-                row.appendElement("td").text(String.valueOf(entry.board().number()));
+            Element body = table.appendElement("tbody");
+            for (PersonalTournamentResultsDto.BoardResult value : results.boards()) {
+                BoardEntryDto entry = value.entry();
+                Element row = body.appendElement("tr");
+                Element boardNumber = row.appendElement("td");
+                if (linkBoards) boardNumber = boardNumber.appendElement("a").attr("href", "#" + boardAnchor(entry.board()));
+                boardNumber.text(String.valueOf(entry.board().number()));
                 row.appendElement("td").text(value.side().name());
-                var contract = row.appendElement("td");
+                Element contract = row.appendElement("td");
                 appendSuits(contract, entry.contract());
                 if (entry.declarer() != null) contract.appendText(" " + entry.declarer());
                 appendSuits(row.appendElement("td"), entry.lead());
                 row.appendElement("td").text(convertResult(entry.result()));
                 row.appendElement("td").text((entry.points() > 0 ? "+" : "") + entry.points());
                 row.appendElement("td").text(formatPoints(value.duplicatePoints()));
-                row.appendElement("td").text(convertPair(value.opponents()));
+                pairName(row.appendElement("td"), value.opponents(), personalPairs, convertPair(value.opponents()));
             }
         }
         if (results.result() != null) {
-            var summary = report.appendElement("dl").addClass("personal-summary");
+            Element summary = report.appendElement("dl").addClass("personal-summary");
             if (countType.equals("IMP")) addMetadata(summary, "Сумма IMP за сдачи",
                     formatPoints(results.boards().stream().mapToDouble(PersonalTournamentResultsDto.BoardResult::duplicatePoints).sum()));
             addMetadata(summary, countType.equals("MP") ? "Средний MP (%)" : "Суммарный результат (IMP)", formatPoints(results.result().points()));
             addMetadata(summary, "Место в турнире", String.valueOf(results.result().rank()));
         }
-        return writeDocument(document);
+    }
+
+    private void pairName(Element parent, PairDto pair, Set<UUID> personalPairs, String text) {
+        if (pair != null && personalPairs.contains(pair.id())) {
+            parent.appendElement("a").attr("href", "#" + pairAnchor(pair)).text(text);
+        } else {
+            parent.text(text);
+        }
     }
 
     private String formatPoints(double value) {
@@ -142,8 +226,13 @@ public class HtmlProtocolCreator {
     }
 
     private void createBoardProtocol(Document document, BoardDto board, Map<BoardEntryDto, Double> protocol, String countType) {
-        var rows = protocol.entrySet().stream().filter(row -> row.getKey().status() == BoardEntryStatus.APPROVED).toList();
-        Element boardElement = document.body().appendElement("div").addClass("board-card");
+        createBoardProtocol(document.body(), board, protocol, countType, Set.of());
+    }
+
+    private Element createBoardProtocol(Element parent, BoardDto board, Map<BoardEntryDto, Double> protocol, String countType,
+                                        Set<UUID> personalPairs) {
+        List<Map.Entry<BoardEntryDto, Double>> rows = protocol.entrySet().stream().filter(row -> row.getKey().status() == BoardEntryStatus.APPROVED).toList();
+        Element boardElement = parent.appendElement("div").addClass("board-card");
         if (board.deal() != null) boardElement.addClass("has-deal");
         if (board.doubleDummy() != null) boardElement.addClass("has-analysis");
         Element information = boardElement.appendElement("aside").addClass("board-info");
@@ -164,7 +253,7 @@ public class HtmlProtocolCreator {
         Element tableContainer = boardElement.appendElement("div").addClass("protocol-table");
         if (rows.isEmpty()) {
             tableContainer.appendElement("p").addClass("empty-protocol").text("Результаты этой сдачи ещё не введены.");
-            return;
+            return boardElement;
         }
         Element table = tableContainer.appendElement("table");
         Element headers = table.appendElement("tr");
@@ -174,8 +263,9 @@ public class HtmlProtocolCreator {
             headers.appendElement("th").text(header);
         }
         for (Map.Entry<BoardEntryDto, Double> entry: rows) {
-            createRow(entry.getKey(), table, entry.getValue());
+            createRow(entry.getKey(), table, entry.getValue(), personalPairs);
         }
+        return boardElement;
     }
 
     private void addMetadata(Element metadata, String label, String value) {
@@ -215,18 +305,18 @@ public class HtmlProtocolCreator {
 
     private void createDoubleDummy(Element information, DoubleDummyDto analysis) {
         information.appendElement("p").addClass("double-dummy-title").text("Взятки на открытых картах");
-        var container = information.appendElement("div").addClass("double-dummy");
-        for (var sides : List.of(List.of("N", "S"), List.of("E", "W"))) {
-            var table = container.appendElement("table").addClass("double-dummy-table");
-            var header = table.appendElement("thead").appendElement("tr");
+        Element container = information.appendElement("div").addClass("double-dummy");
+        for (List<String> sides : List.of(List.of("N", "S"), List.of("E", "W"))) {
+            Element table = container.appendElement("table").addClass("double-dummy-table");
+            Element header = table.appendElement("thead").appendElement("tr");
             header.appendElement("th");
             header.appendElement("th").text("БК");
             for (String suit : List.of("S", "H", "D", "C")) appendSuits(header.appendElement("th"), suit);
-            var body = table.appendElement("tbody");
+            Element body = table.appendElement("tbody");
             for (String side : sides) {
-                var row = body.appendElement("tr").attr("data-direction", side);
+                Element row = body.appendElement("tr").attr("data-direction", side);
                 row.appendElement("th").attr("scope", "row").text(side);
-                var value = analysis.tricks().get(side);
+                DoubleDummyDto.TricksDto value = analysis.tricks().get(side);
                 for (int tricks : List.of(value.noTrump(), value.spades(), value.hearts(), value.diamonds(), value.clubs())) {
                     row.appendElement("td").text(String.valueOf(tricks));
                 }
@@ -272,7 +362,7 @@ public class HtmlProtocolCreator {
         }
     }
 
-    private void createRow(BoardEntryDto boardEntry, Element table, double duplicatePoints) {
+    private void createRow(BoardEntryDto boardEntry, Element table, double duplicatePoints, Set<UUID> personalPairs) {
         Element row = table.appendElement("tr");
         appendSuits(row.appendElement("td"), boardEntry.contract());
         row.appendElement("td").text(boardEntry.declarer() != null ? boardEntry.declarer() : "");
@@ -280,8 +370,8 @@ public class HtmlProtocolCreator {
         row.appendElement("td").text(convertResult(boardEntry.result()));
         row.appendElement("td").text(String.valueOf(boardEntry.points()));
         row.appendElement("td").text(String.format(Locale.ROOT, "%.2f", duplicatePoints));
-        row.appendElement("td").text(convertPair(boardEntry.ns()));
-        row.appendElement("td").text(convertPair(boardEntry.ew()));
+        pairName(row.appendElement("td"), boardEntry.ns(), personalPairs, convertPair(boardEntry.ns()));
+        pairName(row.appendElement("td"), boardEntry.ew(), personalPairs, convertPair(boardEntry.ew()));
         row.appendElement("td").text(formatUser(boardEntry.writer()));
     }
 
@@ -315,6 +405,10 @@ public class HtmlProtocolCreator {
         style.text(
                 "* { box-sizing: border-box; }" +
                         "body { font-family: Arial, sans-serif; font-size: 13px; color: #333; background: #f9f9f9; margin: 0; padding: 16px; }" +
+                        "[hidden] { display: none !important; } a { color: #27647c; }" +
+                        ".report-navigation { position: sticky; top: 0; z-index: 1; background: #f9f9f9; padding: 8px 0; max-width: 1400px; margin: 0 auto 16px; }" +
+                        ".report-title { max-width: 1400px; margin: 0 auto 16px; } [id^=board-] { scroll-margin-top: 64px; }" +
+                        ".report-button { display: inline-block; padding: 10px 16px; border: 1px solid #8ca8bb; border-radius: 4px; background: white; text-decoration: none; }" +
                         ".board-card { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 18px; align-items: start; background: white; border: 1px solid #ccc; max-width: 1400px; margin: 0 auto 20px; padding: 15px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }" +
                         ".board-info { background: #f5f7fa; border: 1px solid #dde2e8; padding: 14px; border-radius: 4px; }" +
                         ".board-info h2 { margin: 0 0 16px; font-size: 20px; overflow-wrap: anywhere; }" +

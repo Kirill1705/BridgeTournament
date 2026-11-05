@@ -41,7 +41,7 @@ public class AddTournamentEntryByTdSession extends AbstractAddEntrySession {
 
     @Override
     protected PairBoardResult saveEntry(RawBoardEntry entry) {
-        var data = getData();
+        AddEntryData data = getData();
         if (!confirmedConflicts.isEmpty()) {
             return service.addTournamentBoardEntryByTd(userId, data.getBoardNumber(), entry,
                     data.getFirstPairPlayer().id(), data.getSecondPairPlayer().id(), confirmedConflicts);

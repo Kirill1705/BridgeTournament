@@ -8,6 +8,7 @@ import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementNextRoundInfo;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
 import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.port.dto.tournament_result.PairTournamentResultDto;
 
@@ -62,7 +63,7 @@ public final class TournamentMessages {
             lines.add("Список судей пуст.");
         }
         int index = 1;
-        for (var director : sortedUsers(directors)) {
+        for (UserDto director : sortedUsers(directors)) {
             lines.add(index++ + ". " + user(director));
         }
         sendLines(client, chatId, lines);
@@ -91,8 +92,8 @@ public final class TournamentMessages {
 
     public static void current(TelegramClient client, long chatId, CurrentTournamentsDto current) throws TelegramApiException {
         var lines = new ArrayList<String>();
-        var player = current.playerTournament();
-        var director = current.directorTournament();
+        CurrentTournamentsDto.TournamentDetails player = current.playerTournament();
+        CurrentTournamentsDto.TournamentDetails director = current.directorTournament();
         if (player != null && director != null && player.tournament().id().equals(director.tournament().id())) {
             addCurrentTournament(lines, "Вы игрок и судья", player);
         } else {
@@ -109,7 +110,7 @@ public final class TournamentMessages {
             lines.add("Текущего турнира нет.");
             return;
         }
-        var tournament = details.tournament();
+        TournamentDto tournament = details.tournament();
         lines.add("Турнир: " + (tournament.name() == null ? "Без названия" : shorten(tournament.name(), 200)));
         lines.add("ID: " + tournament.id());
         lines.add("Состояние: " + tournament.status().getDisplayName());
@@ -125,7 +126,7 @@ public final class TournamentMessages {
             lines.add("Результаты сдач ещё не записаны.");
         } else {
             lines.add(results.getFirst().countType().equals("MP") ? "Подсчёт: средний MP (%)" : "Подсчёт: сумма IMP");
-            for (var result : results) {
+            for (PairTournamentResultDto result : results) {
                 lines.add("\n" + result.rank() + ". " + user(result.pair().firstPlayer()) + " — " + user(result.pair().secondPlayer()));
                 lines.add(String.format(Locale.ROOT, "%.2f %s; МБ: %d", result.points(), result.countType().equals("MP") ? "%" : "IMP", result.masterPoints()));
             }

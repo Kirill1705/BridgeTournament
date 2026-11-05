@@ -42,7 +42,7 @@ public class TelegramBoardResultSender implements BoardResultSender {
 
     @Override
     public void sendMessage(Collection<UUID> userIds, String text) {
-        var recipients = userIds.stream().distinct().toList();
+        List<UUID> recipients = userIds.stream().distinct().toList();
         if (recipients.isEmpty()) {
             return;
         }
@@ -95,7 +95,7 @@ public class TelegramBoardResultSender implements BoardResultSender {
     }
 
     private long resolveChatId(UUID userId) {
-        var accounts = jdbc.queryForList("""
+        List<String> accounts = jdbc.queryForList("""
                 SELECT ea.external_id FROM external_accounts ea
                 JOIN users u ON u.id = ea.user_id
                 WHERE ea.user_id = ? AND ea.provider = 'TELEGRAM' AND u.removed = false
@@ -104,7 +104,7 @@ public class TelegramBoardResultSender implements BoardResultSender {
     }
 
     private long resolveChatId(UUID userId, List<String> accounts) {
-        var ids = accounts.stream().map(this::telegramId).flatMap(Optional::stream).distinct().toList();
+        List<Long> ids = accounts.stream().map(this::telegramId).flatMap(Optional::stream).distinct().toList();
         if (ids.isEmpty()) {
             throw new BoardResultDeliveryException(userId, "нет привязанного Telegram-аккаунта для отправки");
         }

@@ -11,6 +11,7 @@ import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 import thor.bridge_tournament.presentation.telegram.session.AddPbnSession;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
+import thor.bridge_tournament.presentation.telegram.TelegramCommand;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -18,11 +19,9 @@ import java.util.UUID;
 @Component
 @RequiredArgsConstructor
 public class AddPbnHandler implements CommandHandler {
-    @Getter private final String name = "addpbn";
+    @Getter private final TelegramCommand command = TelegramCommand.ADD_PBN;
     private final BoardDealService service;
     private final PbnFiles files;
-
-    @Override public boolean canHandle(String command) { return name.equalsIgnoreCase(command); }
     @Override public String getDescription() { return "Загрузить расклады из PBN"; }
 
     @Override

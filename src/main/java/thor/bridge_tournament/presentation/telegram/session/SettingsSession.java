@@ -36,7 +36,7 @@ public class SettingsSession extends AbstractSessionWithState<SettingsData> {
 
     @Override
     protected void finishInteractiveChain(long chatId, TelegramClient client) throws TelegramApiException {
-        var data = getData();
+        SettingsData data = getData();
         if (!data.isUnchanged() && !applied) {
             service.setSetting(userId, data.getSelected().setting().key().name(), data.getValue());
             applied = true;
