@@ -17,7 +17,7 @@ public class TournamentUserSelectionState implements SessionState<TournamentUser
 
     @Override
     public void sendInfo(TelegramClient client, long chatId, TournamentUserSelectionData data) throws TelegramApiException {
-        var candidates = candidatesForReply == null ? getCandidates(data) : candidatesForReply;
+        List<UserDto> candidates = candidatesForReply == null ? getCandidates(data) : candidatesForReply;
         // Reuse only within this update; the next update must load current participants.
         candidatesForReply = null;
         buttons.sendInfo(client, chatId, getPrompt(data), candidates);
@@ -47,13 +47,13 @@ public class TournamentUserSelectionState implements SessionState<TournamentUser
 
     @Override
     public boolean handle(Update update, TelegramClient client, SessionWithState<TournamentUserSelectionData> session) throws TelegramApiException {
-        var data = session.getData();
+        TournamentUserSelectionData data = session.getData();
         if (data.isComplete()) {
             buttons.handle(update, client, List.of());
             return true;
         }
-        var candidates = getCandidates(data);
-        var selection = buttons.handle(update, client, candidates);
+        List<UserDto> candidates = getCandidates(data);
+        UserSelectionButtons.Selection selection = buttons.handle(update, client, candidates);
         if (selection.cancelled()) {
             data.setCancelled(true);
             return true;

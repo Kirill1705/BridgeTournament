@@ -21,6 +21,7 @@ import thor.bridge_tournament.presentation.telegram.handler.RegisterCommandHandl
 import thor.bridge_tournament.presentation.telegram.handler.StartCommandHandler;
 import thor.bridge_tournament.presentation.telegram.handler.HelpCommandHandler;
 import thor.bridge_tournament.presentation.telegram.handler.CancelCommandHandler;
+import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
 import java.util.List;
 import java.util.Optional;
@@ -29,16 +30,17 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-class TelegramIdentityTests {
+public class TelegramIdentityTests {
     @Test
-    void groupCommandSuffixIsNormalizedAndCommandsForOtherBotsAreIgnored() throws Exception {
-        var identities = mock(UserIdentityService.class);
-        var command = mock(CommandHandler.class);
-        var client = mock(TelegramClient.class);
-        var userId = UUID.randomUUID();
-        var update = TournamentCommandsTests.message("/ADDTD@BridgeTournamentBot");
+    public void groupCommandSuffixIsNormalizedAndCommandsForOtherBotsAreIgnored() throws Exception {
+        UserIdentityService identities = mock(UserIdentityService.class);
+        CommandHandler command = mock(CommandHandler.class);
+        TelegramClient client = mock(TelegramClient.class);
+        UUID userId = UUID.randomUUID();
+        Update update = TournamentCommandsTests.message("/ADDTD@BridgeTournamentBot");
         when(identities.resolve(any(), isNull())).thenReturn(Optional.of(userId));
         when(command.canHandle("addtd")).thenReturn(true);
+        when(command.getCommand()).thenReturn(TelegramCommand.fromName("addtd").orElseThrow());
         when(command.handle(update, client, userId)).thenReturn(Optional.empty());
         var dispatcher = new MainCommandHandler(List.of(command), identities);
 
@@ -50,7 +52,7 @@ class TelegramIdentityTests {
     }
 
     @Test
-    void commandResolvesNumericTelegramIdAndPassesInternalUuidToHandler() throws Exception {
+    public void commandResolvesNumericTelegramIdAndPassesInternalUuidToHandler() throws Exception {
         var sender = new User(5_000_000_001L, "Player", false);
         sender.setUserName(null);
         var message = new Message();
@@ -58,12 +60,13 @@ class TelegramIdentityTests {
         var update = new Update();
         update.setMessage(message);
         var identity = new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001");
-        var internalId = UUID.randomUUID();
-        var identities = mock(UserIdentityService.class);
-        var command = mock(CommandHandler.class);
-        var client = mock(TelegramClient.class);
+        UUID internalId = UUID.randomUUID();
+        UserIdentityService identities = mock(UserIdentityService.class);
+        CommandHandler command = mock(CommandHandler.class);
+        TelegramClient client = mock(TelegramClient.class);
         when(identities.resolve(identity, null)).thenReturn(Optional.of(internalId));
         when(command.canHandle("create")).thenReturn(true);
+        when(command.getCommand()).thenReturn(TelegramCommand.fromName("create").orElseThrow());
         when(command.handle(update, client, internalId)).thenReturn(Optional.empty());
 
         new MainCommandHandler(List.of(command), identities).handle(update, client, "create");
@@ -73,11 +76,12 @@ class TelegramIdentityTests {
     }
 
     @Test
-    void unregisteredUserCannotRunProtectedCommandAndIsAskedToRegister() throws Exception {
-        var identities = mock(UserIdentityService.class);
-        var command = mock(CommandHandler.class);
-        var client = mock(TelegramClient.class);
+    public void unregisteredUserCannotRunProtectedCommandAndIsAskedToRegister() throws Exception {
+        UserIdentityService identities = mock(UserIdentityService.class);
+        CommandHandler command = mock(CommandHandler.class);
+        TelegramClient client = mock(TelegramClient.class);
         when(command.canHandle("create")).thenReturn(true);
+        when(command.getCommand()).thenReturn(TelegramCommand.fromName("create").orElseThrow());
         when(identities.resolve(any(), isNull())).thenReturn(Optional.empty());
 
         assertTrue(new MainCommandHandler(List.of(command), identities)
@@ -85,16 +89,16 @@ class TelegramIdentityTests {
 
         verify(command, never()).handle(any(), any(), any());
         verify(identities, never()).register(any(), any());
-        var response = ArgumentCaptor.forClass(SendMessage.class);
+        ArgumentCaptor<SendMessage> response = ArgumentCaptor.forClass(SendMessage.class);
         verify(client).execute(response.capture());
         assertTrue(response.getValue().getText().contains("/register"));
     }
 
     @Test
-    void publicAndUnknownCommandsNeverCreateOrResolveAProfile() throws Exception {
-        var identities = mock(UserIdentityService.class);
-        var client = mock(TelegramClient.class);
-        var handlers = List.<CommandHandler>of(new StartCommandHandler(), new HelpCommandHandler(List.of()),
+    public void publicAndUnknownCommandsNeverCreateOrResolveAProfile() throws Exception {
+        UserIdentityService identities = mock(UserIdentityService.class);
+        TelegramClient client = mock(TelegramClient.class);
+        List<CommandHandler> handlers = List.<CommandHandler>of(new StartCommandHandler(), new HelpCommandHandler(List.of()),
                 new CancelCommandHandler(), new RegisterCommandHandler(identities));
         var dispatcher = new MainCommandHandler(handlers, identities);
         for (String command : List.of("start", "help", "cancel", "register")) {
@@ -107,11 +111,11 @@ class TelegramIdentityTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"ошибка", "6", "NaN", "Infinity"})
-    void registrationSavesOnlyAfterAllFieldsAndValidCategory(String invalidCategory) throws Exception {
-        var identities = mock(UserIdentityService.class);
-        var client = mock(TelegramClient.class);
+    public void registrationSavesOnlyAfterAllFieldsAndValidCategory(String invalidCategory) throws Exception {
+        UserIdentityService identities = mock(UserIdentityService.class);
+        TelegramClient client = mock(TelegramClient.class);
         var dispatcher = new MainCommandHandler(List.of(new RegisterCommandHandler(identities)), identities);
-        var session = dispatcher.handle(TournamentCommandsTests.message("/register"), client, "register").orElseThrow();
+        UserSession session = dispatcher.handle(TournamentCommandsTests.message("/register"), client, "register").orElseThrow();
         assertFalse(session.handleMessage(TournamentCommandsTests.message(" "), client));
         assertFalse(session.handleMessage(TournamentCommandsTests.message(" Анна "), client));
         assertFalse(session.handleMessage(TournamentCommandsTests.message(" "), client));
@@ -126,10 +130,10 @@ class TelegramIdentityTests {
     }
 
     @Test
-    void registrationAllowsExplicitlySkippingCategory() throws Exception {
-        var identities = mock(UserIdentityService.class);
-        var client = mock(TelegramClient.class);
-        var session = new RegisterCommandHandler(identities)
+    public void registrationAllowsExplicitlySkippingCategory() throws Exception {
+        UserIdentityService identities = mock(UserIdentityService.class);
+        TelegramClient client = mock(TelegramClient.class);
+        UserSession session = new RegisterCommandHandler(identities)
                 .handle(TournamentCommandsTests.message("/register"), client, null).orElseThrow();
         assertFalse(session.handleMessage(TournamentCommandsTests.message("Анна"), client));
         assertFalse(session.handleMessage(TournamentCommandsTests.message("Иванова"), client));
@@ -140,13 +144,13 @@ class TelegramIdentityTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"Анна Иванова", "Анна\tИванова", "Анна\u00a0Иванова", "."})
-    void invalidNameOrSurnameKeepsTheSameRegistrationStep(String invalid) throws Exception {
-        var identities = mock(UserIdentityService.class);
-        var client = mock(TelegramClient.class);
-        var session = new RegisterCommandHandler(identities)
+    public void invalidNameOrSurnameKeepsTheSameRegistrationStep(String invalid) throws Exception {
+        UserIdentityService identities = mock(UserIdentityService.class);
+        TelegramClient client = mock(TelegramClient.class);
+        UserSession session = new RegisterCommandHandler(identities)
                 .handle(TournamentCommandsTests.message("/register"), client, null).orElseThrow();
 
-        var error = assertThrows(DomainValidationException.class,
+        DomainValidationException error = assertThrows(DomainValidationException.class,
                 () -> session.handleMessage(TournamentCommandsTests.message(invalid), client));
         assertTrue(error.getMessage().contains("одним словом"));
         assertFalse(session.handleMessage(TournamentCommandsTests.message("Анна"), client));
@@ -158,7 +162,7 @@ class TelegramIdentityTests {
         verify(identities).register(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"),
                 new UserDto(null, null, "Анна", "Иванова", null));
 
-        var messages = ArgumentCaptor.forClass(SendMessage.class);
+        ArgumentCaptor<SendMessage> messages = ArgumentCaptor.forClass(SendMessage.class);
         verify(client, atLeastOnce()).execute(messages.capture());
         assertTrue(messages.getAllValues().stream().anyMatch(message -> message.getText().contains("имя одним словом")));
         assertTrue(messages.getAllValues().stream().anyMatch(message -> message.getText().contains("фамилию одним словом")));

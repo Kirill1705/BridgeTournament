@@ -7,6 +7,7 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserService;
+import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 import thor.bridge_tournament.presentation.telegram.session.SessionWithState;
@@ -28,19 +29,19 @@ public class TournamentDirectorSelectionState implements SessionState<Tournament
 
     @Override
     public boolean handle(Update update, TelegramClient client, SessionWithState<TournamentUserSelectionData> session) throws TelegramApiException {
-        var data = session.getData();
+        TournamentUserSelectionData data = session.getData();
         if (data.isComplete()) {
             if (update.hasCallbackQuery()) {
                 client.execute(AnswerCallbackQuery.builder().callbackQueryId(update.getCallbackQuery().getId()).build());
             }
             return true;
         }
-        var selection = lookup.handle(update, client, users);
+        UserSelectionButtons.Selection selection = lookup.handle(update, client, users);
         if (selection.cancelled()) {
             data.setCancelled(true);
             return true;
         }
-        var selected = selection.user();
+        UserDto selected = selection.user();
         if (selected == null) {
             return false;
         }

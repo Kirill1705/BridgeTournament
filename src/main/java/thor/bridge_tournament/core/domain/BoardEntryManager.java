@@ -37,7 +37,7 @@ public class BoardEntryManager {
     public PairBoardResult addBoardEntry(UUID userId, int boardId, RawBoardEntry entry, BoardCalculator calculator, PairDto ns, PairDto ew, String countType) {
         boardEntryRepository.lockStandalone(userId, boardId);
         UUID boardEntryId = boardEntryRepository.getEntryId(userId, boardId).orElse(null);
-        var result = saveBoardEntry(userId, boardId, boardEntryId, entry, calculator, ns, ew, countType);
+        PairBoardResult result = saveBoardEntry(userId, boardId, boardEntryId, entry, calculator, ns, ew, countType);
         workflow.afterSaved(result);
         return result;
     }
@@ -58,8 +58,8 @@ public class BoardEntryManager {
         Board board = BoardMapper.fromDto(boardDtoOpt.get());
         int revision = boardEntryId == null ? 1 : boardEntryRepository.findByIdForUpdate(boardEntryId)
                 .map(previous -> previous.revision() + 1).orElseThrow();
-        var confirmers = allowConfirmation ? workflow.requiredConfirmers(userId, ns, ew) : Set.<UUID>of();
-        var status = confirmers.isEmpty() ? BoardEntryStatus.APPROVED : BoardEntryStatus.DRAFT;
+        Set<UUID> confirmers = allowConfirmation ? workflow.requiredConfirmers(userId, ns, ew) : Set.<UUID>of();
+        BoardEntryStatus status = confirmers.isEmpty() ? BoardEntryStatus.APPROVED : BoardEntryStatus.DRAFT;
         BoardEntry boardEntry = BoardEntryMapper.fromDto(new BoardEntryDto(boardEntryId, BoardMapper.toDto(board), ns, ew, player,
                 entry.contract(), entry.declarer(), entry.lead(), entry.result(), 0, status, revision));
         // Only new input is checked: historical entries must remain readable after a PBN import.
@@ -67,8 +67,8 @@ public class BoardEntryManager {
         UUID newBoardEntryId = boardEntryRepository.save(BoardEntryMapper.toDto(boardEntry));
         var saved = new BoardEntryDto(newBoardEntryId, boardDtoOpt.get(), ns, ew, player, entry.contract(), entry.declarer(),
                 entry.lead(), entry.result(), boardEntry.getPoints(), status, revision);
-        var entries = status == BoardEntryStatus.DRAFT ? List.<BoardEntryDto>of() : boardEntryRepository.findByBoardId(boardId);
-        var result = BoardEntryResults.calculate(saved, entries, calculator, countType);
+        List<BoardEntryDto> entries = status == BoardEntryStatus.DRAFT ? List.<BoardEntryDto>of() : boardEntryRepository.findByBoardId(boardId);
+        PairBoardResult result = BoardEntryResults.calculate(saved, entries, calculator, countType);
         boardEntryRepository.recordSubmission(userId, new LastBoardEntryDto(newBoardEntryId, revision, countType,
                 calculator instanceof MedianImpsCalculator imps ? imps.getThrowAway() : 0, !allowConfirmation));
         if (status == BoardEntryStatus.DRAFT) {
@@ -78,10 +78,10 @@ public class BoardEntryManager {
     }
 
     public PairBoardResult finishTournamentEntry(Tournament tournament, PairBoardResult result) {
-        var entries = result.status() == BoardEntryStatus.DRAFT ? List.<BoardEntryDto>of()
+        List<BoardEntryDto> entries = result.status() == BoardEntryStatus.DRAFT ? List.<BoardEntryDto>of()
                 : boardEntryRepository.findByTournamentId(tournament.getUuid()).stream()
                         .filter(record -> record.board().id().equals(result.entry().board().id())).toList();
-        var calculated = BoardEntryResults.calculate(result.entry(), entries, tournament.getCountType().createCalculator(), result.countType());
+        PairBoardResult calculated = BoardEntryResults.calculate(result.entry(), entries, tournament.getCountType().createCalculator(), result.countType());
         workflow.afterSaved(calculated);
         return calculated;
     }

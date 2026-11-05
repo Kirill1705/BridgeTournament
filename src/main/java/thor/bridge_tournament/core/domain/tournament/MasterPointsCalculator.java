@@ -17,7 +17,7 @@ public class MasterPointsCalculator {
         if (results.isEmpty() || participants.size() < 2 || boards < 9) {
             return awards;
         }
-        var categories = participants.stream().mapToDouble(pair ->
+        double[] categories = participants.stream().mapToDouble(pair ->
                 (new SportCategory(pair.firstPlayer().sportCategory()).value()
                         + new SportCategory(pair.secondPlayer().sportCategory()).value()) / 2).sorted().toArray();
         double quality = 0;
@@ -34,7 +34,7 @@ public class MasterPointsCalculator {
                 : 0.4 * quality * Math.log10(pairs) * qualityCorrection;
         double exponent = pairs / 8.0 * Math.max(0.5, 3 + quality - 0.5 * Math.log10(pairs));
         double regression = 1.1 * Math.pow(100 * boardFactor * sizeFactor, 1 / exponent);
-        var ordered = results.stream().sorted(Comparator.comparingDouble(PairWithResult::result).reversed()).toList();
+        List<PairWithResult> ordered = results.stream().sorted(Comparator.comparingDouble(PairWithResult::result).reversed()).toList();
         int first = 0;
         while (first < ordered.size()) {
             int end = first + 1;

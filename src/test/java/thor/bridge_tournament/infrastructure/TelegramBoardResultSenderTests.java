@@ -10,8 +10,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import org.mockito.ArgumentCaptor;
 import thor.bridge_tournament.core.exception.BoardResultDeliveryException;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
+import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.presentation.telegram.BoardResultMessages;
 
 import java.util.List;
@@ -21,7 +23,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-class TelegramBoardResultSenderTests {
+public class TelegramBoardResultSenderTests {
     private enum Delivery { PROTOCOL, CONFIRMATION, FULL, REJECTION, MESSAGE }
 
     private final UUID recipient = UUID.randomUUID();
@@ -32,13 +34,13 @@ class TelegramBoardResultSenderTests {
     private final PairBoardResult result = new PairBoardResult(UUID.randomUUID(), "IMP", 420, 6d, Map.of());
 
     @BeforeEach
-    void defaults() {
+    public void defaults() {
         when(jdbc.queryForList(anyString(), eq(String.class), eq(recipient))).thenReturn(List.of("5000000001"));
     }
 
     @ParameterizedTest
     @EnumSource(Delivery.class)
-    void resolvesRecipientOnceAndDelegatesExactlyTheRequestedMessageVariant(Delivery delivery) throws Exception {
+    public void resolvesRecipientOnceAndDelegatesExactlyTheRequestedMessageVariant(Delivery delivery) throws Exception {
         switch (delivery) {
             case PROTOCOL -> {
                 sender.sendProtocol(recipient, result, true);
@@ -53,13 +55,13 @@ class TelegramBoardResultSenderTests {
                 verify(messages).sendFullResult(client, 5_000_000_001L, result, recipient, false);
             }
             case REJECTION -> {
-                var entry = mock(thor.bridge_tournament.core.port.dto.board.BoardEntryDto.class);
+                BoardEntryDto entry = mock(thor.bridge_tournament.core.port.dto.board.BoardEntryDto.class);
                 sender.sendRejection(recipient, entry);
                 verify(messages).sendRejection(client, 5_000_000_001L, entry);
             }
             case MESSAGE -> {
                 sender.sendMessage(recipient, "Турнир начался");
-                var sent = org.mockito.ArgumentCaptor.forClass(SendMessage.class);
+                ArgumentCaptor<SendMessage> sent = org.mockito.ArgumentCaptor.forClass(SendMessage.class);
                 verify(client).execute(sent.capture());
                 assertEquals("5000000001", sent.getValue().getChatId());
                 assertEquals("Турнир начался", sent.getValue().getText());
@@ -72,14 +74,14 @@ class TelegramBoardResultSenderTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"seed:test_user_1", "@username", "0", "-123", "9223372036854775808", "1.5"})
-    void syntheticAndInvalidExternalIdsCannotBeUsedAsRecipients(String externalId) {
+    public void syntheticAndInvalidExternalIdsCannotBeUsedAsRecipients(String externalId) {
         when(jdbc.queryForList(anyString(), eq(String.class), eq(recipient))).thenReturn(List.of(externalId));
         assertThrows(BoardResultDeliveryException.class, () -> sender.sendProtocol(recipient, result));
         verifyNoInteractions(client, messages);
     }
 
     @Test
-    void missingAndAmbiguousBindingsFailWithoutSendingToAnArbitraryAccount() {
+    public void missingAndAmbiguousBindingsFailWithoutSendingToAnArbitraryAccount() {
         when(jdbc.queryForList(anyString(), eq(String.class), eq(recipient))).thenReturn(List.of());
         assertThrows(BoardResultDeliveryException.class, () -> sender.sendProtocol(recipient, result));
         when(jdbc.queryForList(anyString(), eq(String.class), eq(recipient))).thenReturn(List.of("5000000001", "5000000002"));
@@ -88,10 +90,10 @@ class TelegramBoardResultSenderTests {
     }
 
     @Test
-    void blockedBotOrDatabaseFailureIsExposedWithoutTelegramOrSpringTypesInThePort() throws Exception {
+    public void blockedBotOrDatabaseFailureIsExposedWithoutTelegramOrSpringTypesInThePort() throws Exception {
         var blocked = new TelegramApiException("simulated blocked bot");
         doThrow(blocked).when(messages).requestConfirmation(client, 5_000_000_001L, result);
-        var failure = assertThrows(BoardResultDeliveryException.class, () -> sender.requestConfirmation(recipient, result));
+        BoardResultDeliveryException failure = assertThrows(BoardResultDeliveryException.class, () -> sender.requestConfirmation(recipient, result));
         assertSame(blocked, failure.getCause());
         when(jdbc.queryForList(anyString(), eq(String.class), eq(recipient)))
                 .thenThrow(new DataAccessResourceFailureException("simulated database failure"));

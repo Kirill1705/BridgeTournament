@@ -34,7 +34,7 @@ public class LeadAddEntryState extends AbstractAddEntryState{
                 InlineKeyboardButton.builder().callbackData("K").text("K").build(),
                 InlineKeyboardButton.builder().callbackData("A").text("A").build()
         );
-        var cardsUpList = createNumberButtons(9, 10);
+        List<InlineKeyboardButton> cardsUpList = createNumberButtons(9, 10);
         cardsUpList.addAll(owners);
         InlineKeyboardRow cardsUp = new InlineKeyboardRow(
                 cardsUpList

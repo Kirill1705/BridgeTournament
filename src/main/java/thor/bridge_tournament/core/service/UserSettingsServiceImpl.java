@@ -25,14 +25,14 @@ public class UserSettingsServiceImpl implements UserSettingsService {
 
     @Override
     public UserSettingDto<?> getSetting(UUID userId, String settingKey) {
-        var setting = registry.get(SettingKey.fromString(settingKey));
+        UserSetting<?> setting = registry.get(SettingKey.fromString(settingKey));
         users.getById(userId);
         return getValue(userId, setting);
     }
 
     @Override
     public void setSetting(UUID userId, String settingKey, String value) {
-        var setting = registry.get(SettingKey.fromString(settingKey));
+        UserSetting<?> setting = registry.get(SettingKey.fromString(settingKey));
         users.getById(userId);
         saveValue(userId, setting, value);
     }

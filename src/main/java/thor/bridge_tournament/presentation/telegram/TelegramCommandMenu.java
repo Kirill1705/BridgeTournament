@@ -11,6 +11,7 @@ import org.telegram.telegrambots.meta.api.objects.commands.scope.BotCommandScope
 import org.telegram.telegrambots.meta.api.objects.commands.scope.BotCommandScopeChat;
 import org.telegram.telegrambots.meta.api.objects.commands.scope.BotCommandScopeChatMember;
 import org.telegram.telegrambots.meta.api.objects.commands.scope.BotCommandScopeDefault;
+import org.telegram.telegrambots.meta.api.objects.message.MaybeInaccessibleMessage;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
@@ -34,25 +35,25 @@ import java.util.stream.Collectors;
 @Component
 @RequiredArgsConstructor(onConstructor_ = @Autowired)
 public class TelegramCommandMenu {
-    private static final List<String> ADMIN_COMMANDS = List.of("registeruser", "linktg");
-    private static final List<String> COMMAND_ORDER = List.of("addtournamententry", "fix", "nextround", "movementcard",
-            "addtournamententrybytd", "tournamentresults", "tournamentprotocols", "personalresults", "personalresultsbytd", "help", "settings");
-    private static final List<String> DIRECTOR_COMMANDS = List.of("addtd", "addtournamententrybytd", "addtournamentpair",
-            "movementcardbytd", "finishtournament", "preliminaryresults", "removeplayer", "starttournament",
-            "tournamentprotocols", "tournamentresults");
+    private static final List<TelegramCommand> ADMIN_COMMANDS = List.of(TelegramCommand.REGISTER_USER, TelegramCommand.LINK_TG);
+    private static final List<TelegramCommand> COMMAND_ORDER = List.of(TelegramCommand.ADD_TOURNAMENT_ENTRY, TelegramCommand.FIX, TelegramCommand.NEXT_ROUND, TelegramCommand.MOVEMENT_CARD,
+            TelegramCommand.ADD_TOURNAMENT_ENTRY_BY_TD, TelegramCommand.TOURNAMENT_RESULTS, TelegramCommand.EXTENDED_RESULTS, TelegramCommand.HELP, TelegramCommand.SETTINGS);
+    private static final List<TelegramCommand> DIRECTOR_COMMANDS = List.of(TelegramCommand.ADD_TD, TelegramCommand.ADD_TOURNAMENT_ENTRY_BY_TD, TelegramCommand.ADD_TOURNAMENT_PAIR,
+            TelegramCommand.MOVEMENT_CARD_BY_TD, TelegramCommand.FINISH_TOURNAMENT, TelegramCommand.PRELIMINARY_RESULTS, TelegramCommand.REMOVE_PLAYER, TelegramCommand.START_TOURNAMENT,
+            TelegramCommand.TOURNAMENT_RESULTS, TelegramCommand.EXTENDED_RESULTS);
     private final UserIdentityService identities;
     private final TelegramAdminAccess admins;
     private final Set<ExternalIdentity> adminUsers = ConcurrentHashMap.newKeySet();
     private final Set<MenuTarget> targets = ConcurrentHashMap.newKeySet();
-    private final Map<MenuTarget, List<String>> applied = new ConcurrentHashMap<>();
-    private Map<String, String> descriptions = Map.of();
+    private final Map<MenuTarget, List<TelegramCommand>> applied = new ConcurrentHashMap<>();
+    private Map<TelegramCommand, String> descriptions = Map.of();
 
     public TelegramCommandMenu(UserIdentityService identities) {
         this(identities, new TelegramAdminAccess(List.of()));
     }
 
     public void initialize(TelegramClient client, List<CommandHandler> handlers) {
-        descriptions = handlers.stream().collect(Collectors.toMap(CommandHandler::getName,
+        descriptions = handlers.stream().collect(Collectors.toMap(CommandHandler::getCommand,
                 handler -> TournamentMessages.shorten(handler.getDescription(), 35),
                 (first, second) -> first));
         try {
@@ -64,7 +65,7 @@ public class TelegramCommandMenu {
     }
 
     public void refresh(Update update, TelegramClient client) {
-        var message = update.hasCallbackQuery() ? update.getCallbackQuery().getMessage() : update.getMessage();
+        MaybeInaccessibleMessage message = update.hasCallbackQuery() ? update.getCallbackQuery().getMessage() : update.getMessage();
         String type = message.getChat().getType();
         if (!Set.of("private", "group", "supergroup").contains(type)) {
             return;
@@ -91,7 +92,7 @@ public class TelegramCommandMenu {
             log.warn("Не удалось загрузить контексты для меню команд", e);
             return;
         }
-        for (var target : selected) {
+        for (TelegramCommandMenu.MenuTarget target : selected) {
             var names = new java.util.ArrayList<>(commandNames(contexts.getOrDefault(target.identity(), UserTournamentContextDto.unregistered())));
             if (adminUsers.contains(target.identity())) names.addAll(ADMIN_COMMANDS);
             if (names.equals(applied.get(target))) {
@@ -109,49 +110,47 @@ public class TelegramCommandMenu {
         }
     }
 
-    private List<BotCommand> commands(List<String> names) {
-        return names.stream().filter(descriptions::containsKey).map(name -> new BotCommand(name, descriptions.get(name))).toList();
+    private List<BotCommand> commands(List<TelegramCommand> names) {
+        return names.stream().filter(descriptions::containsKey).map(name -> new BotCommand(name.getName(), descriptions.get(name))).toList();
     }
 
-    static List<String> commandNames(UserTournamentContextDto context) {
-        var names = new LinkedHashSet<String>();
-        names.add("help");
+    public static List<TelegramCommand> commandNames(UserTournamentContextDto context) {
+        var names = new LinkedHashSet<TelegramCommand>();
+        names.add(TelegramCommand.HELP);
         if (context.userId() == null) {
-            names.add("register");
+            names.add(TelegramCommand.REGISTER);
             return List.copyOf(names);
         }
-        names.add("settings");
-        var player = context.playerTournament();
-        var director = context.directorTournament();
+        names.add(TelegramCommand.SETTINGS);
+        TournamentContextDto player = context.playerTournament();
+        TournamentContextDto director = context.directorTournament();
         boolean playing = player != null && (player.status() == TournamentStatus.CREATED || player.status() == TournamentStatus.STARTED);
         boolean directing = director != null && director.status() != TournamentStatus.FINISHED;
         if (!playing && !directing || player != null && player.status() == TournamentStatus.FINISHED) {
-            names.addAll(List.of("joinwithoutpartner", "join", "create"));
+            names.addAll(List.of(TelegramCommand.JOIN_WITHOUT_PARTNER, TelegramCommand.JOIN, TelegramCommand.CREATE));
         }
         if (playing || player != null && player.status() == TournamentStatus.PRELIMINARY_RESULTS) {
-            names.add("addtournamententry");
-            names.add("fix");
+            names.add(TelegramCommand.ADD_TOURNAMENT_ENTRY);
+            names.add(TelegramCommand.FIX);
             if (playing && player.withMovement()) {
-                names.addAll(List.of("nextround", "movementcard"));
+                names.addAll(List.of(TelegramCommand.NEXT_ROUND, TelegramCommand.MOVEMENT_CARD));
             }
         }
         if (player != null && (player.status() == TournamentStatus.CREATED || !player.withMovement()
                 && (player.status() == TournamentStatus.STARTED || player.status() == TournamentStatus.PRELIMINARY_RESULTS))) {
-            names.add("leave");
+            names.add(TelegramCommand.LEAVE);
         }
         if (directing) {
             names.addAll(DIRECTOR_COMMANDS);
         }
         if (resultsAvailable(player) || resultsAvailable(director)) {
-            names.addAll(List.of("tournamentprotocols", "tournamentresults"));
+            names.addAll(List.of(TelegramCommand.TOURNAMENT_RESULTS, TelegramCommand.EXTENDED_RESULTS));
         }
-        if (resultsAvailable(player)) names.add("personalresults");
-        if (director != null) names.add("personalresultsbytd");
         if (director != null && director.withMovement()
                 && (director.status() == TournamentStatus.STARTED || director.status() == TournamentStatus.PRELIMINARY_RESULTS)) {
-            names.add("removeentry");
+            names.add(TelegramCommand.REMOVE_ENTRY);
         }
-        if (director != null) names.add("addpbn");
+        if (director != null) names.add(TelegramCommand.ADD_PBN);
         return names.stream().sorted(Comparator.comparingInt(name -> {
             int index = COMMAND_ORDER.indexOf(name);
             return index < 0 ? COMMAND_ORDER.size() : index;

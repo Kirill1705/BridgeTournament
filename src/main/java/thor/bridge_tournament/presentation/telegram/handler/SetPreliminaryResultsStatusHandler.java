@@ -10,6 +10,7 @@ import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
+import thor.bridge_tournament.presentation.telegram.TelegramCommand;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -18,19 +19,14 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class SetPreliminaryResultsStatusHandler implements CommandHandler {
     @Getter
-    private final String name = "preliminaryresults";
+    private final TelegramCommand command = TelegramCommand.PRELIMINARY_RESULTS;
     private final TournamentService tournaments;
-
-    @Override
-    public boolean canHandle(String command) {
-        return name.equalsIgnoreCase(command);
-    }
 
     @Override
     public Optional<UserSession> handle(Update update, TelegramClient client, UUID tdId) throws TelegramApiException {
         tournaments.setPreliminaryResultsStatus(tdId);
         TournamentMessages.send(client, TelegramUtils.getChatId(update),
-                "Предварительные результаты опубликованы. Игрокам доступны /tournamentresults и /tournamentprotocols. Ввод результатов ещё открыт.");
+                "Предварительные результаты опубликованы. Игрокам доступны /tournamentresults и /extendedresults. Ввод результатов ещё открыт.");
         return Optional.empty();
     }
 

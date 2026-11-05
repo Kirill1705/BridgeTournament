@@ -4,16 +4,23 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
+import thor.bridge_tournament.presentation.telegram.TelegramCommand;
 
 import java.util.Optional;
 import java.util.UUID;
 
 public interface CommandHandler {
-    boolean canHandle(String command);
+    public default boolean canHandle(String command) {
+        return getCommand().matches(command);
+    }
 
-    Optional<UserSession> handle(Update update, TelegramClient telegramClient, UUID userId) throws TelegramApiException;
+    public Optional<UserSession> handle(Update update, TelegramClient telegramClient, UUID userId) throws TelegramApiException;
 
-    String getName();
+    public TelegramCommand getCommand();
 
-    String getDescription();
+    public default String getName() {
+        return getCommand().getName();
+    }
+
+    public String getDescription();
 }

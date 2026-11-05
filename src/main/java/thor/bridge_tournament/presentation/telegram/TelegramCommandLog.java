@@ -2,6 +2,8 @@ package thor.bridge_tournament.presentation.telegram;
 
 import lombok.extern.slf4j.Slf4j;
 import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.objects.User;
+import org.telegram.telegrambots.meta.api.objects.message.MaybeInaccessibleMessage;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.presentation.telegram.exception.CommandNotFoundException;
 import thor.bridge_tournament.presentation.telegram.exception.TelegramAdminAccessException;
@@ -18,8 +20,8 @@ public final class TelegramCommandLog {
     }
 
     public static void write(Update update, UUID userId, String command, String outcome, Throwable error) {
-        var sender = TelegramUtils.getUser(update);
-        var message = update.hasCallbackQuery() ? update.getCallbackQuery().getMessage() : update.getMessage();
+        User sender = TelegramUtils.getUser(update);
+        MaybeInaccessibleMessage message = update.hasCallbackQuery() ? update.getCallbackQuery().getMessage() : update.getMessage();
         Long chatId = message == null || message.getChat() == null ? null : message.getChatId();
         String failure = error == null ? "-" : error.getClass().getSimpleName() + ": " + error.getMessage();
         log.info("command={} telegram_user_id={} username={} user_id={} chat_id={} outcome={} error={}",

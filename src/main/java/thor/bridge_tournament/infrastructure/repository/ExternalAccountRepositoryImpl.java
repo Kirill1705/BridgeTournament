@@ -87,7 +87,7 @@ public class ExternalAccountRepositoryImpl implements ExternalAccountRepository 
         jdbcTemplate.queryForObject("SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(?, 0))",
                 Integer.class, "usernames:" + identity.provider().name());
         entityManager.flush();
-        var displaced = username == null ? List.<UUID>of() : jdbcTemplate.query("""
+        List<UUID> displaced = username == null ? List.<UUID>of() : jdbcTemplate.query("""
                 UPDATE external_accounts SET username = NULL
                 WHERE provider = ? AND external_id <> ?
                     AND lower(ltrim(btrim(username), '@')) = lower(?)

@@ -8,19 +8,19 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.mockito.Mockito.*;
 
-class AfterCommitDeliveryTests {
+public class AfterCommitDeliveryTests {
     private final TransactionalManagerImpl transactions = new TransactionalManagerImpl(mock(TransactionTemplate.class));
 
     @AfterEach
-    void clearThreadState() {
+    public void clearThreadState() {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.clearSynchronization();
         }
     }
 
     @Test
-    void deferredDeliveryRunsOnlyAfterCommit() {
-        var send = mock(Runnable.class);
+    public void deferredDeliveryRunsOnlyAfterCommit() {
+        Runnable send = mock(Runnable.class);
         TransactionSynchronizationManager.initSynchronization();
         transactions.afterCommit(send);
         verifyNoInteractions(send);
@@ -29,8 +29,8 @@ class AfterCommitDeliveryTests {
     }
 
     @Test
-    void rollbackDiscardsDelivery() {
-        var send = mock(Runnable.class);
+    public void rollbackDiscardsDelivery() {
+        Runnable send = mock(Runnable.class);
         TransactionSynchronizationManager.initSynchronization();
         transactions.afterCommit(send);
         TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));

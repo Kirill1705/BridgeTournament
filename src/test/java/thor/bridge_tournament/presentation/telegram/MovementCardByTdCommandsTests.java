@@ -15,6 +15,7 @@ import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.telegram.handler.GetMovementCardByTdHandler;
 import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
+import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
 import java.util.Optional;
 import java.util.List;
@@ -27,7 +28,7 @@ import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTes
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.selectionButton;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.selectionButtons;
 
-class MovementCardByTdCommandsTests {
+public class MovementCardByTdCommandsTests {
     private final UserDto td = user("director");
     private final UserDto player = user("player");
     private final MovementService movements = mock(MovementService.class);
@@ -35,7 +36,7 @@ class MovementCardByTdCommandsTests {
     private final TelegramClient client = mock(TelegramClient.class);
 
     @BeforeEach
-    void defaults() {
+    public void defaults() {
         when(tournaments.getTds(td.id())).thenReturn(List.of(td));
         when(tournaments.getAllPlayers(td.id())).thenReturn(new TournamentPlayers(List.of(),
                 List.of(new PairDto(UUID.randomUUID(), player, user("partner")))));
@@ -44,27 +45,27 @@ class MovementCardByTdCommandsTests {
     }
 
     @Test
-    void resolvesCommandAuthorAsDirectorAndButtonUuidAsTargetPlayer() throws Exception {
-        var identities = mock(UserIdentityService.class);
+    public void resolvesCommandAuthorAsDirectorAndButtonUuidAsTargetPlayer() throws Exception {
+        UserIdentityService identities = mock(UserIdentityService.class);
         when(identities.resolve(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), null)).thenReturn(Optional.of(td.id()));
         var dispatcher = new MainCommandHandler(List.of(handler()), identities);
-        var session = dispatcher.handle(message("/movementcardbytd"), client, "movementcardbytd").orElseThrow();
+        UserSession session = dispatcher.handle(message("/movementcardbytd"), client, "movementcardbytd").orElseThrow();
         verifyNoInteractions(movements);
         assertTrue(session.handleMessage(callback(selectionButton(client, ":user:" + player.id())), client));
         verify(movements).getMovementCardByTd(td.id(), player.id());
         verify(movements, never()).getMovementCard(any());
-        var reply = replies().getLast().getText();
+        String reply = replies().getLast().getText();
         assertTrue(reply.contains("Карточка движения пары игрока @player"));
         assertTrue(reply.contains("Тур 1, стол 3"));
         assertTrue(reply.contains("Сдачи: 1, 2"));
     }
 
     @Test
-    void ignoresTextAndForgedButtonForPlayerOutsideDirectorsTournament() throws Exception {
-        var outsider = user("outsider");
-        var session = handler().handle(message("/movementcardbytd"), client, td.id()).orElseThrow();
+    public void ignoresTextAndForgedButtonForPlayerOutsideDirectorsTournament() throws Exception {
+        UserDto outsider = user("outsider");
+        UserSession session = handler().handle(message("/movementcardbytd"), client, td.id()).orElseThrow();
         assertFalse(session.handleMessage(message("missing"), client));
-        var valid = selectionButton(client, ":user:" + player.id());
+        String valid = selectionButton(client, ":user:" + player.id());
         assertFalse(session.handleMessage(callback(valid.replace(player.id().toString(), outsider.id().toString())), client));
         verifyNoInteractions(movements);
         assertTrue(session.handleMessage(callback(valid), client));
@@ -72,12 +73,12 @@ class MovementCardByTdCommandsTests {
     }
 
     @Test
-    void tournamentPlayerPaginationRejectsOldPageButtonsAndSelectsUserWithoutUsername() throws Exception {
-        var players = java.util.stream.IntStream.range(0, 20)
+    public void tournamentPlayerPaginationRejectsOldPageButtonsAndSelectsUserWithoutUsername() throws Exception {
+        List<UserDto> players = java.util.stream.IntStream.range(0, 20)
                 .mapToObj(i -> new UserDto(UUID.randomUUID(), null, "Игрок %02d".formatted(i), null, 5d)).toList();
         when(tournaments.getAllPlayers(td.id())).thenReturn(new TournamentPlayers(players, List.of()));
         when(movements.getMovementCardByTd(td.id(), players.get(12).id())).thenReturn(List.of());
-        var session = handler().handle(message("/movementcardbytd"), client, td.id()).orElseThrow();
+        UserSession session = handler().handle(message("/movementcardbytd"), client, td.id()).orElseThrow();
         String oldPageChoice = selectionButton(client, ":user:" + players.getFirst().id());
         assertFalse(session.handleMessage(callback(selectionButton(client, ":page:1")), client));
         assertFalse(session.handleMessage(callback(oldPageChoice), client));
@@ -88,9 +89,9 @@ class MovementCardByTdCommandsTests {
     }
 
     @Test
-    void emptyTournamentOffersCancellationWithoutInvalidPageNumber() throws Exception {
+    public void emptyTournamentOffersCancellationWithoutInvalidPageNumber() throws Exception {
         when(tournaments.getAllPlayers(td.id())).thenReturn(new TournamentPlayers(List.of(), List.of()));
-        var session = handler().handle(message("/movementcardbytd"), client, td.id()).orElseThrow();
+        UserSession session = handler().handle(message("/movementcardbytd"), client, td.id()).orElseThrow();
         assertTrue(replies().getLast().getText().contains("Нет доступных игроков"));
         assertFalse(replies().getLast().getText().contains("из 0"));
         assertTrue(session.handleMessage(callback(selectionButton(client, ":cancel")), client));

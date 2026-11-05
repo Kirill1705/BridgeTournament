@@ -4,6 +4,7 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.UserDto;
+import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
@@ -58,7 +59,7 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
     public static Optional<UserSession> open(TournamentService tournaments, UserService users, UUID userId,
                                               Action action, Update update, TelegramClient client) throws TelegramApiException {
         if (action == Action.PLAYER || action == Action.PAIR) {
-            var initiator = users.getAllPlayers().stream().filter(user -> user.id().equals(userId)).findFirst().orElseThrow();
+            UserDto initiator = users.getAllPlayers().stream().filter(user -> user.id().equals(userId)).findFirst().orElseThrow();
             var data = new TournamentUserSelectionData(action, List.of());
             data.getSelected().add(initiator);
             return Optional.of(new TournamentUserSelectionSession(tournaments, users, userId, update, client, data));
@@ -71,7 +72,7 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
             return Optional.empty();
         }
         if (action == Action.CHANGE_PLAYER) {
-            var current = tournaments.getCurrentTournaments(userId).directorTournament();
+            CurrentTournamentsDto.TournamentDetails current = tournaments.getCurrentTournaments(userId).directorTournament();
             if (current == null || current.tournament().status() == TournamentStatus.FINISHED) {
                 throw new DomainValidationException("Заменять игроков можно только в своём незавершённом турнире.");
             }
@@ -82,19 +83,19 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
 
     @Override
     protected void finishInteractiveChain(long chatId, TelegramClient client) throws TelegramApiException {
-        var data = getData();
+        TournamentUserSelectionData data = getData();
         if (data.isCancelled()) {
             TournamentMessages.send(client, chatId, "Действие отменено.");
             return;
         }
-        var first = data.getSelected().getFirst();
+        UserDto first = data.getSelected().getFirst();
         if (!applied) {
             try {
                 switch (data.getAction()) {
                     case DIRECTOR -> tournaments.addTournamentDirector(userId, first.id());
                     case PLAYER, PAIR -> {
                         if (data.getNewPartner() != null) {
-                            var profile = data.getNewPartner();
+                            UserDto profile = data.getNewPartner();
                             UUID partnerId = tournaments.registerPartnerAndJoin(data.getRegistrationTournamentId(), userId, profile);
                             data.getSelected().add(new UserDto(partnerId, null, profile.name(), profile.surname(), profile.sportCategory(),
                                     false, data.getRegistrationTournamentId()));

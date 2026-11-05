@@ -7,14 +7,20 @@ import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
+import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.port.input.BoardEntryConfirmationService;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
+import thor.bridge_tournament.core.port.dto.board.BoardEntryConfirmationOutcome;
 import thor.bridge_tournament.presentation.telegram.BoardEntryConfirmationCallback;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
+
+import java.util.Optional;
+import java.util.UUID;
 
 @Component
 @Slf4j
@@ -29,23 +35,23 @@ public class BoardEntryConfirmationHandler {
     }
 
     public void handle(Update update, TelegramClient client) throws TelegramApiException {
-        var callback = update.getCallbackQuery();
+        CallbackQuery callback = update.getCallbackQuery();
         client.execute(AnswerCallbackQuery.builder().callbackQueryId(callback.getId()).build());
-        var parsed = BoardEntryConfirmationCallback.parse(callback.getData());
+        Optional<BoardEntryConfirmationCallback> parsed = BoardEntryConfirmationCallback.parse(callback.getData());
         if (parsed.isEmpty()) {
             return;
         }
-        var sender = TelegramUtils.getUser(update);
-        var userId = identities.resolve(new ExternalIdentity(IdentityProvider.TELEGRAM, sender.getId().toString()), sender.getUserName());
+        User sender = TelegramUtils.getUser(update);
+        Optional<UUID> userId = identities.resolve(new ExternalIdentity(IdentityProvider.TELEGRAM, sender.getId().toString()), sender.getUserName());
         if (userId.isEmpty()) {
             client.execute(SendMessage.builder().chatId(TelegramUtils.getChatId(update))
                     .text("Сначала зарегистрируйтесь: /register.").build());
             return;
         }
-        var decision = parsed.get();
+        BoardEntryConfirmationCallback decision = parsed.get();
         log.info("board_entry_decision entry_id={} revision={} action={} user_id={} telegram_user_id={}",
                 decision.entryId(), decision.revision(), decision.action(), userId.get(), sender.getId());
-        var outcome = decision.action() == BoardEntryConfirmationCallback.Action.CONFIRM
+        BoardEntryConfirmationOutcome outcome = decision.action() == BoardEntryConfirmationCallback.Action.CONFIRM
                 ? confirmations.confirm(userId.get(), decision.entryId(), decision.revision())
                 : confirmations.reject(userId.get(), decision.entryId(), decision.revision());
         log.info("board_entry_decision_result entry_id={} user_id={} outcome={}", decision.entryId(), userId.get(), outcome);

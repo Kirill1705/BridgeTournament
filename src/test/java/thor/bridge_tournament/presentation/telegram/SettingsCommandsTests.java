@@ -5,12 +5,14 @@ import org.junit.jupiter.api.Test;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.chat.Chat;
+import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.settings.*;
 import thor.bridge_tournament.core.port.dto.UserSettingDto;
 import thor.bridge_tournament.core.port.input.UserSettingsService;
 import thor.bridge_tournament.presentation.telegram.handler.SettingsCommandHandler;
+import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -21,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.*;
 
-class SettingsCommandsTests {
+public class SettingsCommandsTests {
     private enum Mode { ALL, ONLY_OTHER_PLAYERS, NONE }
 
     private final UUID userId = UUID.randomUUID();
@@ -33,15 +35,15 @@ class SettingsCommandsTests {
             SettingKey.NOTIFY_OWN_BOARD_RESULTS, "Присылать результаты сдач с моим участием", false);
 
     @BeforeEach
-    void defaults() {
+    public void defaults() {
         when(service.getSettings()).thenReturn(List.of(confirmation, notification));
         doReturn(new UserSettingDto<>(confirmation, true)).when(service).getSetting(userId, confirmation.key().name());
         doReturn(new UserSettingDto<>(notification, false)).when(service).getSetting(userId, notification.key().name());
     }
 
     @Test
-    void listsEveryDefinitionAndLeavingAValueDoesNotWriteAnything() throws Exception {
-        var session = new SettingsCommandHandler(service).handle(message("/settings"), client, userId).orElseThrow();
+    public void listsEveryDefinitionAndLeavingAValueDoesNotWriteAnything() throws Exception {
+        UserSession session = new SettingsCommandHandler(service).handle(message("/settings"), client, userId).orElseThrow();
         assertEquals(List.of(confirmation.title(), notification.title()),
                 selectionButtons(client).stream().map(button -> button.getText()).toList());
         assertTrue(selectionButtons(client).stream()
@@ -55,8 +57,8 @@ class SettingsCommandsTests {
     }
 
     @Test
-    void booleanButtonsSaveForInitiatingUuidAndRepeatedClicksDoNotRepeatWrite() throws Exception {
-        var session = new SettingsCommandHandler(service).handle(message("/settings"), client, userId).orElseThrow();
+    public void booleanButtonsSaveForInitiatingUuidAndRepeatedClicksDoNotRepeatWrite() throws Exception {
+        UserSession session = new SettingsCommandHandler(service).handle(message("/settings"), client, userId).orElseThrow();
         assertFalse(session.handleMessage(callback(selectionButton(client, ":select:0")), client));
         assertTrue(lastMessage().getText().contains("Текущее значение: Да"));
         assertFalse(session.handleMessage(callback(selectionButton(client, ":change")), client));
@@ -69,11 +71,11 @@ class SettingsCommandsTests {
     }
 
     @Test
-    void enumWizardListsEveryConstantAndSavesItsCanonicalName() throws Exception {
+    public void enumWizardListsEveryConstantAndSavesItsCanonicalName() throws Exception {
         var mode = new EnumUserSetting<>(SettingKey.NOTIFY_OWN_BOARD_RESULTS, "Режим", Mode.class, Mode.ALL);
         when(service.getSettings()).thenReturn(List.of(mode));
         doReturn(new UserSettingDto<>(mode, Mode.ALL)).when(service).getSetting(userId, mode.key().name());
-        var session = new SettingsCommandHandler(service).handle(message("/settings"), client, userId).orElseThrow();
+        UserSession session = new SettingsCommandHandler(service).handle(message("/settings"), client, userId).orElseThrow();
         assertFalse(session.handleMessage(callback(selectionButton(client, ":select:0")), client));
         assertFalse(session.handleMessage(callback(selectionButton(client, ":change")), client));
         assertEquals(List.of("ALL", "ONLY_OTHER_PLAYERS", "NONE"),
@@ -83,17 +85,17 @@ class SettingsCommandsTests {
     }
 
     @Test
-    void ignoresForeignUsersChatsStaleButtonsAndFabricatedIndexes() throws Exception {
+    public void ignoresForeignUsersChatsStaleButtonsAndFabricatedIndexes() throws Exception {
         var handler = new SettingsCommandHandler(service);
         handler.handle(message("/settings"), client, userId).orElseThrow();
         String old = selectionButton(client, ":select:0");
-        var session = handler.handle(message("/settings"), client, userId).orElseThrow();
+        UserSession session = handler.handle(message("/settings"), client, userId).orElseThrow();
         assertFalse(session.handleMessage(callback(old), client));
         String select = selectionButton(client, ":select:0");
-        var foreign = callback(select);
+        Update foreign = callback(select);
         foreign.getCallbackQuery().setFrom(new User(123L, "Другой", false));
         assertFalse(session.handleMessage(foreign, client));
-        var wrongChat = callback(select);
+        Update wrongChat = callback(select);
         ((org.telegram.telegrambots.meta.api.objects.message.Message) wrongChat.getCallbackQuery().getMessage())
                 .setChat(new Chat(123L, "private"));
         assertFalse(session.handleMessage(wrongChat, client));
@@ -108,8 +110,8 @@ class SettingsCommandsTests {
     }
 
     @Test
-    void retryingTelegramReplyDoesNotRepeatSuccessfulDatabaseWrite() throws Exception {
-        var session = new SettingsCommandHandler(service).handle(message("/settings"), client, userId).orElseThrow();
+    public void retryingTelegramReplyDoesNotRepeatSuccessfulDatabaseWrite() throws Exception {
+        UserSession session = new SettingsCommandHandler(service).handle(message("/settings"), client, userId).orElseThrow();
         session.handleMessage(callback(selectionButton(client, ":select:0")), client);
         session.handleMessage(callback(selectionButton(client, ":change")), client);
         String yes = selectionButton(client, ":value:0");

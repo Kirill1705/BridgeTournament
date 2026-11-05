@@ -18,7 +18,7 @@ public class UserServiceImpl implements UserService {
     @Override
     public UUID register(UserDto userDto) {
         if (userDto.id() != null) {
-            var existing = userRepository.getById(userDto.id());
+            UserDto existing = userRepository.getById(userDto.id());
             userDto = new UserDto(userDto.id(), userDto.username(), userDto.name(), userDto.surname(), userDto.sportCategory(),
                     existing.externallyAvailable(), existing.scopeTournamentId());
         }

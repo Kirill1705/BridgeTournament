@@ -9,6 +9,7 @@ import thor.bridge_tournament.presentation.telegram.session.SessionWithState;
 import thor.bridge_tournament.presentation.telegram.session.state.SessionState;
 import thor.bridge_tournament.presentation.telegram.session.state.entry.data.AddEntryData;
 import thor.bridge_tournament.presentation.telegram.session.state.tournament.PairSelectionInput;
+import thor.bridge_tournament.presentation.telegram.session.state.tournament.SelectionButtons;
 
 import java.util.List;
 
@@ -26,7 +27,7 @@ public class AddTournamentEntryOpponentState implements SessionState<AddEntryDat
 
     @Override
     public boolean handle(Update update, TelegramClient client, SessionWithState<AddEntryData> session) throws TelegramApiException {
-        var selection = buttons.handle(update, client, opponents);
+        SelectionButtons.Selection<PairDto> selection = buttons.handle(update, client, opponents);
         if (selection.cancelled()) {
             session.getData().setCancelled(true);
             return true;

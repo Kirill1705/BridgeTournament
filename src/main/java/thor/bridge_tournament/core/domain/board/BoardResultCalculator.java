@@ -6,7 +6,7 @@ public enum BoardResultCalculator {
     VALUE;
     private final BoardCalculator calculator;
 
-    BoardResultCalculator() {
+    private BoardResultCalculator() {
         calculator = new WinLink()
                 .addNext(new BeatLink())
                 .addNext(new BeatDoubleLink());

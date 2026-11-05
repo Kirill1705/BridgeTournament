@@ -18,27 +18,27 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.*;
 
 @InfrastructureTest
-class UserNameConstraintsTests {
+public class UserNameConstraintsTests {
     @Autowired private UserService users;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;
 
     @ParameterizedTest
     @MethodSource("invalidNames")
-    void databaseRejectsInvalidNamesEvenWhenApplicationValidationIsBypassed(String column, String value) {
+    public void databaseRejectsInvalidNamesEvenWhenApplicationValidationIsBypassed(String column, String value) {
         UUID id = users.register(new UserDto(null, null, "Иван", "Иванов", 5d));
         entityManager.flush();
 
-        var error = assertThrows(DataIntegrityViolationException.class,
+        DataIntegrityViolationException error = assertThrows(DataIntegrityViolationException.class,
                 () -> jdbc.update("UPDATE users SET " + column + " = ? WHERE id = ?", value, id));
-        var cause = assertInstanceOf(SQLException.class, error.getMostSpecificCause());
+        SQLException cause = assertInstanceOf(SQLException.class, error.getMostSpecificCause());
         assertEquals(value == null ? "23502" : "23514", cause.getSQLState());
         if (value != null) {
             assertTrue(cause.getMessage().contains("ck_users_" + column + "_single_word"));
         }
     }
 
-    static Stream<Arguments> invalidNames() {
+    public static Stream<Arguments> invalidNames() {
         return List.of("name", "surname").stream().flatMap(column -> Stream.of(
                 null, "", " ", ".", "123", "Иван Иванов", "Иван\tИванов", "Иван\nИванов",
                 "Иван\u00a0Иванов", "Иван\u2007Иванов", "Иван\u202fИванов", "Иван\u2003Иванов")

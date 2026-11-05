@@ -16,7 +16,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 @InfrastructureTest
-class UserSettingsTests {
+public class UserSettingsTests {
     private enum Mode { ALL, NONE }
 
     @Autowired private UserSettingsService settings;
@@ -26,12 +26,12 @@ class UserSettingsTests {
     @Autowired private EntityManager entityManager;
 
     @Test
-    void migratedStorageKeepsDefaultsWithoutRowsAndIsolatesUsersAndKeys() {
+    public void migratedStorageKeepsDefaultsWithoutRowsAndIsolatesUsersAndKeys() {
         UUID first = user();
         UUID second = user();
-        var confirmation = SettingKey.REQUEST_RESULT_CONFIRMATION.name();
-        var notification = SettingKey.NOTIFY_OWN_BOARD_RESULTS.name();
-        var ownPairPoints = SettingKey.SHOW_OWN_PAIR_POINTS.name();
+        String confirmation = SettingKey.REQUEST_RESULT_CONFIRMATION.name();
+        String notification = SettingKey.NOTIFY_OWN_BOARD_RESULTS.name();
+        String ownPairPoints = SettingKey.SHOW_OWN_PAIR_POINTS.name();
         assertEquals(List.of(SettingKey.REQUEST_RESULT_CONFIRMATION, SettingKey.NOTIFY_OWN_BOARD_RESULTS,
                         SettingKey.NOTIFY_TOURNAMENT_STATUS, SettingKey.SHOW_OWN_PAIR_POINTS),
                 settings.getSettings().stream().map(UserSetting::key).toList());
@@ -66,7 +66,7 @@ class UserSettingsTests {
     }
 
     @Test
-    void enumRoundTripsThroughJsonbAsStringAndCorruptBooleanIsRejected() {
+    public void enumRoundTripsThroughJsonbAsStringAndCorruptBooleanIsRejected() {
         UUID user = user();
         var mode = new EnumUserSetting<>(SettingKey.NOTIFY_OWN_BOARD_RESULTS, "Режим", Mode.class, Mode.ALL);
         repository.save(user, mode, Mode.NONE);

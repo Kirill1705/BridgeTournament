@@ -3,6 +3,7 @@ package thor.bridge_tournament.presentation.telegram;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.objects.User;
 import thor.bridge_tournament.presentation.telegram.exception.TelegramAdminAccessException;
 
 import java.util.List;
@@ -20,7 +21,7 @@ public class TelegramAdminAccess {
     }
 
     public boolean isAdmin(Update update) {
-        var user = TelegramUtils.getUser(update);
+        User user = TelegramUtils.getUser(update);
         return user != null && usernames.contains(normalize(user.getUserName()));
     }
 

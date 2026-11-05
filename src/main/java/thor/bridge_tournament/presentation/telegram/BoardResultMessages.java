@@ -18,6 +18,7 @@ import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.io.File;
 
 @RequiredArgsConstructor
 public class BoardResultMessages {
@@ -41,7 +42,7 @@ public class BoardResultMessages {
                               String boardLabel, int boardNumber, UUID userId, boolean ownPairPoints) throws TelegramApiException {
         requireApproved(result);
         int fileBoardNumber = findEntry(result).map(entry -> entry.board().number()).orElse(boardNumber);
-        var file = protocolCreator.create(result.protocol(), result.countType());
+        File file = protocolCreator.create(result.protocol(), result.countType());
         try {
             client.execute(SendDocument.builder().chatId(chatId)
                     .caption(protocolCaption(result, userId, ownPairPoints))
@@ -54,7 +55,7 @@ public class BoardResultMessages {
     }
 
     public void requestConfirmation(TelegramClient client, long chatId, PairBoardResult result) throws TelegramApiException {
-        var keyboard = InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(
+        InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(
                 confirmationButton(result, "Подтвердить", BoardEntryConfirmationCallback.Action.CONFIRM),
                 confirmationButton(result, "Отклонить", BoardEntryConfirmationCallback.Action.REJECT))).build();
         client.execute(SendMessage.builder().chatId(chatId)
@@ -74,14 +75,14 @@ public class BoardResultMessages {
     }
 
     private String protocolCaption(PairBoardResult result, UUID userId, boolean ownPairPoints) {
-        var entry = requireEntry(result);
+        BoardEntryDto entry = requireEntry(result);
         boolean personal = ownPairPoints && (isPlayer(entry.ns(), userId) || isPlayer(entry.ew(), userId));
         return String.format(Locale.ROOT, "%s для %s: %.2f", result.countType(), personal ? "вашей оси" : "NS",
                 duplicatePointsFor(result, personal ? userId : null));
     }
 
     private double duplicatePointsFor(PairBoardResult result, UUID userId) {
-        var ew = requireEntry(result).ew();
+        PairDto ew = requireEntry(result).ew();
         double points = result.duplicatePoints();
         if (isPlayer(ew, userId)) {
             points = "MP".equals(result.countType()) ? 100d - points : -points;

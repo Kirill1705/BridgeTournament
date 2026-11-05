@@ -17,6 +17,8 @@ import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import org.mockito.ArgumentCaptor;
+import org.mockito.MockedConstruction;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.domain.board.PairSide;
@@ -52,21 +54,21 @@ import static org.mockito.Mockito.*;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.callback;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.message;
 
-class TournamentBoardEntryCommandsTests {
+public class TournamentBoardEntryCommandsTests {
     @Test
-    void draftSaveShowsOnlyEntryDetailsAndRawScoreWithoutButtonsOrProtocol() throws Exception {
+    public void draftSaveShowsOnlyEntryDetailsAndRawScoreWithoutButtonsOrProtocol() throws Exception {
         var entry = new thor.bridge_tournament.core.port.dto.board.BoardEntryDto(UUID.randomUUID(),
                 new thor.bridge_tournament.core.port.dto.board.BoardDto(107, 7, "N", "-"), null, null,
                 new UserDto(playerId, null, "Анна", "Иванова", 5d), "pass", null, null, 0, 0,
                 thor.bridge_tournament.core.domain.board.BoardEntryStatus.DRAFT, 1);
         when(entries.addTournamentBoardEntryForPlayer(eq(playerId), eq(7), any(), isNull()))
                 .thenReturn(new PairBoardResult(entry.id(), "IMP", 0, 0, Map.of(), entry));
-        var session = startSession();
+        UserSession session = startSession();
         assertFalse(session.handleMessage(message("7"), client));
         assertFalse(session.handleMessage(button("pass"), client));
         clearInvocations(client);
         assertTrue(session.handleMessage(button("ok"), client));
-        var edit = org.mockito.ArgumentCaptor.forClass(EditMessageText.class);
+        ArgumentCaptor<EditMessageText> edit = org.mockito.ArgumentCaptor.forClass(EditMessageText.class);
         verify(client).execute(edit.capture());
         assertTrue(edit.getValue().getText().contains("Очки (NS): 0"));
         assertNull(edit.getValue().getReplyMarkup());
@@ -78,16 +80,16 @@ class TournamentBoardEntryCommandsTests {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void deferredBoardCanBeSelectedByButtonOrNumberThenUsesNormalEntryWizard(boolean button) throws Exception {
+    public void deferredBoardCanBeSelectedByButtonOrNumberThenUsesNormalEntryWizard(boolean button) throws Exception {
         var pair = new PairDto(UUID.randomUUID(), new UserDto(UUID.randomUUID(), null, "Анна", "Иванова", 5d),
                 new UserDto(UUID.randomUUID(), null, "Пётр", "Петров", 5d));
         when(movements.getMovementNextRound(playerId)).thenReturn(new PairMovementNextRoundInfo(null, List.of(7),
                 List.of(new PairMovementEntryDto(1, pair, 2, List.of(7)))));
-        var session = startSession();
+        UserSession session = startSession();
         assertTrue(lastEditorMessage().text().contains("снятую сдачу"));
         assertFalse(session.handleMessage(message("8"), client));
         assertFalse(session.handleMessage(callback("old:board:7"), client));
-        var choice = button ? callback(TournamentCommandsTests.selectionButton(client, ":board:7")) : message("7");
+        Update choice = button ? callback(TournamentCommandsTests.selectionButton(client, ":board:7")) : message("7");
         assertFalse(session.handleMessage(choice, client));
         assertTrue(buttons().contains("SPADES"));
         assertFalse(session.handleMessage(button("pass"), client));
@@ -96,8 +98,8 @@ class TournamentBoardEntryCommandsTests {
     }
 
     @Test
-    void regularMovementBoardButtonsShowOnlyAvailableBoardsAndRecheckAfterTheScheduleChanges() throws Exception {
-        var session = startSession();
+    public void regularMovementBoardButtonsShowOnlyAvailableBoardsAndRecheckAfterTheScheduleChanges() throws Exception {
+        UserSession session = startSession();
         String seven = TournamentCommandsTests.selectionButton(client, ":board:7");
         assertTrue(lastEditorMessage().text().contains("Выберите сдачу кнопкой"));
         assertTrue(buttons().stream().anyMatch(value -> value.endsWith(":board:8")));
@@ -124,10 +126,10 @@ class TournamentBoardEntryCommandsTests {
     private final UserIdentityService identities = mock(UserIdentityService.class);
     private final TelegramClient client = mock(TelegramClient.class);
     @TempDir
-    Path tempDir;
+    private Path tempDir;
 
     @BeforeEach
-    void defaults() throws Exception {
+    public void defaults() throws Exception {
         stubMessages(client);
         when(identities.resolve(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), null))
                 .thenReturn(Optional.of(playerId));
@@ -142,11 +144,11 @@ class TournamentBoardEntryCommandsTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"IMP", "MP"})
-    void fullWizardKeepsCommandAuthorsUuidAndSavesOnlyAfterConfirmation(String countType) throws Exception {
+    public void fullWizardKeepsCommandAuthorsUuidAndSavesOnlyAfterConfirmation(String countType) throws Exception {
         when(entries.addTournamentBoardEntryForPlayer(eq(playerId), eq(7), any(), isNull()))
                 .thenReturn(new PairBoardResult(UUID.randomUUID(), countType, 450, 50, Map.of()));
-        var dispatcher = dispatcher();
-        var session = dispatcher.handle(message("/addtournamententry"), client, "addtournamententry").orElseThrow();
+        MainCommandHandler dispatcher = dispatcher();
+        UserSession session = dispatcher.handle(message("/addtournamententry"), client, "addtournamententry").orElseThrow();
 
         assertFalse(session.handleMessage(message("7"), client));
         assertTrue(lastEditorMessage().text().contains("Выберите кнопками уровень и масть контракта"));
@@ -166,8 +168,8 @@ class TournamentBoardEntryCommandsTests {
     }
 
     @Test
-    void invalidOrOtherRoundsBoardCannotSaveAndCanBeCorrected() throws Exception {
-        var session = startSession();
+    public void invalidOrOtherRoundsBoardCannotSaveAndCanBeCorrected() throws Exception {
+        UserSession session = startSession();
         for (String input : List.of("abc", "0", "-1", "99999999999999999", "99")) {
             assertFalse(session.handleMessage(message(input), client));
         }
@@ -178,14 +180,14 @@ class TournamentBoardEntryCommandsTests {
 
     @ParameterizedTest
     @EnumSource(PairSide.class)
-    void freeTournamentWizardAsksBoardBeforeSideAndOpponentAndUsesSharedContractWizard(PairSide side) throws Exception {
+    public void freeTournamentWizardAsksBoardBeforeSideAndOpponentAndUsesSharedContractWizard(PairSide side) throws Exception {
         var opponent = new UserDto(UUID.randomUUID(), "opponent", "Игрок", "Оппонент", 5d);
         when(tournaments.getBoardEntryContext(playerId)).thenReturn(new TournamentEntryContextDto(false, List.of(opponent)));
         var pair = new PairDto(UUID.randomUUID(), opponent, new UserDto(UUID.randomUUID(), "partner", "Пётр", "Петров", 5d));
         when(options.getAvailableOpponents(playerId, 7)).thenReturn(List.of(pair));
         when(entries.addTournamentBoardEntryForPlayer(eq(playerId), eq(7), any(), eq(opponent.id()), eq(side)))
                 .thenReturn(new PairBoardResult(UUID.randomUUID(), "MP", 420, 50, Map.of()));
-        var session = startSession();
+        UserSession session = startSession();
         assertFalse(session.handleMessage(message("7"), client));
         verify(options).getAvailableOpponents(playerId, 7);
         assertFalse(session.handleMessage(button("old:side:NS"), client));
@@ -200,7 +202,7 @@ class TournamentBoardEntryCommandsTests {
     }
 
     @Test
-    void freeTournamentWithoutAnotherPairDoesNotStartEmptyDialog() throws Exception {
+    public void freeTournamentWithoutAnotherPairDoesNotStartEmptyDialog() throws Exception {
         when(tournaments.getBoardEntryContext(playerId)).thenReturn(new TournamentEntryContextDto(false, List.of()));
         assertTrue(dispatcher().handle(message("/addtournamententry"), client, "addtournamententry").isEmpty());
         verifyNoInteractions(entries, movements);
@@ -208,13 +210,13 @@ class TournamentBoardEntryCommandsTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"IMP", "MP"})
-    void standaloneEntryAlsoShowsButtonsImmediatelyAndReusesTheWholeWizard(String countType) throws Exception {
-        var standalone = mock(BoardEntryService.class);
+    public void standaloneEntryAlsoShowsButtonsImmediatelyAndReusesTheWholeWizard(String countType) throws Exception {
+        BoardEntryService standalone = mock(BoardEntryService.class);
         var result = new PairBoardResult(UUID.randomUUID(), countType, 420, 50, Map.of());
         when(standalone.addBoardEntryImps(eq(playerId), eq(107), any(), eq(0d))).thenReturn(result);
         when(standalone.addBoardEntryMp(eq(playerId), eq(107), any())).thenReturn(result);
         var dispatcher = new MainCommandHandler(List.of(new AddEntryHandler(standalone)), identities);
-        var session = dispatcher.handle(message("/addentry"), client, "addentry").orElseThrow();
+        UserSession session = dispatcher.handle(message("/addentry"), client, "addentry").orElseThrow();
         String countButton = TournamentCommandsTests.selectionButton(client, ":count:" + countType);
         assertFalse(session.handleMessage(callback("old:count:" + countType), client));
         assertFalse(session.handleMessage(callback(countButton), client));
@@ -239,10 +241,10 @@ class TournamentBoardEntryCommandsTests {
     }
 
     @Test
-    void failureToSendContractKeyboardKeepsSessionAndCanBeRetriedWithoutSaving() throws Exception {
-        var session = startSession();
+    public void failureToSendContractKeyboardKeepsSessionAndCanBeRetriedWithoutSaving() throws Exception {
+        UserSession session = startSession();
         doThrow(new TelegramApiException("Send failed")).doAnswer(invocation -> {
-            var sent = message("input").getMessage();
+            Message sent = message("input").getMessage();
             sent.setMessageId(INPUT_MESSAGE_ID);
             return sent;
         }).when(client).execute(argThat((BotApiMethod<?> request) -> request instanceof SendMessage sent
@@ -257,8 +259,8 @@ class TournamentBoardEntryCommandsTests {
     }
 
     @Test
-    void passAlsoRequiresConfirmationAndBackReturnsToContractSelection() throws Exception {
-        var session = startSession();
+    public void passAlsoRequiresConfirmationAndBackReturnsToContractSelection() throws Exception {
+        UserSession session = startSession();
         assertFalse(session.handleMessage(message("7"), client));
         assertFalse(session.handleMessage(button("pass"), client));
         assertFalse(session.handleMessage(button("back"), client));
@@ -270,16 +272,16 @@ class TournamentBoardEntryCommandsTests {
     }
 
     @Test
-    void staleConfirmationAndForeignUsersInputCannotAdvanceOwnersSession() throws Exception {
-        var session = startSession();
+    public void staleConfirmationAndForeignUsersInputCannotAdvanceOwnersSession() throws Exception {
+        UserSession session = startSession();
         assertFalse(session.handleMessage(message("7"), client));
         for (String input : List.of("4", "SPADES", "N", "CLUBS", "K", "=")) {
             assertFalse(session.handleMessage(button(input), client));
         }
-        var stale = button("ok");
+        Update stale = button("ok");
         ((Message) stale.getCallbackQuery().getMessage()).setMessageId(INPUT_MESSAGE_ID - 1);
         assertFalse(session.handleMessage(stale, client));
-        var foreign = button("ok");
+        Update foreign = button("ok");
         foreign.getCallbackQuery().setFrom(new User(5_000_000_002L, "Another player", false));
         assertFalse(session.handleMessage(foreign, client));
         verifyNoInteractions(entries);
@@ -288,8 +290,8 @@ class TournamentBoardEntryCommandsTests {
     }
 
     @Test
-    void telegramDeliveryRetryDoesNotSaveTheResultAgain() throws Exception {
-        var session = startSession();
+    public void telegramDeliveryRetryDoesNotSaveTheResultAgain() throws Exception {
+        UserSession session = startSession();
         assertFalse(session.handleMessage(message("7"), client));
         assertFalse(session.handleMessage(button("pass"), client));
         when(client.execute(any(EditMessageText.class))).thenThrow(new TelegramApiException("Edit failed"))
@@ -300,12 +302,12 @@ class TournamentBoardEntryCommandsTests {
     }
 
     @Test
-    void botKeepsWizardAfterBoardNumberAndRoutesSharedChatInputByTelegramSender() throws Exception {
-        try (var clients = mockConstruction(OkHttpTelegramClient.class, (mock, context) -> stubMessages(mock))) {
+    public void botKeepsWizardAfterBoardNumberAndRoutesSharedChatInputByTelegramSender() throws Exception {
+        try (MockedConstruction<OkHttpTelegramClient> clients = mockConstruction(OkHttpTelegramClient.class, (mock, context) -> stubMessages(mock))) {
             var bot = new TelegramBotMainClass("test-token", dispatcher(), new ExceptionHandler(), mock(TelegramCommandMenu.class));
             bot.consume(message("/addtournamententry"));
             bot.consume(message("7"));
-            var foreign = button("pass");
+            Update foreign = button("pass");
             foreign.getCallbackQuery().setFrom(new User(5_000_000_002L, "Another player", false));
             bot.consume(foreign);
             verifyNoInteractions(entries);
@@ -326,7 +328,7 @@ class TournamentBoardEntryCommandsTests {
 
     private void stubMessages(TelegramClient client) throws Exception {
         when(client.execute(any(SendMessage.class))).thenAnswer(invocation -> {
-            var sent = message("input").getMessage();
+            Message sent = message("input").getMessage();
             sent.setMessageId(INPUT_MESSAGE_ID);
             sent.setFrom(new User(999L, "Bot", true));
             return sent;
@@ -334,14 +336,14 @@ class TournamentBoardEntryCommandsTests {
     }
 
     private Update button(String data) {
-        var update = callback(data);
+        Update update = callback(data);
         ((Message) update.getCallbackQuery().getMessage()).setMessageId(INPUT_MESSAGE_ID);
         ((Message) update.getCallbackQuery().getMessage()).setFrom(new User(999L, "Bot", true));
         return update;
     }
 
     private List<String> buttons() {
-        var last = lastEditorMessage();
+        TournamentBoardEntryCommandsTests.InputPrompt last = lastEditorMessage();
         return last.keyboard().getKeyboard().stream().flatMap(List::stream)
                 .map(button -> button.getCallbackData()).toList();
     }

@@ -17,6 +17,7 @@ import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
+import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.core.port.input.UserService;
@@ -32,7 +33,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @InfrastructureTest
-class UserTournamentContextTests {
+public class UserTournamentContextTests {
     @Autowired private UserIdentityService identities;
     @Autowired private UserService users;
     @Autowired private TournamentService tournaments;
@@ -43,12 +44,12 @@ class UserTournamentContextTests {
     @MockitoSpyBean private NamedParameterJdbcTemplate namedJdbc;
 
     @Test
-    void bulkReadReturnsOnlyCompletedExistingProfilesWithoutCreatingOrUpdatingThem() {
-        var complete = identity();
+    public void bulkReadReturnsOnlyCompletedExistingProfilesWithoutCreatingOrUpdatingThem() {
+        ExternalIdentity complete = identity();
         UUID id = register(complete);
-        var incomplete = identity();
+        ExternalIdentity incomplete = identity();
         UUID incompleteId = users.register(new UserDto(null, "incomplete_context", "Имя", "Фамилия", 5d));
-        var removed = identity();
+        ExternalIdentity removed = identity();
         UUID removedId = register(removed);
         entityManager.flush();
         // Simulate a profile written before the single-word-name constraint existed.
@@ -58,10 +59,10 @@ class UserTournamentContextTests {
                 incomplete.externalId(), incompleteId);
         jdbc.update("UPDATE users SET removed = true WHERE id = ?", removedId);
         int countBefore = jdbc.queryForObject("SELECT count(*) FROM users", Integer.class);
-        var unknown = identity();
+        ExternalIdentity unknown = identity();
         clearInvocations(namedJdbc);
 
-        var contexts = identities.getTournamentContexts(List.of(complete, incomplete, removed, unknown, complete));
+        Map<ExternalIdentity, UserTournamentContextDto> contexts = identities.getTournamentContexts(List.of(complete, incomplete, removed, unknown, complete));
 
         assertEquals(Map.of(complete, new UserTournamentContextDto(id, null, null)), contexts);
         assertEquals(countBefore, jdbc.queryForObject("SELECT count(*) FROM users", Integer.class));
@@ -71,12 +72,12 @@ class UserTournamentContextTests {
     }
 
     @Test
-    void readsBothCurrentRolesAndFreshStatusesWhileIgnoringStalePointers() {
-        var director = identity();
+    public void readsBothCurrentRolesAndFreshStatusesWhileIgnoringStalePointers() {
+        ExternalIdentity director = identity();
         UUID td = register(director);
-        var player = identity();
+        ExternalIdentity player = identity();
         UUID actor = register(player);
-        var outsider = identity();
+        ExternalIdentity outsider = identity();
         UUID stranger = register(outsider);
         tournaments.createTournament(td, 18, "IMP", "Player role", null, true);
         UUID playedId = current.getByTd(td).getUuid();
@@ -89,8 +90,8 @@ class UserTournamentContextTests {
         jdbc.update("UPDATE tournaments SET status = 'STARTED' WHERE id = ?", playedId);
         jdbc.update("UPDATE tournaments SET status = 'PRELIMINARY_RESULTS' WHERE id = ?", directedId);
 
-        var contexts = identities.getTournamentContexts(List.of(director, player, outsider));
-        var actorContext = contexts.get(player);
+        Map<ExternalIdentity, UserTournamentContextDto> contexts = identities.getTournamentContexts(List.of(director, player, outsider));
+        UserTournamentContextDto actorContext = contexts.get(player);
         assertEquals(actor, actorContext.userId());
         assertEquals(playedId, actorContext.playerTournament().id());
         assertEquals(TournamentStatus.STARTED, actorContext.playerTournament().status());
@@ -100,7 +101,7 @@ class UserTournamentContextTests {
         assertFalse(actorContext.directorTournament().withMovement());
         assertEquals(playedId, contexts.get(director).directorTournament().id());
         assertEquals(new UserTournamentContextDto(stranger, null, null), contexts.get(outsider));
-        var currentTours = tournaments.getCurrentTournaments(actor);
+        CurrentTournamentsDto currentTours = tournaments.getCurrentTournaments(actor);
         assertEquals(playedId, currentTours.playerTournament().tournament().id());
         assertEquals(directedId, currentTours.directorTournament().tournament().id());
         assertEquals(List.of(actor), currentTours.playerTournament().players().playersWithOutPair().stream().map(UserDto::id).toList());
@@ -108,16 +109,16 @@ class UserTournamentContextTests {
         assertNull(tournaments.getCurrentTournaments(stranger).directorTournament());
 
         jdbc.update("UPDATE tournaments SET status = 'FINISHED' WHERE id IN (?, ?)", playedId, directedId);
-        var finished = identities.getTournamentContexts(List.of(player)).get(player);
+        UserTournamentContextDto finished = identities.getTournamentContexts(List.of(player)).get(player);
         assertEquals(TournamentStatus.FINISHED, finished.playerTournament().status());
         assertEquals(TournamentStatus.FINISHED, finished.directorTournament().status());
     }
 
     @Test
-    void pairedPlayersAreRecognizedAndRemovedTournamentsDoNotContributeRoles() {
-        var director = identity();
+    public void pairedPlayersAreRecognizedAndRemovedTournamentsDoNotContributeRoles() {
+        ExternalIdentity director = identity();
         UUID td = register(director);
-        var player = identity();
+        ExternalIdentity player = identity();
         UUID actor = register(player);
         UUID partner = register(identity());
         tournaments.createTournament(td, null, "IMP", "Paired player", null, false);
@@ -125,18 +126,18 @@ class UserTournamentContextTests {
         tournaments.addPair(td, actor, partner);
         entityManager.flush();
 
-        var context = identities.getTournamentContexts(List.of(player)).get(player);
+        UserTournamentContextDto context = identities.getTournamentContexts(List.of(player)).get(player);
         assertEquals(tournamentId, context.playerTournament().id());
         assertNull(context.directorTournament());
 
         tournaments.addTournamentDirector(td, actor);
-        var bothRoles = tournaments.getCurrentTournaments(actor);
+        CurrentTournamentsDto bothRoles = tournaments.getCurrentTournaments(actor);
         assertSame(bothRoles.playerTournament(), bothRoles.directorTournament());
         assertEquals(1, bothRoles.playerTournament().players().pairs().size());
 
         jdbc.update("UPDATE tournaments SET removed = true WHERE id = ?", tournamentId);
         entityManager.clear();
-        var removed = identities.getTournamentContexts(List.of(player, director));
+        Map<ExternalIdentity, UserTournamentContextDto> removed = identities.getTournamentContexts(List.of(player, director));
         assertNull(removed.get(player).playerTournament());
         assertNull(removed.get(director).directorTournament());
         assertNull(tournaments.getCurrentTournaments(actor).playerTournament());
@@ -145,7 +146,7 @@ class UserTournamentContextTests {
 
     @ParameterizedTest
     @EnumSource(value = TournamentStatus.class, names = {"CREATED", "STARTED", "PRELIMINARY_RESULTS"})
-    void staleDirectorPointerCannotAdvanceTournamentStatus(TournamentStatus status) {
+    public void staleDirectorPointerCannotAdvanceTournamentStatus(TournamentStatus status) {
         UUID owner = register(identity());
         UUID stranger = register(identity());
         tournaments.createTournament(owner, null, "MP", "Director permissions", null, false);
@@ -165,8 +166,8 @@ class UserTournamentContextTests {
     }
 
     @Test
-    void readsManyUsersInOneQueryAndDoesNotQueryForAnEmptyBatch() {
-        var accounts = IntStream.range(0, 24).mapToObj(index -> identity()).toList();
+    public void readsManyUsersInOneQueryAndDoesNotQueryForAnEmptyBatch() {
+        List<ExternalIdentity> accounts = IntStream.range(0, 24).mapToObj(index -> identity()).toList();
         accounts.forEach(this::register);
         entityManager.flush();
         clearInvocations(namedJdbc);

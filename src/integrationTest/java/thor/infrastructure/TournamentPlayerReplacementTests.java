@@ -9,12 +9,16 @@ import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.core.domain.movement.MovementBodyNode;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
+import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.domain.settings.SettingKey;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
+import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
+import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.movement.MovementDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
+import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.input.*;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
 import thor.bridge_tournament.core.port.output.repository.CurrentTournamentRepository;
@@ -25,7 +29,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 @InfrastructureTest
-class TournamentPlayerReplacementTests {
+public class TournamentPlayerReplacementTests {
     @Autowired private TournamentService tournaments;
     @Autowired private UserService users;
     @Autowired private MovementService movements;
@@ -39,31 +43,31 @@ class TournamentPlayerReplacementTests {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void pairedReplacementInheritsResultsAndScheduleAndRevokesOldPlayersEditing(boolean moving) {
+    public void pairedReplacementInheritsResultsAndScheduleAndRevokesOldPlayersEditing(boolean moving) {
         UUID td = user();
         UUID original = user();
         UUID partner = user();
         UUID opponent = user();
         UUID replacement = user();
         tournaments.createTournament(td, moving ? 2 : null, "IMP", "Замена", moving ? 1 : null, moving);
-        var tournament = current.getByTd(td);
+        Tournament tournament = current.getByTd(td);
         tournaments.addPair(td, original, partner);
         tournaments.addPair(td, opponent, user());
-        var pair = tournaments.getAllPlayers(td).pairs().stream()
+        PairDto pair = tournaments.getAllPlayers(td).pairs().stream()
                 .filter(candidate -> candidate.firstPlayer().id().equals(original)).findFirst().orElseThrow();
         if (moving) movements.addMovement(new MovementDto("howell", 1, 2, List.of(new MovementBodyNode(1, 2, 1, 1, 0))));
         tournaments.startTournament(td);
         var raw = new RawBoardEntry("4S", "N", "cK", 0);
-        var saved = entries.addTournamentBoardEntryForPlayer(original, 1, raw, moving ? null : opponent, moving ? null : PairSide.NS);
+        PairBoardResult saved = entries.addTournamentBoardEntryForPlayer(original, 1, raw, moving ? null : opponent, moving ? null : PairSide.NS);
         List<PairMovementEntryDto> card = moving ? movements.getMovementCard(original) : List.of();
         tournaments.setPreliminaryResultsStatus(td);
         tournaments.changePlayer(td, original, replacement);
         assertTrue(currentRepository.getTournamentIdByPlayer(original).isEmpty());
         assertEquals(tournament.getUuid(), current.getByPlayerId(replacement).getUuid());
-        var updated = tournaments.getAllPlayers(td).pairs().stream().filter(candidate -> candidate.id().equals(pair.id())).findFirst().orElseThrow();
+        PairDto updated = tournaments.getAllPlayers(td).pairs().stream().filter(candidate -> candidate.id().equals(pair.id())).findFirst().orElseThrow();
         assertEquals(replacement, updated.firstPlayer().id());
         assertEquals(partner, updated.secondPlayer().id());
-        var record = records.findByIdForUpdate(saved.entryId()).orElseThrow();
+        BoardEntryDto record = records.findByIdForUpdate(saved.entryId()).orElseThrow();
         assertEquals(original, record.writer().id(), "Approved entries keep the original author");
         assertEquals(saved.entryId(), record.id());
         assertEquals(saved.revision(), record.revision());
@@ -73,18 +77,18 @@ class TournamentPlayerReplacementTests {
         assertTrue(List.of(record.ns().firstPlayer().id(), record.ns().secondPlayer().id(), record.ew().firstPlayer().id(), record.ew().secondPlayer().id()).contains(replacement));
         assertThrows(DomainValidationException.class, () -> edits.getLastEntry(original));
         if (moving) {
-            var inherited = movements.getMovementCard(replacement);
+            List<PairMovementEntryDto> inherited = movements.getMovementCard(replacement);
             assertEquals(card.size(), inherited.size());
             assertEquals(card.getFirst().round(), inherited.getFirst().round());
         }
-        var protocolEntry = results.getProtocols(td).getFirst().protocol().keySet().iterator().next();
+        BoardEntryDto protocolEntry = results.getProtocols(td).getFirst().protocol().keySet().iterator().next();
         assertEquals(replacement, protocolEntry.ns().id().equals(pair.id())
                 ? protocolEntry.ns().firstPlayer().id() : protocolEntry.ew().firstPlayer().id());
     }
 
     @ParameterizedTest
     @EnumSource(TournamentStatus.class)
-    void unpairedReplacementIsAllowedUntilFinishedAndPreservesDirectorRole(TournamentStatus status) {
+    public void unpairedReplacementIsAllowedUntilFinishedAndPreservesDirectorRole(TournamentStatus status) {
         UUID td = user();
         UUID replacement = user();
         tournaments.createTournament(td, null, "MP", "Замена", null, false);
@@ -106,7 +110,7 @@ class TournamentPlayerReplacementTests {
     }
 
     @Test
-    void rejectsNonParticipantsExistingParticipantsUnknownUsersAndNonDirectors() {
+    public void rejectsNonParticipantsExistingParticipantsUnknownUsersAndNonDirectors() {
         UUID td = user();
         UUID player = user();
         UUID partner = user();
@@ -125,7 +129,7 @@ class TournamentPlayerReplacementTests {
     }
 
     @Test
-    void replacementChangesOnlyThisTournamentAndDoesNotClearAnotherCurrentTournament() {
+    public void replacementChangesOnlyThisTournamentAndDoesNotClearAnotherCurrentTournament() {
         UUID firstTd = user();
         UUID secondTd = user();
         UUID original = user();

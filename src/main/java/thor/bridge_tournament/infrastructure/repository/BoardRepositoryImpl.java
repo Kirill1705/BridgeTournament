@@ -5,6 +5,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDetailsDto;
+
 import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -16,6 +17,7 @@ import thor.bridge_tournament.infrastructure.mapping.BoardMapper;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.Set;
 
 @Repository
 @AllArgsConstructor
@@ -64,7 +66,7 @@ public class BoardRepositoryImpl implements BoardRepository {
             if (data.doubleDummy() != null) data.doubleDummy().tricks().forEach((side, value) -> tricks.add(new Object[]{
                     id, side, value.clubs(), value.diamonds(), value.hearts(), value.spades(), value.noTrump()}));
         });
-        var parameters = Map.of("boards", details.keySet());
+        Map<String, Set<Integer>> parameters = Map.of("boards", details.keySet());
         var named = new NamedParameterJdbcTemplate(jdbc);
         named.update("DELETE FROM board_hands WHERE board_id IN (:boards)", parameters);
         named.update("DELETE FROM board_double_dummy WHERE board_id IN (:boards)", parameters);

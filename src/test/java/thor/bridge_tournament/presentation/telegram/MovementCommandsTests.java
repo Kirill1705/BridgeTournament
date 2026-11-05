@@ -5,6 +5,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.User;
+import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
@@ -27,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.message;
 
-class MovementCommandsTests {
+public class MovementCommandsTests {
     private final MovementService movements = mock(MovementService.class);
     private final TelegramClient client = mock(TelegramClient.class);
     private final PairDto opponents = new PairDto(UUID.randomUUID(),
@@ -36,10 +37,10 @@ class MovementCommandsTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"movementcard", "nextround"})
-    void commandsUseEachSendersInternalUuidInSameChatAndIgnoreAnotherUsername(String command) throws Exception {
-        var firstId = UUID.randomUUID();
-        var secondId = UUID.randomUUID();
-        var identities = mock(UserIdentityService.class);
+    public void commandsUseEachSendersInternalUuidInSameChatAndIgnoreAnotherUsername(String command) throws Exception {
+        UUID firstId = UUID.randomUUID();
+        UUID secondId = UUID.randomUUID();
+        UserIdentityService identities = mock(UserIdentityService.class);
         when(identities.resolve(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), null)).thenReturn(Optional.of(firstId));
         when(identities.resolve(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000002"), null)).thenReturn(Optional.of(secondId));
         var meeting = new PairMovementEntryDto(2, opponents, 3, List.of(8, 7));
@@ -50,14 +51,14 @@ class MovementCommandsTests {
         when(movements.getMovementNextRound(secondId)).thenReturn(new PairMovementNextRoundInfo(otherMeeting, List.of(1)));
         var dispatcher = new MainCommandHandler(List.of(new GetMovementCardHandler(movements), new GetMovementNextRoundHandler(movements)), identities);
         String text = command.toUpperCase(java.util.Locale.ROOT) + "@BridgeTournamentBot @another_player";
-        var firstUpdate = message("/" + text);
-        var secondUpdate = message("/" + text);
+        Update firstUpdate = message("/" + text);
+        Update secondUpdate = message("/" + text);
         secondUpdate.getMessage().setFrom(new User(5_000_000_002L, "Second player", false));
 
         assertTrue(dispatcher.handle(firstUpdate, client, text).isEmpty());
         assertTrue(dispatcher.handle(secondUpdate, client, text).isEmpty());
 
-        var replies = replies();
+        List<SendMessage> replies = replies();
         assertEquals(2, replies.size());
         assertTrue(replies.getFirst().getText().contains("Тур 2, стол 3"));
         assertTrue(replies.getFirst().getText().contains("Анна Иванова (@opponent1) — @opponent2"));
@@ -79,15 +80,15 @@ class MovementCommandsTests {
     }
 
     @Test
-    void emptyCardIsExplainedWithoutStartingASession() throws Exception {
-        var playerId = UUID.randomUUID();
+    public void emptyCardIsExplainedWithoutStartingASession() throws Exception {
+        UUID playerId = UUID.randomUUID();
         when(movements.getMovementCard(playerId)).thenReturn(List.of());
         assertTrue(new GetMovementCardHandler(movements).handle(message("/movementcard"), client, playerId).isEmpty());
         assertTrue(replies().getFirst().getText().contains("В расписании пока нет встреч вашей пары"));
     }
 
     @Test
-    void nextRoundAfterRegularScheduleListsDeferredMeetingsAndTheirOpponents() throws Exception {
+    public void nextRoundAfterRegularScheduleListsDeferredMeetingsAndTheirOpponents() throws Exception {
         TournamentMessages.movementNextRound(client, 100L, new PairMovementNextRoundInfo(null, List.of(2, 8), List.of(
                 new PairMovementEntryDto(1, opponents, 3, List.of(2)),
                 new PairMovementEntryDto(4, opponents, 1, List.of(8)))));
@@ -102,7 +103,7 @@ class MovementCommandsTests {
     }
 
     @Test
-    void restHasNoTableOpponentsOrInventedBoards() throws Exception {
+    public void restHasNoTableOpponentsOrInventedBoards() throws Exception {
         TournamentMessages.movementCard(client, 100L, List.of(PairMovementEntryDto.rest(3)));
         String text = replies().getFirst().getText();
         assertTrue(text.contains("Тур 3 — отдых"));
@@ -112,11 +113,11 @@ class MovementCommandsTests {
     }
 
     @Test
-    void longCardIsSortedAndSplitWithoutLosingMeetings() throws Exception {
-        var card = IntStream.rangeClosed(1, 100).mapToObj(round ->
+    public void longCardIsSortedAndSplitWithoutLosingMeetings() throws Exception {
+        List<PairMovementEntryDto> card = IntStream.rangeClosed(1, 100).mapToObj(round ->
                 new PairMovementEntryDto(round, opponents, round, List.of(2 * round, 2 * round - 1))).toList().reversed();
         TournamentMessages.movementCard(client, 100L, card);
-        var replies = replies();
+        List<SendMessage> replies = replies();
         assertTrue(replies.size() > 1);
         assertTrue(replies.stream().allMatch(reply -> reply.getText().length() <= 4096));
         String text = replies.stream().map(SendMessage::getText).collect(java.util.stream.Collectors.joining("\n"));

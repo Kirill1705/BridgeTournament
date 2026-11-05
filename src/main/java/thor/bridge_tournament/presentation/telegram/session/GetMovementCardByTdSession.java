@@ -4,6 +4,7 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.UserDto;
+import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
 import thor.bridge_tournament.core.port.input.MovementService;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
@@ -51,16 +52,16 @@ public class GetMovementCardByTdSession implements UserSession {
             return true;
         }
         try {
-            var candidates = candidates();
-            var selection = buttons.handle(update, client, candidates);
+            List<UserDto> candidates = candidates();
+            UserSelectionButtons.Selection selection = buttons.handle(update, client, candidates);
             if (selection.cancelled()) {
                 TournamentMessages.send(client, chatId, "Действие отменено.");
                 completed = true;
                 return true;
             }
             if (selection.user() != null) {
-                var player = selection.user();
-                var card = movements.getMovementCardByTd(tdId, player.id());
+                UserDto player = selection.user();
+                List<PairMovementEntryDto> card = movements.getMovementCardByTd(tdId, player.id());
                 TournamentMessages.movementCardByTd(client, chatId, player, card);
                 completed = true;
                 return true;

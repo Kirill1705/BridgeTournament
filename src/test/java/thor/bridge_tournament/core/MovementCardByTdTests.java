@@ -13,6 +13,7 @@ import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
+import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.MovementRepository;
 import thor.bridge_tournament.core.port.output.repository.PairRepository;
@@ -28,7 +29,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-class MovementCardByTdTests {
+public class MovementCardByTdTests {
     private final UUID tdId = UUID.randomUUID();
     private final UUID tournamentId = UUID.randomUUID();
     private final PairDto ns = new PairDto(UUID.randomUUID(), user(), user());
@@ -41,7 +42,7 @@ class MovementCardByTdTests {
 
     @ParameterizedTest
     @EnumSource(TournamentStatus.class)
-    void everyMovementReadRejectsTournamentWithoutMovementBeforeReadingSchedule(TournamentStatus status) {
+    public void everyMovementReadRejectsTournamentWithoutMovementBeforeReadingSchedule(TournamentStatus status) {
         UUID player = ns.firstPlayer().id();
         var tournament = new Tournament(tdId, null, null, "Свободная игра", tournamentId, Set.of(tdId), CountType.MP, status, false);
         when(current.getByPlayerId(player)).thenReturn(tournament);
@@ -54,7 +55,7 @@ class MovementCardByTdTests {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void usesDirectorsTournamentAndSelectedPlayersOpponentsRegardlessOfPlayersCurrentTournament(boolean northSouth) {
+    public void usesDirectorsTournamentAndSelectedPlayersOpponentsRegardlessOfPlayersCurrentTournament(boolean northSouth) {
         UUID playerId = (northSouth ? ns : ew).secondPlayer().id();
         when(current.getByTd(tdId)).thenReturn(tournament(Set.of(tdId), tournamentId));
         when(current.getByPlayerId(playerId)).thenReturn(tournament(Set.of(tdId), UUID.randomUUID()));
@@ -65,7 +66,7 @@ class MovementCardByTdTests {
                         northSouth ? otherOpponents : ew, northSouth ? ns : otherOpponents)));
         when(nodes.getRoundsCount(tournamentId)).thenReturn(2);
 
-        var card = service.getMovementCardByTd(tdId, playerId);
+        List<PairMovementEntryDto> card = service.getMovementCardByTd(tdId, playerId);
 
         assertEquals(List.of(1, 2), card.stream().map(row -> row.round()).toList());
         assertEquals(List.of(2, 3), card.stream().map(row -> row.table()).toList());
@@ -79,14 +80,14 @@ class MovementCardByTdTests {
     }
 
     @Test
-    void cardIncludesFirstMiddleAndLastRestRoundsFromWholeTournament() {
+    public void cardIncludesFirstMiddleAndLastRestRoundsFromWholeTournament() {
         UUID player = ns.firstPlayer().id();
         when(current.getByPlayerId(player)).thenReturn(tournament(Set.of(tdId), tournamentId));
         when(nodes.getAllMovementsForPlayer(player, tournamentId)).thenReturn(List.of(
                 new TournamentNode(UUID.randomUUID(), tournamentId, 2, 1, List.of(1, 2), ns, ew),
                 new TournamentNode(UUID.randomUUID(), tournamentId, 4, 2, List.of(3, 4), ns, ew)));
         when(nodes.getRoundsCount(tournamentId)).thenReturn(5);
-        var card = service.getMovementCard(player);
+        List<PairMovementEntryDto> card = service.getMovementCard(player);
         assertEquals(List.of(1, 2, 3, 4, 5), card.stream().map(row -> row.round()).toList());
         assertEquals(List.of(1, 3, 5), card.stream().filter(row -> row.isRest()).map(row -> row.round()).toList());
         assertTrue(card.stream().filter(row -> row.isRest()).allMatch(row -> row.opponents() == null
@@ -95,14 +96,14 @@ class MovementCardByTdTests {
     }
 
     @Test
-    void staleDirectorPointerDoesNotAuthorizeAnotherUser() {
+    public void staleDirectorPointerDoesNotAuthorizeAnotherUser() {
         when(current.getByTd(tdId)).thenReturn(tournament(Set.of(UUID.randomUUID()), tournamentId));
         assertThrows(DomainValidationException.class, () -> service.getMovementCardByTd(tdId, ns.firstPlayer().id()));
         verifyNoInteractions(nodes);
     }
 
     @Test
-    void absenceOfDirectorsTournamentDoesNotFallBackToPlayerRole() {
+    public void absenceOfDirectorsTournamentDoesNotFallBackToPlayerRole() {
         when(current.getByTd(tdId)).thenThrow(new TournamentNotFoundException(tdId));
         assertThrows(TournamentNotFoundException.class, () -> service.getMovementCardByTd(tdId, ns.firstPlayer().id()));
         verify(current, never()).getByPlayerId(any());

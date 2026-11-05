@@ -8,6 +8,7 @@ import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.port.output.repository.UserRepository;
 import thor.bridge_tournament.infrastructure.jpa.repository.UserJpaRepository;
+import thor.bridge_tournament.infrastructure.jpa.UserEntity;
 import thor.bridge_tournament.infrastructure.mapping.UserMapper;
 
 import java.util.Collection;
@@ -24,7 +25,7 @@ public class UserRepositoryImpl implements UserRepository {
     @Override
     @Transactional
     public UUID addUser(UserDto user) {
-        var entity = mapper.toJpa(user);
+        UserEntity entity = mapper.toJpa(user);
         if (user.id() != null) {
             entity.setRegistrationProvider(repository.findById(user.id()).orElseThrow().getRegistrationProvider());
         }
@@ -34,7 +35,7 @@ public class UserRepositoryImpl implements UserRepository {
     @Override
     @Transactional
     public UUID addUser(UserDto user, IdentityProvider provider) {
-        var entity = mapper.toJpa(user);
+        UserEntity entity = mapper.toJpa(user);
         entity.setRegistrationProvider(provider.name());
         return repository.save(entity).getId();
     }
@@ -45,7 +46,7 @@ public class UserRepositoryImpl implements UserRepository {
         jdbcTemplate.queryForObject("SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(?, 0))",
                 Integer.class, "usernames:" + provider.name());
         if (username != null) {
-            for (var user : repository.findByRegistrationProviderAndUsernameForUpdate(provider.name(), username)) {
+            for (UserEntity user : repository.findByRegistrationProviderAndUsernameForUpdate(provider.name(), username)) {
                 if (!user.getId().equals(exceptUserId)) {
                     user.setUsername(null);
                 }

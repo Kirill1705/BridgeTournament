@@ -12,6 +12,7 @@ import thor.bridge_tournament.core.port.input.MovementService;
 import thor.bridge_tournament.presentation.telegram.TelegramFileUtils;
 import thor.bridge_tournament.presentation.telegram.session.AddMovementSession;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
+import thor.bridge_tournament.presentation.telegram.TelegramCommand;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -20,15 +21,10 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AddMovementHandler implements CommandHandler {
     @Getter
-    private final String name = "addmovement";
+    private final TelegramCommand command = TelegramCommand.ADD_MOVEMENT;
 
     private final TelegramFileUtils fileUtils;
     private final MovementService movementService;
-
-    @Override
-    public boolean canHandle(String command) {
-        return command.equalsIgnoreCase(name);
-    }
 
     @Override
     public Optional<UserSession> handle(Update update, TelegramClient telegramClient, UUID userId) {

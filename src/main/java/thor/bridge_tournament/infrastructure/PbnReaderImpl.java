@@ -8,6 +8,7 @@ import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.mapping.DealMapper;
 import thor.bridge_tournament.core.port.dto.board.DealDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDetailsDto;
+import thor.bridge_tournament.core.port.dto.board.DoubleDummyDto;
 import thor.bridge_tournament.core.port.output.PbnReader;
 
 import java.util.EnumMap;
@@ -15,6 +16,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Locale;
 import java.util.regex.Pattern;
+import java.util.List;
+import java.util.regex.MatchResult;
 
 @Component
 public class PbnReaderImpl implements PbnReader {
@@ -25,10 +28,10 @@ public class PbnReaderImpl implements PbnReader {
         if (content == null || content.isBlank()) throw new DomainValidationException("PBN-файл пуст");
         var records = new LinkedHashMap<Integer, ParsedBoard>();
         String text = withoutComments(content);
-        var tags = TAG.matcher(text).results().toList();
+        List<MatchResult> tags = TAG.matcher(text).results().toList();
         Integer board = null;
         for (int index = 0; index < tags.size(); index++) {
-            var tagMatch = tags.get(index);
+            MatchResult tagMatch = tags.get(index);
             String tag = tagMatch.group(1).toUpperCase(Locale.ROOT);
             String value = tagMatch.group(2).strip();
             if (tag.equals("BOARD")) {
@@ -42,9 +45,9 @@ public class PbnReaderImpl implements PbnReader {
             } else if (java.util.Set.of("DEAL", "ABILITY", "DOUBLEDUMMYTRICKS", "OPTIMUMRESULTTABLE").contains(tag)) {
                 if (board == null) throw new DomainValidationException("В PBN перед данными сдачи должен быть указан Board");
                 try {
-                    var record = records.get(board);
+                    PbnReaderImpl.ParsedBoard record = records.get(board);
                     if (tag.equals("DEAL")) {
-                        var deal = parseDeal(value);
+                        DealDto deal = parseDeal(value);
                         if (record.deal != null && !record.deal.equals(deal)) {
                             throw new DomainValidationException("В PBN указаны разные расклады для одного номера");
                         }
@@ -60,7 +63,7 @@ public class PbnReaderImpl implements PbnReader {
         }
         var deals = new LinkedHashMap<Integer, BoardDetailsDto>();
         records.forEach((number, record) -> {
-            var analysis = record.analysis.toDto();
+            DoubleDummyDto analysis = record.analysis.toDto();
             if (record.deal != null || analysis != null) deals.put(number, new BoardDetailsDto(record.deal, analysis));
         });
         if (deals.isEmpty()) throw new DomainValidationException("В PBN не найдено полных раскладов или таблиц взяток с номером сдачи");

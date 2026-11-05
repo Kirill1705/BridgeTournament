@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.List;
 
 @AllArgsConstructor
 public class UserIdentityServiceImpl implements UserIdentityService {
@@ -37,9 +38,9 @@ public class UserIdentityServiceImpl implements UserIdentityService {
         Objects.requireNonNull(identity, "External identity is required");
         String currentUsername = normalizeUsername(username);
         return transactionalManager.executeTransactional(() -> {
-            var existingId = findOrClaim(identity, currentUsername);
+            Optional<UUID> existingId = findOrClaim(identity, currentUsername);
             if (existingId.isPresent()) {
-                var user = userRepository.getById(existingId.get());
+                UserDto user = userRepository.getById(existingId.get());
                 if (user.name() == null || user.name().isBlank() || user.surname() == null || user.surname().isBlank()) {
                     return Optional.empty();
                 }
@@ -63,9 +64,9 @@ public class UserIdentityServiceImpl implements UserIdentityService {
         String surname = User.requireSingleWordName(profile.surname());
         String currentUsername = normalizeUsername(profile.username());
         return transactionalManager.executeTransactional(() -> {
-            var existingId = findOrClaim(identity, currentUsername);
-            var existing = existingId.map(userRepository::getById).orElse(null);
-            var user = UserMapper.toDto(UserMapper.fromDto(new UserDto(existingId.orElse(null), currentUsername,
+            Optional<UUID> existingId = findOrClaim(identity, currentUsername);
+            UserDto existing = existingId.map(userRepository::getById).orElse(null);
+            UserDto user = UserMapper.toDto(UserMapper.fromDto(new UserDto(existingId.orElse(null), currentUsername,
                     name, surname, profile.sportCategory(), existing == null || existing.externallyAvailable(),
                     existing == null ? null : existing.scopeTournamentId())));
             userRepository.releaseUsername(identity.provider(), currentUsername, user.id());
@@ -86,8 +87,8 @@ public class UserIdentityServiceImpl implements UserIdentityService {
         }
         transactionalManager.executeTransactional(() -> {
             userRepository.getById(userId);
-            var pending = externalAccountRepository.findPendingUserIdForUpdate(provider, normalized);
-            var linked = externalAccountRepository.findUserIdByUsername(provider, normalized);
+            Optional<UUID> pending = externalAccountRepository.findPendingUserIdForUpdate(provider, normalized);
+            Optional<UUID> linked = externalAccountRepository.findUserIdByUsername(provider, normalized);
             if (pending.filter(id -> !id.equals(userId)).isPresent() || linked.filter(id -> !id.equals(userId)).isPresent()) {
                 throw new DomainValidationException("Этот username уже связан с другим профилем. Автоматическое объединение профилей не выполняется.");
             }
@@ -102,11 +103,11 @@ public class UserIdentityServiceImpl implements UserIdentityService {
     }
 
     private Optional<UUID> findOrClaim(ExternalIdentity identity, String username) {
-        var existing = externalAccountRepository.findUserIdForUpdate(identity);
+        Optional<UUID> existing = externalAccountRepository.findUserIdForUpdate(identity);
         if (username == null) {
             return existing;
         }
-        var pending = externalAccountRepository.findPendingUserIdForUpdate(identity.provider(), username);
+        Optional<UUID> pending = externalAccountRepository.findPendingUserIdForUpdate(identity.provider(), username);
         if (pending.isEmpty()) {
             return existing;
         }
@@ -119,7 +120,7 @@ public class UserIdentityServiceImpl implements UserIdentityService {
             if (externalAccountRepository.hasAccount(userId, identity.provider())) {
                 throw new DomainValidationException("У выбранного игрока уже есть привязанный аккаунт. Обратитесь к администратору бота.");
             }
-            var user = userRepository.getById(userId);
+            UserDto user = userRepository.getById(userId);
             userRepository.releaseUsername(identity.provider(), username, userId);
             userRepository.addUser(new UserDto(userId, username, user.name(), user.surname(), user.sportCategory(),
                     user.externallyAvailable(), user.scopeTournamentId()), identity.provider());
@@ -135,8 +136,8 @@ public class UserIdentityServiceImpl implements UserIdentityService {
     }
 
     private void updateUsername(ExternalIdentity identity, String username, UUID userId) {
-        var displaced = externalAccountRepository.updateUsername(identity, username);
-        for (var user : userRepository.filterByIds(displaced)) {
+        List<UUID> displaced = externalAccountRepository.updateUsername(identity, username);
+        for (UserDto user : userRepository.filterByIds(displaced)) {
             if (!user.id().equals(userId) && user.username() != null
                     && user.username().strip().replaceFirst("^@+", "").equalsIgnoreCase(username)) {
                 userRepository.addUser(new UserDto(user.id(), null, user.name(), user.surname(), user.sportCategory(),

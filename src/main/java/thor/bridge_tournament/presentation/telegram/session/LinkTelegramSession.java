@@ -28,7 +28,7 @@ public class LinkTelegramSession extends AbstractSessionWithState<LinkTelegramSe
 
     @Override
     protected void finishInteractiveChain(long chatId, TelegramClient client) throws TelegramApiException {
-        var data = getData();
+        LinkTelegramSession.LinkData data = getData();
         if (data.isCancelled()) {
             TournamentMessages.send(client, chatId, "Действие отменено.");
             return;
@@ -66,7 +66,7 @@ public class LinkTelegramSession extends AbstractSessionWithState<LinkTelegramSe
         @Override
         public boolean handle(Update update, TelegramClient client, SessionWithState<LinkData> session) throws TelegramApiException {
             if (update.hasCallbackQuery()) {
-                var selected = buttons.handle(update, client, matches);
+                UserSelectionButtons.Selection selected = buttons.handle(update, client, matches);
                 if (selected.cancelled()) {
                     session.getData().setCancelled(true);
                     return true;

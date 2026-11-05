@@ -5,6 +5,8 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.input.MovementService;
+import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
+import thor.bridge_tournament.core.port.dto.movement.PairMovementNextRoundInfo;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 import thor.bridge_tournament.presentation.telegram.session.SessionWithState;
 import thor.bridge_tournament.presentation.telegram.session.state.tournament.SelectionButtons;
@@ -21,8 +23,8 @@ public class AddTournamentEntryBoardNumberState extends AddEntryBoardIdState {
 
     @Override
     public void sendInfo(TelegramClient client, long chatId, AddEntryData data) throws TelegramApiException {
-        var next = movements.getMovementNextRound(userId);
-        var meeting = next.movementEntry();
+        PairMovementNextRoundInfo next = movements.getMovementNextRound(userId);
+        PairMovementEntryDto meeting = next.movementEntry();
         if (meeting == null) {
             TournamentMessages.movementNextRound(client, chatId, next);
             boardButtons.sendInfo(client, chatId, "Выберите снятую сдачу для доигрывания или введите её номер.", next.dealsNotPlayed().stream().sorted().toList());
@@ -39,8 +41,8 @@ public class AddTournamentEntryBoardNumberState extends AddEntryBoardIdState {
     @Override
     public boolean handle(Update update, TelegramClient client, SessionWithState<AddEntryData> session) throws TelegramApiException {
         if (update.hasCallbackQuery()) {
-            var next = movements.getMovementNextRound(userId);
-            var selection = boardButtons.handle(update, client, next.dealsNotPlayed().stream().sorted().toList());
+            PairMovementNextRoundInfo next = movements.getMovementNextRound(userId);
+            SelectionButtons.Selection<Integer> selection = boardButtons.handle(update, client, next.dealsNotPlayed().stream().sorted().toList());
             if (selection.cancelled()) {
                 session.getData().setCancelled(true);
                 return true;

@@ -6,6 +6,7 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
+import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 import thor.bridge_tournament.presentation.telegram.session.SessionWithState;
@@ -30,14 +31,14 @@ public class AddTournamentEntryByTdPlayersState implements SessionState<AddEntry
                 + "Для новой встречи в турнире без движения первая выбранная пара — NS, вторая — EW; у существующей встречи стороны сохраняются."
                 : "Первая пара выбрана по игроку " + TournamentMessages.user(data.getFirstPairPlayer())
                 + ".\nВыберите любого игрока пары оппонентов.";
-        var participants = participantsForReply == null ? tournaments.getAllPlayers(tdId) : participantsForReply;
+        TournamentPlayers participants = participantsForReply == null ? tournaments.getAllPlayers(tdId) : participantsForReply;
         // Keep the snapshot only for this reply, including filtering out the selected pair.
         participantsForReply = null;
         buttons.sendInfo(client, chatId, prompt, candidates(data, participants));
     }
 
     private List<UserDto> candidates(AddEntryData data, TournamentPlayers participants) {
-        var pairs = participants.pairs().stream()
+        List<PairDto> pairs = participants.pairs().stream()
                 .filter(pair -> data.getFirstPairPlayer() == null
                         || !pair.firstPlayer().id().equals(data.getFirstPairPlayer().id())
                         && !pair.secondPlayer().id().equals(data.getFirstPairPlayer().id())).toList();
@@ -46,13 +47,13 @@ public class AddTournamentEntryByTdPlayersState implements SessionState<AddEntry
 
     @Override
     public boolean handle(Update update, TelegramClient client, SessionWithState<AddEntryData> session) throws TelegramApiException {
-        var data = session.getData();
+        AddEntryData data = session.getData();
         if (data.isCancelled()) {
             buttons.handle(update, client, List.of());
             return true;
         }
-        var participants = tournaments.getAllPlayers(tdId);
-        var selection = buttons.handle(update, client, candidates(data, participants));
+        TournamentPlayers participants = tournaments.getAllPlayers(tdId);
+        UserSelectionButtons.Selection selection = buttons.handle(update, client, candidates(data, participants));
         if (selection.cancelled()) {
             data.setCancelled(true);
             return true;

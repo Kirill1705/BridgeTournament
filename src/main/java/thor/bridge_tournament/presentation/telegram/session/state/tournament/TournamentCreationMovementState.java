@@ -6,6 +6,7 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
+import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.presentation.telegram.session.SessionWithState;
@@ -18,7 +19,7 @@ public class TournamentCreationMovementState implements SessionState<TournamentC
 
     @Override
     public void sendInfo(TelegramClient client, long chatId, TournamentCreationData data) throws TelegramApiException {
-        var keyboard = InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(
+        InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(
                 InlineKeyboardButton.builder().text("С движением").callbackData(token + "true").build(),
                 InlineKeyboardButton.builder().text("Без движения").callbackData(token + "false").build())).build();
         client.execute(SendMessage.builder().chatId(chatId).text("Как проводить турнир?")
@@ -30,7 +31,7 @@ public class TournamentCreationMovementState implements SessionState<TournamentC
         if (!update.hasCallbackQuery()) {
             return false;
         }
-        var callback = update.getCallbackQuery();
+        CallbackQuery callback = update.getCallbackQuery();
         client.execute(AnswerCallbackQuery.builder().callbackQueryId(callback.getId()).build());
         String value = callback.getData();
         if (!(token + "true").equals(value) && !(token + "false").equals(value)) {

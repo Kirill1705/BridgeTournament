@@ -13,6 +13,7 @@ import thor.bridge_tournament.presentation.telegram.PbnFiles;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.session.AddBoardSession;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
+import thor.bridge_tournament.presentation.telegram.TelegramCommand;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -21,15 +22,10 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AddBoardHandler implements CommandHandler{
     @Getter
-    private final String name = "addboard";
+    private final TelegramCommand command = TelegramCommand.ADD_BOARD;
 
     private final BoardService boardService;
     private final PbnFiles pbnFiles;
-
-    @Override
-    public boolean canHandle(String command) {
-        return command.equalsIgnoreCase(name);
-    }
 
     @Override
     public Optional<UserSession> handle(Update update, TelegramClient telegramClient, UUID userId) {

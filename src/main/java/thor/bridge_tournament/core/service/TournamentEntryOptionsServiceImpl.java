@@ -13,6 +13,7 @@ import thor.bridge_tournament.core.port.output.repository.TournamentNodeReposito
 
 import java.util.List;
 import java.util.UUID;
+import java.util.Set;
 
 @RequiredArgsConstructor
 public class TournamentEntryOptionsServiceImpl implements TournamentEntryOptionsService {
@@ -23,7 +24,7 @@ public class TournamentEntryOptionsServiceImpl implements TournamentEntryOptions
 
     @Override
     public boolean isDirectorTournamentWithMovement(UUID tdId) {
-        var tournament = current.getByTd(tdId);
+        Tournament tournament = current.getByTd(tdId);
         tournament.checkDirector(tdId);
         tournament.checkEntryAllowed();
         return tournament.isWithMovement();
@@ -37,13 +38,13 @@ public class TournamentEntryOptionsServiceImpl implements TournamentEntryOptions
     @Override
     public List<PairDto> getAvailablePairsByTd(UUID tdId, int boardNumber, UUID firstPairPlayerId) {
         return transactions.executeTransactional(() -> {
-            var tournament = current.getByTd(tdId);
+            Tournament tournament = current.getByTd(tdId);
             tournament.checkDirector(tdId);
-            var participants = participants(tournament, boardNumber);
+            List<PairDto> participants = participants(tournament, boardNumber);
             if (firstPairPlayerId == null) {
                 return participants;
             }
-            var first = findPair(participants, firstPairPlayerId);
+            PairDto first = findPair(participants, firstPairPlayerId);
             return participants.stream().filter(pair -> !pair.id().equals(first.id())).toList();
         });
     }
@@ -62,15 +63,15 @@ public class TournamentEntryOptionsServiceImpl implements TournamentEntryOptions
     }
 
     private List<PairDto> available(Tournament tournament, int boardNumber, UUID firstPlayerId) {
-        var participants = participants(tournament, boardNumber);
-        var own = findPair(participants, firstPlayerId);
-        var occupied = nodes.findPlayedPairIds(tournament.getUuid(), boardNumber);
+        List<PairDto> participants = participants(tournament, boardNumber);
+        PairDto own = findPair(participants, firstPlayerId);
+        Set<UUID> occupied = nodes.findPlayedPairIds(tournament.getUuid(), boardNumber);
         if (occupied.contains(own.id())) {
             return List.of();
         }
         // Rejected entries leave the meeting in place: only its original pairs may resubmit it.
-        var meetings = nodes.findByBoardNumber(tournament.getUuid(), boardNumber);
-        var free = participants.stream().filter(pair -> !occupied.contains(pair.id())).toList();
+        List<TournamentNode> meetings = nodes.findByBoardNumber(tournament.getUuid(), boardNumber);
+        List<PairDto> free = participants.stream().filter(pair -> !occupied.contains(pair.id())).toList();
         return free.stream().filter(pair -> compatible(own, pair, meetings)).toList();
     }
 

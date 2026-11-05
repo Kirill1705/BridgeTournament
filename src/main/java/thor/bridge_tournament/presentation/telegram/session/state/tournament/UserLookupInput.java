@@ -86,7 +86,7 @@ public class UserLookupInput {
                     ? "Пользователь с таким username не найден. Проверьте написание и попросите его обратиться к боту."
                     : "Игроки с такой фамилией не найдены. Проверьте фамилию и попросите игрока заполнить профиль: /register.");
         } else if (byUsername && matches.size() == 1) {
-            var selected = matches.getFirst();
+            UserDto selected = matches.getFirst();
             reset();
             return new UserSelectionButtons.Selection(selected, false);
         }

@@ -26,7 +26,7 @@ public class TournamentPlayerReplacementState implements SessionState<Tournament
     @Override
     public void sendInfo(TelegramClient client, long chatId, TournamentUserSelectionData data) throws TelegramApiException {
         if (data.getSelected().isEmpty()) {
-            var candidates = candidatesForReply == null ? participants() : candidatesForReply;
+            List<UserDto> candidates = candidatesForReply == null ? participants() : candidatesForReply;
             candidatesForReply = null;
             lookup.sendInfo(client, chatId, "Выберите игрока вашего турнира, которого нужно заменить.", candidates);
         } else {
@@ -37,14 +37,14 @@ public class TournamentPlayerReplacementState implements SessionState<Tournament
 
     @Override
     public boolean handle(Update update, TelegramClient client, SessionWithState<TournamentUserSelectionData> session) throws TelegramApiException {
-        var data = session.getData();
+        TournamentUserSelectionData data = session.getData();
         if (data.isComplete()) {
             lookup.handle(update, client, List.of());
             return true;
         }
         boolean selectingParticipant = data.getSelected().isEmpty();
-        var candidates = selectingParticipant ? participants() : List.<UserDto>of();
-        var selection = selectingParticipant ? lookup.handle(update, client, candidates) : lookup.handle(update, client, users);
+        List<UserDto> candidates = selectingParticipant ? participants() : List.<UserDto>of();
+        UserSelectionButtons.Selection selection = selectingParticipant ? lookup.handle(update, client, candidates) : lookup.handle(update, client, users);
         if (selection.cancelled()) {
             data.setCancelled(true);
             return true;

@@ -4,6 +4,7 @@ import thor.bridge_tournament.core.port.dto.tournament_result.PairTournamentResu
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentResultsDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.PersonalTournamentResultsDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.TournamentReportDto;
 
 import java.util.List;
 import java.util.UUID;
@@ -12,6 +13,8 @@ public interface TournamentResultService {
     List<PairTournamentResultDto> getRanks(UUID userId);
 
     TournamentResultsDto getResults(UUID userId);
+
+    TournamentReportDto getReport(UUID userId, boolean extended);
 
     List<TournamentProtocolDto> getProtocols(UUID userId);
 

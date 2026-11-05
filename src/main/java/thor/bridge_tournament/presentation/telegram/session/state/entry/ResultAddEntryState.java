@@ -34,7 +34,7 @@ public class ResultAddEntryState extends AbstractAddEntryState {
                 InlineKeyboardButton.builder().callbackData("+").text("+").build(),
                 InlineKeyboardButton.builder().callbackData("-").text("-").build()
         );
-        var numbers = createNumberButtons();
+        List<InlineKeyboardButton> numbers = createNumberButtons();
         return List.of(extra, new InlineKeyboardRow(numbers.subList(0, 7)), new InlineKeyboardRow(numbers.subList(7, numbers.size())));
     }
 

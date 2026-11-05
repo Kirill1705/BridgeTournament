@@ -17,12 +17,14 @@ import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
+import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentNodeRepository;
 import thor.bridge_tournament.core.port.output.repository.UserRepository;
+import thor.bridge_tournament.core.port.output.repository.TournamentRepository;
 import thor.bridge_tournament.core.service.TournamentBoardEntryServiceImpl;
 
 import java.util.List;
@@ -33,7 +35,7 @@ import java.util.function.Supplier;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-class TournamentBoardEntryServiceTests {
+public class TournamentBoardEntryServiceTests {
     private final UUID ownerId = UUID.randomUUID();
     private final UUID tournamentId = UUID.randomUUID();
     private final UserDto player = player("initiator");
@@ -57,8 +59,8 @@ class TournamentBoardEntryServiceTests {
             }, new BoardEntryManager(current, entries, boards, mock(thor.bridge_tournament.core.domain.BoardEntryWorkflow.class)), mock(thor.bridge_tournament.core.port.output.repository.PairRepository.class));
 
     @BeforeEach
-    void defaults() {
-        var lockedTournaments = mock(thor.bridge_tournament.core.port.output.repository.TournamentRepository.class);
+    public void defaults() {
+        TournamentRepository lockedTournaments = mock(thor.bridge_tournament.core.port.output.repository.TournamentRepository.class);
         when(current.getTournamentRepository()).thenReturn(lockedTournaments);
         when(lockedTournaments.getByIdForUpdate(tournamentId)).thenAnswer(call ->
                 thor.bridge_tournament.core.mapping.TournamentMapper.toDto(current.getByPlayerId(player.id())));
@@ -77,11 +79,11 @@ class TournamentBoardEntryServiceTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"IMP", "MP"})
-    void savesWithInitiatorAsWriterAndMeetingPairsWithoutSubstitutingDirectorOrPartner(String countType) {
+    public void savesWithInitiatorAsWriterAndMeetingPairsWithoutSubstitutingDirectorOrPartner(String countType) {
         when(current.getByPlayerId(player.id())).thenReturn(tournament(countType));
-        var result = service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, null);
+        PairBoardResult result = service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, null);
 
-        var saved = ArgumentCaptor.forClass(BoardEntryDto.class);
+        ArgumentCaptor<BoardEntryDto> saved = ArgumentCaptor.forClass(BoardEntryDto.class);
         verify(entries).save(saved.capture());
         assertEquals(player, saved.getValue().writer());
         assertEquals(ns, saved.getValue().ns());
@@ -95,7 +97,7 @@ class TournamentBoardEntryServiceTests {
     }
 
     @Test
-    void directorWhoIsNotAPlayerCannotEnterResultsForSomeoneElse() {
+    public void directorWhoIsNotAPlayerCannotEnterResultsForSomeoneElse() {
         when(current.getByPlayerId(ownerId)).thenThrow(new TournamentNotFoundException(ownerId));
         when(current.getByTd(ownerId)).thenReturn(tournament("IMP"));
 
@@ -106,7 +108,7 @@ class TournamentBoardEntryServiceTests {
     }
 
     @Test
-    void cannotEnterABoardOutsideInitiatorsPairSchedule() {
+    public void cannotEnterABoardOutsideInitiatorsPairSchedule() {
         when(nodes.findNode(player.id(), tournamentId, 7)).thenReturn(Optional.empty());
         assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, null));
         verify(entries, never()).save(any());
@@ -114,7 +116,7 @@ class TournamentBoardEntryServiceTests {
     }
 
     @Test
-    void standaloneEntryWithSameAuthorAndBoardDoesNotAuthorizeEditingOthersTournamentResult() {
+    public void standaloneEntryWithSameAuthorAndBoardDoesNotAuthorizeEditingOthersTournamentResult() {
         when(entries.getEntryId(player.id(), board.id())).thenReturn(Optional.of(entryId));
         when(entries.findByMeeting(node.id(), board.id())).thenReturn(Optional.of(otherPlayersEntry()));
         assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, null));
@@ -122,18 +124,18 @@ class TournamentBoardEntryServiceTests {
     }
 
     @Test
-    void movingTournamentDoesNotAcceptAnExplicitOpponent() {
+    public void movingTournamentDoesNotAcceptAnExplicitOpponent() {
         assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, ns.firstPlayer().id()));
         verifyNoInteractions(nodes, boards, entries);
     }
 
     @Test
-    void freeEntryRechecksFinishedStatusAfterTakingTournamentLock() {
+    public void freeEntryRechecksFinishedStatusAfterTakingTournamentLock() {
         var opened = new Tournament(ownerId, null, null, "Free", tournamentId, java.util.Set.of(ownerId),
                 thor.bridge_tournament.core.domain.tournament.CountType.MP, TournamentStatus.STARTED, false);
         var closed = new Tournament(ownerId, null, null, "Free", tournamentId, java.util.Set.of(ownerId),
                 thor.bridge_tournament.core.domain.tournament.CountType.MP, TournamentStatus.FINISHED, false);
-        var repository = mock(thor.bridge_tournament.core.port.output.repository.TournamentRepository.class);
+        TournamentRepository repository = mock(thor.bridge_tournament.core.port.output.repository.TournamentRepository.class);
         when(current.getByPlayerId(player.id())).thenReturn(opened);
         when(current.getTournamentRepository()).thenReturn(repository);
         when(repository.getByIdForUpdate(tournamentId)).thenReturn(thor.bridge_tournament.core.mapping.TournamentMapper.toDto(closed));
@@ -144,11 +146,11 @@ class TournamentBoardEntryServiceTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"IMP", "MP"})
-    void returnedProtocolExcludesStandaloneOrOtherTournamentEntriesSharingTheBoard(String countType) {
+    public void returnedProtocolExcludesStandaloneOrOtherTournamentEntriesSharingTheBoard(String countType) {
         when(current.getByPlayerId(player.id())).thenReturn(tournament(countType));
         var unrelated = new BoardEntryDto(UUID.randomUUID(), board, ns, ew, ns.firstPlayer(), "7NT", "N", null, 0, 0);
         when(entries.findByBoardId(board.id())).thenReturn(List.of(savedEntry(), unrelated));
-        var result = service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, null);
+        PairBoardResult result = service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, null);
         assertEquals(1, result.protocol().size());
         assertEquals(entryId, result.protocol().keySet().iterator().next().id());
         assertEquals(countType.equals("MP") ? 50d : 0d, result.duplicatePoints());

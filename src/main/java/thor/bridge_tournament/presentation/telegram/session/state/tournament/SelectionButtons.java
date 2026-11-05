@@ -6,6 +6,7 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
+import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 
@@ -40,7 +41,7 @@ public class SelectionButtons<T> {
         page = Math.min(page, pages - 1);
         var rows = new ArrayList<InlineKeyboardRow>();
         for (int i = page * PAGE_SIZE; i < Math.min((page + 1) * PAGE_SIZE, users.size()); i++) {
-            var user = users.get(i);
+            T user = users.get(i);
             rows.add(new InlineKeyboardRow(InlineKeyboardButton.builder()
                     .text((i + 1) + ". " + label.apply(user))
                     .callbackData(token + kind + ":" + id.apply(user)).build()));
@@ -66,7 +67,7 @@ public class SelectionButtons<T> {
         if (!update.hasCallbackQuery()) {
             return new Selection<>(null, false);
         }
-        var callback = update.getCallbackQuery();
+        CallbackQuery callback = update.getCallbackQuery();
         client.execute(AnswerCallbackQuery.builder().callbackQueryId(callback.getId()).build());
         String value = callback.getData();
         if (value == null || !value.startsWith(token)) {
