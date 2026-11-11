@@ -126,6 +126,12 @@ public class Tournament {
         return status != TournamentStatus.FINISHED || !hasDeal;
     }
 
+    public void checkHandCanBeEntered(UUID userId) {
+        if (status == TournamentStatus.FINISHED && !tds.contains(userId)) {
+            throw new DomainValidationException("Турнир завершён. Заполнять отсутствующие руки может только судья.");
+        }
+    }
+
     public void checkPlayerCanBeReplaced() {
         if (status == TournamentStatus.FINISHED) {
             throw new DomainValidationException("Турнир завершён. Заменять игроков больше нельзя.");

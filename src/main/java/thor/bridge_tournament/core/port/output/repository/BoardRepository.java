@@ -19,5 +19,7 @@ public interface BoardRepository {
 
     Optional<BoardDto> findByTournament(UUID tournamentId, int boardNumber);
 
+    Optional<BoardDto> findByTournamentForUpdate(UUID tournamentId, int boardNumber);
+
     void saveDetails(Map<Integer, BoardDetailsDto> details);
 }

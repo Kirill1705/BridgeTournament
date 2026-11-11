@@ -57,6 +57,12 @@ public class BoardEntry {
     public String leadWarning() {
         if (board.getDeal() == null || contract.denomination() == null || declarer == null || lead == null) return null;
         Direction leader = Direction.values()[(declarer.ordinal() + 1) % 4];
+        if (!board.getDeal().hands().containsKey(leader)) {
+            return board.getDeal().hands().entrySet().stream().filter(hand -> hand.getValue().cards().contains(lead))
+                    .map(hand -> "Некорректная атака: карта " + lead.toName() + " находится в руке "
+                            + hand.getKey() + ", а первый ход делает " + leader + ".")
+                    .findFirst().orElse(null);
+        }
         return board.getDeal().hands().get(leader).cards().contains(lead) ? null
                 : "Некорректная атака: карта " + lead.toName() + " отсутствует в руке " + leader + ".";
     }

@@ -55,6 +55,12 @@ public class BoardRepositoryImpl implements BoardRepository {
     }
 
     @Override
+    public Optional<BoardDto> findByTournamentForUpdate(UUID tournamentId, int boardNumber) {
+        return repository.findTournamentBoardIdForUpdate(tournamentId, boardNumber)
+                .flatMap(repository::findById).map(mapper::toDto);
+    }
+
+    @Override
     @Transactional
     public void saveDetails(Map<Integer, BoardDetailsDto> details) {
         if (details.isEmpty()) return;

@@ -35,6 +35,18 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class HtmlProtocolCreatorTests {
+    @Test
+    public void partialDealDistinguishesUnknownHandsFromVoidsAndKeepsCompass() throws Exception {
+        var deal = new thor.bridge_tournament.core.port.dto.board.DealDto(Map.of("N", "AT64..J9854.KQJ6"));
+        Document document = read(creator.create(List.of(new TournamentProtocolDto(
+                new BoardDto(1, 1, "N", "-", deal), Map.of(), "IMP"))));
+        assertEquals(4, document.select(".hand").size());
+        assertEquals(16, document.select(".hand > div").size());
+        assertEquals(List.of("♠ A1064", "♥ —", "♦ J9854", "♣ KQJ6"), document.select(".hand-n > div").eachText());
+        assertEquals(List.of("♠ ?", "♥ ?", "♦ ?", "♣ ?"), document.select(".hand-e > div").eachText());
+        assertEquals(3, document.select(".hand[aria-label]").size());
+        assertEquals(List.of("N"), document.select(".hand-center strong u").eachText());
+    }
     @ParameterizedTest
     @CsvSource({"IMP,false", "IMP,true", "MP,false", "MP,true"})
     public void unifiedReportLinksOnlyIncludedPairsAndPlayedBoardProtocolsWithoutExternalResources(String countType, boolean extended) throws Exception {

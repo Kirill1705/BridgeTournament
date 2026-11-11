@@ -24,6 +24,13 @@ public interface BoardJpaRepository extends JpaRepository<BoardEntity, Integer> 
     @Query("SELECT b FROM BoardEntity b WHERE b.removed = false AND b.number = :number AND b.id IN (SELECT tb.id.boardId FROM TournamentBoardEntity tb WHERE tb.id.tournamentId = :tournamentId)")
     Optional<BoardEntity> findTournamentBoard(UUID tournamentId, int number);
 
+    @Query(value = """
+            SELECT b.id FROM boards b JOIN tournament_boards tb ON tb.board_id = b.id
+            WHERE tb.tournament_id = :tournamentId AND b.number = :number AND b.removed = false
+            FOR UPDATE OF b
+            """, nativeQuery = true)
+    Optional<Integer> findTournamentBoardIdForUpdate(UUID tournamentId, int number);
+
     @Modifying
     @Transactional
     @Query(value = "INSERT INTO tournament_boards(tournament_id, board_id) VALUES (:tournamentId, :boardId)", nativeQuery = true)
