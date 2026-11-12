@@ -4,18 +4,66 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import thor.bridge_tournament.core.domain.Contract;
 import thor.bridge_tournament.core.domain.board.Board;
 import thor.bridge_tournament.core.domain.board.BoardEntry;
 import thor.bridge_tournament.core.domain.board.Direction;
+import thor.bridge_tournament.core.domain.board.Deal;
+import thor.bridge_tournament.core.domain.card.Hand;
+import thor.bridge_tournament.core.domain.card.Card;
+import thor.bridge_tournament.core.mapping.DealMapper;
 import thor.bridge_tournament.core.domain.board.Vulnerable;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 
 import java.util.UUID;
+import java.util.Map;
+import java.util.EnumMap;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 public class BoardDomainTests {
+    @Test
+    public void partialDealRequiresThirteenCardsPerHandAndNoDuplicatesAcrossKnownHands() {
+        Hand north = Hand.fromPbn("AT64..J9854.KQJ6");
+        var deal = new Deal(Map.of(Direction.N, north));
+        assertSame(deal, deal.completeMissingHand());
+        assertEquals(deal, DealMapper.fromDto(DealMapper.toDto(deal)));
+        assertEquals(deal, deal.withHand(Direction.N, north));
+        assertThrows(DomainValidationException.class, () -> deal.withHand(Direction.E, north));
+        assertThrows(DomainValidationException.class, () -> new Deal(Map.of()));
+        assertThrows(DomainValidationException.class, () -> Hand.fromPbn("AT64..J9854.KQJ"));
+        assertThrows(DomainValidationException.class, () -> Hand.fromPbn("AAT64..J9854.KQJ"));
+        var board = new Board(1, 1, Direction.N, Vulnerable.NO_ONE, deal);
+        var unknownLeader = new BoardEntry(UUID.randomUUID(), board, null, null,
+                new Contract("4S"), Direction.N, new Card("cA"), 0, null);
+        assertDoesNotThrow(unknownLeader::validateLead);
+        var knownElsewhere = new BoardEntry(UUID.randomUUID(), board, null, null,
+                new Contract("4S"), Direction.N, new Card("sA"), 0, null);
+        assertThrows(DomainValidationException.class, knownElsewhere::validateLead);
+        var knownLeader = new BoardEntry(UUID.randomUUID(), board, null, null,
+                new Contract("4S"), Direction.W, new Card("cA"), 0, null);
+        assertThrows(DomainValidationException.class, knownLeader::validateLead);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Direction.class)
+    public void exactlyThreeHandsRestoreTheRemainingThirteenCardsForAnyMissingDirection(Direction missing) {
+        Map<Direction, Hand> full = Map.of(Direction.N, Hand.fromPbn("AKQJT98765432..."),
+                Direction.E, Hand.fromPbn(".AKQJT98765432.."), Direction.S, Hand.fromPbn("..AKQJT98765432."),
+                Direction.W, Hand.fromPbn("...AKQJT98765432"));
+        var hands = new EnumMap<Direction, Hand>(Direction.class);
+        hands.putAll(full);
+        hands.remove(missing);
+        var partial = new Deal(hands);
+        Deal completed = partial.completeMissingHand();
+        assertEquals(full, completed.hands());
+        assertEquals(3, partial.hands().size());
+        assertSame(completed, completed.completeMissingHand());
+        hands.remove(hands.keySet().iterator().next());
+        var twoHands = new Deal(hands);
+        assertSame(twoHands, twoHands.completeMissingHand());
+    }
     @ParameterizedTest
     @CsvSource({
             "1,N,NO_ONE", "2,E,NS", "3,S,EW", "4,W,ALL",

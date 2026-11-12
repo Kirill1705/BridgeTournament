@@ -278,11 +278,13 @@ public class HtmlProtocolCreator {
         for (String direction : List.of("N", "W", "E", "S")) {
             Element hand = grid.appendElement("div").addClass("hand").addClass("hand-" + direction.toLowerCase(Locale.ROOT))
                     .attr("data-direction", direction);
-            String[] suits = board.deal().hands().get(direction).split("\\.", -1);
-            for (int i = 0; i < suits.length; i++) {
+            String cards = board.deal().hands().get(direction);
+            String[] suits = cards == null ? null : cards.split("\\.", -1);
+            if (cards == null) hand.attr("aria-label", "Рука " + direction + " не заполнена");
+            for (int i = 0; i < 4; i++) {
                 Element line = hand.appendElement("div");
                 appendSuits(line, List.of("S", "H", "D", "C").get(i));
-                line.appendText(" " + (suits[i].isEmpty() ? "—" : suits[i].replace("T", "10")));
+                line.appendText(" " + (suits == null ? "?" : suits[i].isEmpty() ? "—" : suits[i].replace("T", "10")));
             }
         }
         Element center = grid.appendElement("div").addClass("hand-center");

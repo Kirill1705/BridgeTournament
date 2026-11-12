@@ -3,6 +3,7 @@ package thor.bridge_tournament.infrastructure;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import thor.bridge_tournament.core.domain.BoardEntryManager;
+import thor.bridge_tournament.core.domain.BoardAccess;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.BoardEntryWorkflow;
 import thor.bridge_tournament.core.domain.TournamentStatusNotifications;
@@ -15,6 +16,7 @@ import thor.bridge_tournament.core.port.input.*;
 import thor.bridge_tournament.core.port.output.ConfirmationSender;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.PbnReader;
+import thor.bridge_tournament.core.port.output.BoardAnalysisCalculator;
 import thor.bridge_tournament.core.port.output.repository.*;
 import thor.bridge_tournament.core.service.*;
 
@@ -83,8 +85,26 @@ public class ServiceConfig {
     }
 
     @Bean
-    public BoardDealService boardDealService(CurrentTournamentManager current, BoardRepository boards, PbnReader reader, TransactionalManager transactions) {
-        return new BoardDealServiceImpl(current, boards, reader, transactions);
+    public BoardAccess boardAccess(CurrentTournamentManager current, BoardRepository boards) {
+        return new BoardAccess(current, boards);
+    }
+
+    @Bean
+    public BoardMinimaxService boardMinimaxService(BoardAccess access, BoardRepository boards,
+            BoardAnalysisCalculator calculations, TransactionalManager transactions) {
+        return new BoardMinimaxServiceImpl(access, boards, calculations, transactions);
+    }
+
+    @Bean
+    public BoardDealService boardDealService(CurrentTournamentManager current, BoardRepository boards, PbnReader reader,
+                                           TransactionalManager transactions, BoardAnalysisCalculator calculations, BoardAccess access) {
+        return new BoardDealServiceImpl(current, boards, reader, transactions, calculations, access);
+    }
+
+    @Bean
+    public BoardAnalysisService boardAnalysisService(BoardRepository boards, TournamentRepository tournaments,
+            @Lazy BoardResultSender sender, TransactionalManager transactions) {
+        return new BoardAnalysisServiceImpl(boards, tournaments, sender, transactions);
     }
 
     @Bean

@@ -7,3 +7,7 @@ spring:
       minimum-idle: 1
   jpa:
     show-sql: false
+
+bridge:
+  double-dummy:
+    disabled: ${DOUBLE_DUMMY_DISABLED:false}

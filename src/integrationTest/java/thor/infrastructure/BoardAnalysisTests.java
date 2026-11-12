@@ -1,0 +1,240 @@
+package thor.infrastructure;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import thor.bridge_tournament.core.domain.board.Direction;
+import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.port.dto.UserDto;
+import thor.bridge_tournament.core.port.dto.board.BoardDto;
+import thor.bridge_tournament.core.port.dto.board.BoardAnalysisRequestDto;
+import thor.bridge_tournament.core.port.dto.board.BoardHandResultDto;
+import thor.bridge_tournament.core.port.dto.board.BoardDetailsDto;
+import thor.bridge_tournament.core.port.dto.board.DoubleDummyDto;
+import thor.bridge_tournament.core.port.input.BoardAnalysisService;
+import thor.bridge_tournament.core.port.input.BoardDealService;
+import thor.bridge_tournament.core.port.input.BoardMinimaxService;
+import thor.bridge_tournament.core.port.input.TournamentService;
+import thor.bridge_tournament.core.port.input.UserService;
+import thor.bridge_tournament.core.port.output.BoardAnalysisCalculator;
+import thor.bridge_tournament.core.port.output.BoardResultSender;
+import thor.bridge_tournament.core.port.output.TransactionalManager;
+import thor.bridge_tournament.core.port.output.repository.BoardRepository;
+import thor.bridge_tournament.core.port.output.repository.CurrentTournamentRepository;
+import thor.bridge_tournament.infrastructure.dds.AsyncBoardAnalysisCalculator;
+import thor.bridge_tournament.infrastructure.dds.DdsJavaSolver;
+
+import java.time.Duration;
+import java.util.Map;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+@InfrastructureTest(properties = "spring.datasource.url=jdbc:tc:postgresql:15-alpine:///board_analysis")
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+public class BoardAnalysisTests {
+    private static final String SPADES = "AKQJT98765432...";
+    private static final String HEARTS = ".AKQJT98765432..";
+    private static final String DIAMONDS = "..AKQJT98765432.";
+    private static final String CLUBS = "...AKQJT98765432";
+    private static final String ROTATED = "[Board \"1\"][Deal \"N:" + HEARTS + " " + DIAMONDS + " " + CLUBS + " " + SPADES + "\"]";
+    @Autowired private BoardDealService deals;
+    @Autowired private BoardMinimaxService minimax;
+    @Autowired private BoardAnalysisService analysis;
+    @Autowired private BoardRepository boards;
+    @Autowired private TournamentService tournaments;
+    @Autowired private UserService users;
+    @Autowired private CurrentTournamentRepository current;
+    @Autowired private TransactionalManager transactions;
+    @Autowired private BoardResultSender sender;
+    @MockitoBean private BoardAnalysisCalculator calculator;
+    private UUID td;
+    private UUID otherTd;
+    private UUID player;
+    private UUID tournament;
+
+    @BeforeEach
+    public void fixture() {
+        td = user();
+        otherTd = user();
+        player = user();
+        tournaments.createTournament(td, null, "MP", "Асинхронный расчёт", null, false);
+        tournament = current.getTournamentIdByTd(td).orElseThrow();
+        tournaments.addTournamentDirector(td, otherTd);
+        tournaments.addPair(td, player, user());
+        deals.setHand(player, tournament, 1, Direction.N, SPADES, null);
+        deals.setHand(player, tournament, 1, Direction.E, HEARTS, null);
+        clearInvocations(sender, calculator);
+    }
+
+    @Test
+    public void manualCalculationRequiresFourHandsKeepsTournamentPermissionsAndNotifiesAuthorAfterSaving() {
+        assertThrows(DomainValidationException.class, () -> minimax.calculate(player, tournament, 1));
+        verifyNoInteractions(calculator);
+        deals.setHand(player, tournament, 1, Direction.S, DIAMONDS, null);
+        clearInvocations(calculator);
+        minimax.calculate(player, tournament, 1);
+        ArgumentCaptor<BoardAnalysisRequestDto> captured = ArgumentCaptor.forClass(BoardAnalysisRequestDto.class);
+        verify(calculator).request(captured.capture());
+        BoardAnalysisRequestDto request = captured.getValue();
+        assertEquals(player, request.requestedBy());
+        assertNull(board().doubleDummy(), "The command only queues work");
+        analysis.save(request, trickCounts(5));
+        assertEquals(trickCounts(5), board().doubleDummy());
+        verify(sender).sendMessage(eq(List.of(player)), contains("рассчитан и сохранён"));
+        clearInvocations(calculator, sender);
+        minimax.calculate(player, board().id());
+        verify(calculator).request(captured.capture());
+        BoardAnalysisRequestDto repeated = captured.getValue();
+        analysis.save(repeated, trickCounts(6));
+        assertEquals(trickCounts(6), board().doubleDummy(), "An explicit request can replace its previous analysis");
+        clearInvocations(sender);
+        analysis.reportFailure(repeated, "Ошибка DDS");
+        verify(sender).sendMessage(argThat((java.util.Collection<UUID> ids) -> ids.size() == 3
+                && ids.containsAll(List.of(td, otherTd, player))), contains("Ошибка DDS"));
+        clearInvocations(calculator);
+        UUID outsider = user();
+        assertThrows(DomainValidationException.class, () -> minimax.calculate(outsider, board().id()));
+        assertThrows(DomainValidationException.class, () -> deals.getHandForEntry(outsider, board().id(), Direction.N));
+        verifyNoInteractions(calculator);
+    }
+
+    @Test
+    public void standaloneHandsAndManualCalculationsWorkByIdAndChangedDealsCannotReceiveStaleAnalysis() {
+        UUID author = user();
+        assertNull(deals.getHandContext(author).tournamentId());
+        int id = boards.save(new BoardDto(null, 42, "N", "-"));
+        deals.setHand(author, id, Direction.N, SPADES, null);
+        deals.setHand(author, id, Direction.E, HEARTS, null);
+        assertThrows(DomainValidationException.class, () -> minimax.calculate(author, id));
+        BoardHandResultDto restored = deals.setHand(author, id, Direction.S, DIAMONDS, null);
+        assertEquals(Direction.W, restored.restoredDirection());
+        BoardDto complete = boards.getById(id).orElseThrow();
+        verify(calculator).request(null, complete);
+        analysis.save(null, complete, trickCounts(5));
+        assertEquals(trickCounts(5), boards.getById(id).orElseThrow().doubleDummy());
+        clearInvocations(calculator, sender);
+        minimax.calculate(author, id);
+        ArgumentCaptor<BoardAnalysisRequestDto> captured = ArgumentCaptor.forClass(BoardAnalysisRequestDto.class);
+        verify(calculator).request(captured.capture());
+        BoardAnalysisRequestDto request = captured.getValue();
+        analysis.reportFailure(request, "Таймаут 10 с");
+        verify(sender).sendMessage(argThat((java.util.Collection<UUID> ids) -> ids.size() == 1 && ids.contains(author)), contains("Таймаут 10 с"));
+        clearInvocations(sender);
+        analysis.save(request, trickCounts(6));
+        assertEquals(trickCounts(6), boards.getById(id).orElseThrow().doubleDummy());
+        verify(sender).sendMessage(eq(List.of(author)), contains("рассчитан и сохранён"));
+        clearInvocations(sender);
+        boards.saveDetails(Map.of(id, new BoardDetailsDto(null, null)));
+        analysis.save(request, trickCounts(7));
+        assertNull(boards.getById(id).orElseThrow().doubleDummy());
+        verify(sender).sendMessage(eq(List.of(author)), contains("Расклад изменился"));
+    }
+
+    @Test
+    public void thirdHandSchedulesAfterCommitAndRollbackNeverStartsCalculation() {
+        assertThrows(IllegalStateException.class, () -> transactions.executeTransactional(() -> {
+            deals.setHand(player, tournament, 1, Direction.S, DIAMONDS, null);
+            verifyNoInteractions(calculator);
+            throw new IllegalStateException("rollback");
+        }));
+        assertEquals(2, board().deal().hands().size());
+        verifyNoInteractions(calculator);
+        transactions.executeTransactional(() -> {
+            deals.setHand(player, tournament, 1, Direction.S, DIAMONDS, null);
+            verifyNoInteractions(calculator);
+        });
+        ArgumentCaptor<BoardDto> request = ArgumentCaptor.forClass(BoardDto.class);
+        verify(calculator).request(eq(tournament), request.capture());
+        BoardDto expected = request.getValue();
+        assertEquals(board(), expected);
+        assertEquals(4, expected.deal().hands().size());
+        var invalid = new DoubleDummyDto(Map.of("N", new DoubleDummyDto.TricksDto(14, 0, 0, 0, 0)));
+        assertThrows(DomainValidationException.class, () -> analysis.save(tournament, expected, invalid));
+        assertNull(board().doubleDummy());
+        DoubleDummyDto calculated = trickCounts(5);
+        analysis.save(tournament, expected, calculated);
+        analysis.save(tournament, expected, trickCounts(6));
+        assertEquals(calculated, board().doubleDummy(), "A late callback must not replace an already available table");
+        assertEquals(expected.deal(), board().deal());
+    }
+
+    @Test
+    public void changedDealAndImportedAnalysisRejectStaleResultsAndFailuresNotifyAllDirectorsInOneBatch() {
+        deals.setHand(player, tournament, 1, Direction.S, DIAMONDS, null);
+        BoardDto old = board();
+        deals.addPbn(td, ROTATED);
+        BoardDto updated = board();
+        assertNotEquals(old.deal(), updated.deal());
+        analysis.save(tournament, old, trickCounts(5));
+        analysis.reportFailure(tournament, old, "Просроченный ответ");
+        assertNull(board().doubleDummy());
+        verifyNoInteractions(sender);
+        analysis.reportFailure(tournament, updated, "Таймаут 10 с");
+        verify(sender).sendMessage(argThat((java.util.Collection<UUID> recipients) -> recipients.size() == 2 && recipients.containsAll(List.of(td, otherTd))),
+                contains("сдачи 1 в турнире «Асинхронный расчёт»: Таймаут 10 с"));
+        clearInvocations(calculator, sender);
+        deals.addPbn(td, ROTATED + "[DoubleDummyTricks \"0123456789abcd012345\"]");
+        DoubleDummyDto imported = board().doubleDummy();
+        assertNotNull(imported);
+        verifyNoInteractions(calculator);
+        analysis.save(tournament, updated, trickCounts(5));
+        analysis.reportFailure(tournament, updated, "Поздняя ошибка");
+        assertEquals(imported, board().doubleDummy());
+        verifyNoInteractions(sender);
+    }
+
+    @Test
+    public void completeManualDealTraversesRealNativeAdapterAndPersistsAllTwentyValues() throws Exception {
+        var saved = new CompletableFuture<Void>();
+        BoardAnalysisService callback = new BoardAnalysisService() {
+            @Override
+            public void save(BoardAnalysisRequestDto request, DoubleDummyDto result) {
+                analysis.save(request, result);
+                saved.complete(null);
+            }
+
+            @Override
+            public void reportFailure(BoardAnalysisRequestDto request, String reason) {
+                saved.completeExceptionally(new AssertionError(reason));
+            }
+        };
+        try (var adapter = new AsyncBoardAnalysisCalculator(new DdsJavaSolver(""), callback, Duration.ofSeconds(10), 2)) {
+            doAnswer(call -> {
+                adapter.request(call.getArgument(0), call.getArgument(1));
+                return null;
+            }).when(calculator).request(any(), any());
+            deals.setHand(player, tournament, 1, Direction.S, DIAMONDS, null);
+            saved.get(10, TimeUnit.SECONDS);
+            DoubleDummyDto result = board().doubleDummy();
+            assertEquals(Map.of("N", new DoubleDummyDto.TricksDto(0, 13, 0, 13, 0),
+                    "E", new DoubleDummyDto.TricksDto(13, 0, 13, 0, 0),
+                    "S", new DoubleDummyDto.TricksDto(0, 13, 0, 13, 0),
+                    "W", new DoubleDummyDto.TricksDto(13, 0, 13, 0, 0)), result.tricks());
+            verifyNoInteractions(sender);
+        }
+    }
+
+    private BoardDto board() {
+        return boards.findByTournament(tournament, 1).orElseThrow();
+    }
+
+    private DoubleDummyDto trickCounts(int value) {
+        var tricks = new DoubleDummyDto.TricksDto(value, value, value, value, value);
+        return new DoubleDummyDto(Map.of("N", tricks, "E", tricks, "S", tricks, "W", tricks));
+    }
+
+    private UUID user() {
+        return users.register(new UserDto(null, null, "Иван", "Иванов", 5d));
+    }
+}

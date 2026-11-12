@@ -19,6 +19,7 @@ repositories {
 }
 
 dependencies {
+    implementation files('third-party/dds/dds-ffm-3.1.1.jar')
     implementation('org.springframework.boot:spring-boot-starter')
     implementation 'org.telegram:telegrambots-springboot-longpolling-starter:10.0.0'
     implementation('org.telegram:telegrambots-client:10.0.0')
@@ -99,8 +100,16 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 tasks.withType(Test).configureEach {
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
     useJUnitPlatform()
     testLogging {
         events 'passed', 'skipped', 'failed'
     }
+}
+
+tasks.named('bootRun') {
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
+    environment 'DDS_TT_KIND', System.getenv().getOrDefault('DDS_TT_KIND', 'small')
+    environment 'DDS_TT_DEFAULT_MB', System.getenv().getOrDefault('DDS_TT_DEFAULT_MB', '8')
+    environment 'DDS_TT_LIMIT_MB', System.getenv().getOrDefault('DDS_TT_LIMIT_MB', '32')
 }

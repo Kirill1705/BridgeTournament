@@ -22,6 +22,13 @@ bot:
   username: "${TELEGRAM_BOT_USERNAME:BridgeTournamentBot}"
   admin-usernames: "${TELEGRAM_ADMIN_USERNAMES:thor1705}"
 
+bridge:
+  double-dummy:
+    disabled: ${DOUBLE_DUMMY_DISABLED:false}
+    timeout-seconds: 10
+    queue-capacity: 32
+    library-path: ${DDS_LIBRARY_PATH:}
+
 ---
 
 spring:
@@ -39,3 +46,6 @@ spring:
     drop-first: true
     enabled: true
 
+bridge:
+  double-dummy:
+    disabled: true
