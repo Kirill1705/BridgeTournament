@@ -17,6 +17,10 @@ public interface BoardRepository {
 
     Optional<BoardDto> getById(int id);
 
+    Optional<BoardDto> getByIdForUpdate(int id);
+
+    List<UUID> getTournamentIds(int boardId);
+
     Optional<BoardDto> findByTournament(UUID tournamentId, int boardNumber);
 
     Optional<BoardDto> findByTournamentForUpdate(UUID tournamentId, int boardNumber);

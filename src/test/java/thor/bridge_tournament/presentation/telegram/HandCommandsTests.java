@@ -108,7 +108,7 @@ public class HandCommandsTests {
     }
 
     @Test
-    public void invalidHandCanBeRetriedAndMissingContextFailsBeforeStartingDialogue() throws Exception {
+    public void invalidHandCanBeRetried() throws Exception {
         UserSession session = start(false);
         session.handleMessage(message("1"), client);
         session.handleMessage(callback(button(1)), client);
@@ -116,10 +116,28 @@ public class HandCommandsTests {
                 .when(service).setHand(user, tournament, 1, Direction.E, "bad", null);
         assertThrows(DomainValidationException.class, () -> session.handleMessage(message("bad"), client));
         assertTrue(session.handleMessage(message(HAND), client));
-        clearInvocations(client);
-        when(service.getHandContext(user)).thenThrow(new DomainValidationException("Нет турнира"));
-        assertThrows(DomainValidationException.class, () -> new HandHandler(service).handle(message("/hand"), client, user));
-        verifyNoInteractions(client);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    public void internalIdWorksThroughTheButtonOrDirectlyWithoutATournamentAndPreservesOverwriteConfirmation(boolean hasTournament) throws Exception {
+        when(service.getHandContext(user)).thenReturn(new BoardHandContextDto(hasTournament ? tournament : null, "Тест", false));
+        UserSession session = new HandHandler(service).handle(message("/hand"), client, user).orElseThrow();
+        if (hasTournament) {
+            assertEquals("По внутреннему ID", ((InlineKeyboardMarkup) lastMessage().getReplyMarkup()).getKeyboard().getFirst().getFirst().getText());
+            session.handleMessage(callback(button(0)), client);
+        }
+        assertTrue(lastMessage().getText().contains("внутренний ID"));
+        assertFalse(session.handleMessage(message("bad"), client));
+        when(service.getHandForEntry(user, 47, Direction.N)).thenReturn("old-hand");
+        when(service.setHand(user, 47, Direction.N, HAND, "old-hand")).thenReturn(new BoardHandResultDto(null, null));
+        session.handleMessage(message("47"), client);
+        session.handleMessage(callback(button(0)), client);
+        assertTrue(lastMessage().getText().contains("old-hand"));
+        session.handleMessage(callback(button(0)), client);
+        assertTrue(session.handleMessage(message(HAND), client));
+        verify(service).setHand(user, 47, Direction.N, HAND, "old-hand");
+        verify(service, never()).setHand(any(), any(), anyInt(), any(), any(), any());
     }
 
     private UserSession start(boolean directorFallback) throws Exception {

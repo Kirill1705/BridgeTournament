@@ -36,7 +36,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor(onConstructor_ = @Autowired)
 public class TelegramCommandMenu {
     private static final List<TelegramCommand> ADMIN_COMMANDS = List.of(TelegramCommand.REGISTER_USER, TelegramCommand.LINK_TG);
-    private static final List<TelegramCommand> COMMAND_ORDER = List.of(TelegramCommand.ADD_TOURNAMENT_ENTRY, TelegramCommand.FIX, TelegramCommand.HAND, TelegramCommand.NEXT_ROUND, TelegramCommand.MOVEMENT_CARD,
+    private static final List<TelegramCommand> COMMAND_ORDER = List.of(TelegramCommand.ADD_TOURNAMENT_ENTRY, TelegramCommand.FIX, TelegramCommand.HAND, TelegramCommand.MINIMAX, TelegramCommand.NEXT_ROUND, TelegramCommand.MOVEMENT_CARD,
             TelegramCommand.ADD_TOURNAMENT_ENTRY_BY_TD, TelegramCommand.TOURNAMENT_RESULTS, TelegramCommand.EXTENDED_RESULTS, TelegramCommand.HELP, TelegramCommand.SETTINGS);
     private static final List<TelegramCommand> DIRECTOR_COMMANDS = List.of(TelegramCommand.ADD_TD, TelegramCommand.ADD_TOURNAMENT_ENTRY_BY_TD, TelegramCommand.ADD_TOURNAMENT_PAIR,
             TelegramCommand.MOVEMENT_CARD_BY_TD, TelegramCommand.FINISH_TOURNAMENT, TelegramCommand.PRELIMINARY_RESULTS, TelegramCommand.REMOVE_PLAYER, TelegramCommand.START_TOURNAMENT,
@@ -122,13 +122,10 @@ public class TelegramCommandMenu {
             return List.copyOf(names);
         }
         names.add(TelegramCommand.SETTINGS);
+        names.add(TelegramCommand.HAND);
+        names.add(TelegramCommand.MINIMAX);
         TournamentContextDto player = context.playerTournament();
         TournamentContextDto director = context.directorTournament();
-        TournamentContextDto handTournament = player != null ? player : director;
-        if (handTournament != null && (handTournament.status() != TournamentStatus.FINISHED
-                || director != null && director.id().equals(handTournament.id()))) {
-            names.add(TelegramCommand.HAND);
-        }
         boolean playing = player != null && (player.status() == TournamentStatus.CREATED || player.status() == TournamentStatus.STARTED);
         boolean directing = director != null && director.status() != TournamentStatus.FINISHED;
         if (!playing && !directing || player != null && player.status() == TournamentStatus.FINISHED) {

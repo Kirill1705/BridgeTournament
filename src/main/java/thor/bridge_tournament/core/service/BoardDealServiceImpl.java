@@ -2,6 +2,7 @@ package thor.bridge_tournament.core.service;
 
 import lombok.RequiredArgsConstructor;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
+import thor.bridge_tournament.core.domain.BoardAccess;
 import thor.bridge_tournament.core.domain.board.Board;
 import thor.bridge_tournament.core.domain.board.Deal;
 import thor.bridge_tournament.core.domain.board.Direction;
@@ -10,7 +11,6 @@ import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.exception.BoardNotFoundException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.HandOverwriteConfirmationRequiredException;
-import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.mapping.BoardMapper;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.mapping.DealMapper;
@@ -23,6 +23,7 @@ import thor.bridge_tournament.core.port.dto.board.BoardHandResultDto;
 import thor.bridge_tournament.core.port.dto.board.DealDto;
 import thor.bridge_tournament.core.port.dto.board.DoubleDummyDto;
 import thor.bridge_tournament.core.port.output.PbnReader;
+import thor.bridge_tournament.core.port.output.BoardAnalysisCalculator;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
 
@@ -34,18 +35,21 @@ import java.util.stream.Collectors;
 import java.util.Map;
 import java.util.Set;
 import java.util.Optional;
+import java.util.List;
 
 @RequiredArgsConstructor
 public class BoardDealServiceImpl implements BoardDealService {
+    private static final String CHOOSE_DIRECTION_MESSAGE = "Выберите сторону руки: N, E, S или W.";
     private final CurrentTournamentManager current;
     private final BoardRepository boards;
     private final PbnReader reader;
     private final TransactionalManager transactions;
+    private final BoardAnalysisCalculator calculations;
+    private final BoardAccess access;
 
     @Override
     public BoardHandContextDto getHandContext(UUID userId) {
-        HandTarget target = handTarget(userId, false);
-        return new BoardHandContextDto(target.tournament().getUuid(), target.tournament().getName(), target.directorFallback());
+        return access.getContext(userId);
     }
 
     @Override
@@ -60,6 +64,18 @@ public class BoardDealServiceImpl implements BoardDealService {
     }
 
     @Override
+    public String getHandForEntry(UUID userId, int boardId, Direction direction) {
+        if (direction == null) throw new DomainValidationException(CHOOSE_DIRECTION_MESSAGE);
+        BoardAccess.Target target = access.getById(userId, boardId, false);
+        String previous = target.board().deal() == null ? null : target.board().deal().hands().get(direction.name());
+        for (Tournament tournament : target.tournaments()) {
+            tournament.checkHandCanBeEntered(userId);
+            checkHandOverwriteAllowed(tournament, previous != null);
+        }
+        return previous;
+    }
+
+    @Override
     public BoardHandResultDto setHand(UUID userId, UUID tournamentId, int boardNumber, Direction direction,
                                      String value, String confirmedPreviousHand) {
         checkHandInput(boardNumber, direction);
@@ -70,33 +86,50 @@ public class BoardDealServiceImpl implements BoardDealService {
                 if (tournament.isWithMovement()) throw new BoardNotFoundException(boardNumber);
                 return addBoard(tournamentId, boardNumber);
             });
-            Deal previous = DealMapper.fromDto(board.deal());
-            Hand previousHand = previous == null ? null : previous.hands().get(direction);
-            checkHandOverwriteAllowed(tournament, previousHand != null);
-            Deal updated = previous == null ? new Deal(Map.of(direction, hand)) : previous.withHand(direction, hand);
-            if (previousHand != null && !previousHand.toPbn().equals(confirmedPreviousHand)) {
-                throw new HandOverwriteConfirmationRequiredException(previousHand.toPbn());
-            }
-            Deal completed = updated.completeMissingHand();
-            Direction restored = completed.hands().keySet().stream()
-                    .filter(side -> !updated.hands().containsKey(side)).findFirst().orElse(null);
-            boolean replaced = previousHand != null && !previousHand.equals(hand);
-            boards.saveDetails(Map.of(board.id(), new BoardDetailsDto(DealMapper.toDto(completed),
-                    replaced ? null : board.doubleDummy())));
-            return new BoardHandResultDto(restored, restored == null ? null : completed.hands().get(restored).toPbn());
+            return saveHand(userId, tournamentId, board, List.of(tournament), direction, hand, confirmedPreviousHand);
         });
     }
 
+    @Override
+    public BoardHandResultDto setHand(UUID userId, int boardId, Direction direction, String value, String confirmedPreviousHand) {
+        if (direction == null) throw new DomainValidationException(CHOOSE_DIRECTION_MESSAGE);
+        Hand hand = Hand.fromPbn(value == null ? null : value.strip());
+        return transactions.executeTransactional(() -> {
+            BoardAccess.Target target = access.getById(userId, boardId, true);
+            return saveHand(userId, target.tournamentId(), target.board(), target.tournaments(), direction, hand, confirmedPreviousHand);
+        });
+    }
+
+    private BoardHandResultDto saveHand(UUID userId, UUID tournamentId, BoardDto board, List<Tournament> tournaments,
+                                       Direction direction, Hand hand, String confirmedPreviousHand) {
+        Deal previous = DealMapper.fromDto(board.deal());
+        Hand previousHand = previous == null ? null : previous.hands().get(direction);
+        for (Tournament tournament : tournaments) {
+            tournament.checkHandCanBeEntered(userId);
+            checkHandOverwriteAllowed(tournament, previousHand != null);
+        }
+        Deal updated = previous == null ? new Deal(Map.of(direction, hand)) : previous.withHand(direction, hand);
+        if (previousHand != null && !previousHand.toPbn().equals(confirmedPreviousHand)) {
+            throw new HandOverwriteConfirmationRequiredException(previousHand.toPbn());
+        }
+        Deal completed = updated.completeMissingHand();
+        Direction restored = completed.hands().keySet().stream()
+                .filter(side -> !updated.hands().containsKey(side)).findFirst().orElse(null);
+        boolean replaced = previousHand != null && !previousHand.equals(hand);
+        var details = new BoardDetailsDto(DealMapper.toDto(completed), replaced ? null : board.doubleDummy());
+        boards.saveDetails(Map.of(board.id(), details));
+        requestAnalysis(tournamentId, board, details);
+        return new BoardHandResultDto(restored, restored == null ? null : completed.hands().get(restored).toPbn());
+    }
+
     private void checkHandInput(int boardNumber, Direction direction) {
-        if (direction == null) throw new DomainValidationException("Выберите сторону руки: N, E, S или W.");
+        if (direction == null) throw new DomainValidationException(CHOOSE_DIRECTION_MESSAGE);
         new Board(boardNumber);
     }
 
     private Tournament handTournament(UUID userId, UUID tournamentId, boolean forUpdate) {
-        Tournament tournament = handTarget(userId, forUpdate).tournament();
-        if (!tournament.getUuid().equals(tournamentId)) {
-            throw new DomainValidationException("Текущий турнир изменился. Повторите команду /hand.");
-        }
+        Tournament tournament = access.getCurrentTournament(userId, tournamentId, forUpdate);
+        tournament.checkHandCanBeEntered(userId);
         return tournament;
     }
 
@@ -105,24 +138,6 @@ public class BoardDealServiceImpl implements BoardDealService {
             throw new DomainValidationException("Турнир завершён. Можно только заполнять отсутствующие руки, перезапись запрещена.");
         }
     }
-
-    private HandTarget handTarget(UUID userId, boolean forUpdate) {
-        Optional<UUID> player = current.getCurrentTournamentRepository().getTournamentIdByPlayer(userId);
-        UUID tournamentId = player.or(() -> current.getCurrentTournamentRepository().getTournamentIdByTd(userId))
-                .orElseThrow(() -> new TournamentNotFoundException(userId));
-        Tournament tournament = TournamentMapper.fromDto(forUpdate
-                ? current.getTournamentRepository().getByIdForUpdate(tournamentId)
-                : current.getTournamentRepository().getById(tournamentId));
-        if (player.isEmpty()) tournament.checkDirector(userId);
-        else if (!tournament.getTds().contains(userId)
-                && !current.getTournamentRepository().getAllPlayerIds(tournamentId).contains(userId)) {
-            throw new DomainValidationException("Вы больше не участвуете в этом турнире.");
-        }
-        tournament.checkHandCanBeEntered(userId);
-        return new HandTarget(tournament, player.isEmpty());
-    }
-
-    private record HandTarget(Tournament tournament, boolean directorFallback) {}
 
     @Override
     public int addPbn(UUID tdId, String pbn) {
@@ -161,6 +176,10 @@ public class BoardDealServiceImpl implements BoardDealService {
                 updates.put(board.id(), new BoardDetailsDto(setDeal ? deal : board.deal(), analysis));
             }
             boards.saveDetails(updates);
+            for (BoardDto board : tournamentBoards) {
+                BoardDetailsDto details = updates.get(board.id());
+                if (details != null) requestAnalysis(tournament.getUuid(), board, details);
+            }
             return updates.size();
         });
     }
@@ -170,5 +189,11 @@ public class BoardDealServiceImpl implements BoardDealService {
         int id = boards.save(BoardMapper.toDto(board));
         boards.addBoardToTournament(id, tournamentId);
         return BoardMapper.toDto(new Board(id, number, board.getDealer(), board.getVulnerable()));
+    }
+
+    private void requestAnalysis(UUID tournamentId, BoardDto board, BoardDetailsDto details) {
+        if (details.deal() == null || details.deal().hands().size() != 4 || details.doubleDummy() != null) return;
+        var saved = new BoardDto(board.id(), board.number(), board.dealer(), board.vulnerable(), details.deal(), null);
+        transactions.afterCommit(() -> calculations.request(tournamentId, saved));
     }
 }

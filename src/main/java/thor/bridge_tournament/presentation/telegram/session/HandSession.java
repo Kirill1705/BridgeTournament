@@ -18,6 +18,7 @@ import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public class HandSession implements UserSession {
@@ -27,8 +28,9 @@ public class HandSession implements UserSession {
     private final BoardHandContextDto context;
     private final long telegramUserId;
     private final long chatId;
+    private final BoardSelectionInput boardInput;
     private Step step = Step.BOARD;
-    private int boardNumber;
+    private BoardSelectionInput.Selection selected;
     private Direction direction;
     private String previousHand;
     private String buttonToken = UUID.randomUUID() + ":";
@@ -39,13 +41,11 @@ public class HandSession implements UserSession {
         this.context = context;
         this.telegramUserId = TelegramUtils.getUser(update).getId();
         this.chatId = TelegramUtils.getChatId(update);
+        this.boardInput = new BoardSelectionInput(context, chatId);
     }
 
     public void sendBoardPrompt(TelegramClient client) throws TelegramApiException {
-        String warning = context.directorFallback()
-                ? "У вас нет текущего турнира игрока. Будет изменён ваш турнир судьи «" + context.tournamentName() + "».\n"
-                : "Турнир «" + context.tournamentName() + "».\n";
-        TournamentMessages.send(client, chatId, warning + "Введите номер сдачи." + CANCEL_HINT);
+        boardInput.sendPrompt(client);
     }
 
     @Override
@@ -53,6 +53,16 @@ public class HandSession implements UserSession {
         if (TelegramUtils.getUser(update).getId() != telegramUserId || TelegramUtils.getChatId(update) != chatId) return false;
         if (step == Step.DONE) return true;
         try {
+            if (step == Step.BOARD) {
+                Optional<BoardSelectionInput.Selection> selection = boardInput.handle(update, client);
+                if (selection.isEmpty()) return false;
+                selected = selection.get();
+                step = Step.SIDE;
+                var buttons = new InlineKeyboardRow();
+                for (Direction side : Direction.values()) buttons.add(button(side.name(), side.name()));
+                sendButtons(client, "Для " + selected.label() + " выберите сторону руки." + CANCEL_HINT, buttons);
+                return false;
+            }
             if (update.hasCallbackQuery()) {
                 client.execute(AnswerCallbackQuery.builder().callbackQueryId(update.getCallbackQuery().getId()).build());
                 String data = update.getCallbackQuery().getData();
@@ -61,7 +71,8 @@ public class HandSession implements UserSession {
                 if (step == Step.SIDE) {
                     direction = Arrays.stream(Direction.values()).filter(side -> side.name().equals(value)).findFirst().orElse(null);
                     if (direction == null) return false;
-                    previousHand = service.getHandForEntry(userId, context.tournamentId(), boardNumber, direction);
+                    previousHand = selected.byId() ? service.getHandForEntry(userId, selected.value(), direction)
+                            : service.getHandForEntry(userId, context.tournamentId(), selected.value(), direction);
                     if (previousHand == null) sendHandPrompt(client);
                     else sendConfirmation(client);
                 } else if (step == Step.CONFIRM) {
@@ -76,19 +87,7 @@ public class HandSession implements UserSession {
             }
             if (!update.hasMessage() || !update.getMessage().hasText()) return false;
             String text = update.getMessage().getText().strip();
-            if (step == Step.BOARD) {
-                try {
-                    boardNumber = Integer.parseInt(text);
-                    if (boardNumber <= 0) throw new NumberFormatException();
-                } catch (NumberFormatException error) {
-                    TournamentMessages.send(client, chatId, "Введите положительный целый номер сдачи.");
-                    return false;
-                }
-                step = Step.SIDE;
-                var buttons = new InlineKeyboardRow();
-                for (Direction side : Direction.values()) buttons.add(button(side.name(), side.name()));
-                sendButtons(client, "Сдача " + boardNumber + ". Выберите сторону руки." + CANCEL_HINT, buttons);
-            } else if (step == Step.HAND) {
+            if (step == Step.HAND) {
                 return save(client, text);
             }
             return false;
@@ -108,7 +107,7 @@ public class HandSession implements UserSession {
     private void sendConfirmation(TelegramClient client) throws TelegramApiException {
         buttonToken = UUID.randomUUID() + ":";
         step = Step.CONFIRM;
-        sendButtons(client, "Рука " + direction + " сдачи " + boardNumber + " уже заполнена.\nСейчас: "
+        sendButtons(client, "Рука " + direction + " " + selected.label() + " уже заполнена.\nСейчас: "
                         + previousHand + "\nПерезаписать?" + CANCEL_HINT,
                 new InlineKeyboardRow(button("Да", "yes"), button("Нет", "no")));
     }
@@ -116,7 +115,8 @@ public class HandSession implements UserSession {
     private boolean save(TelegramClient client, String hand) throws TelegramApiException {
         BoardHandResultDto result;
         try {
-            result = service.setHand(userId, context.tournamentId(), boardNumber, direction, hand, previousHand);
+            result = selected.byId() ? service.setHand(userId, selected.value(), direction, hand, previousHand)
+                    : service.setHand(userId, context.tournamentId(), selected.value(), direction, hand, previousHand);
         } catch (HandOverwriteConfirmationRequiredException error) {
             previousHand = error.getPreviousHand();
             sendConfirmation(client);
@@ -125,7 +125,7 @@ public class HandSession implements UserSession {
         step = Step.DONE;
         String restored = result.restoredDirection() == null ? "" : "\nРука " + result.restoredDirection()
                 + " автоматически восстановлена из оставшихся карт: " + result.restoredHand() + ".";
-        TournamentMessages.send(client, chatId, "Рука " + direction + " сдачи " + boardNumber + " сохранена." + restored);
+        TournamentMessages.send(client, chatId, "Рука " + direction + " " + selected.label() + " сохранена." + restored);
         return true;
     }
 

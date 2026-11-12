@@ -15,3 +15,8 @@ build/*
 !build/libs/
 build/libs/*
 !build/libs/app.jar
+!third-party/
+third-party/*
+!third-party/dds/
+third-party/dds/*
+!third-party/dds/dds-ffm-3.1.1.jar

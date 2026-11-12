@@ -1,0 +1,133 @@
+package thor.bridge_tournament.infrastructure.dds;
+
+import lombok.extern.slf4j.Slf4j;
+import thor.bridge_tournament.core.port.dto.board.BoardDto;
+import thor.bridge_tournament.core.port.dto.board.DealDto;
+import thor.bridge_tournament.core.port.dto.board.DoubleDummyDto;
+import thor.bridge_tournament.core.port.dto.board.BoardAnalysisRequestDto;
+import thor.bridge_tournament.core.port.input.BoardAnalysisService;
+import thor.bridge_tournament.core.port.output.BoardAnalysisCalculator;
+
+import java.time.Duration;
+import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+@Slf4j
+public class AsyncBoardAnalysisCalculator implements BoardAnalysisCalculator, AutoCloseable {
+    private final DoubleDummySolver solver;
+    private final BoardAnalysisService results;
+    private final Duration timeout;
+    private final ThreadPoolExecutor worker;
+    private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
+            Thread.ofPlatform().daemon(true).name("dds-timeout").factory());
+    private final ExecutorService callbacks = Executors.newVirtualThreadPerTaskExecutor();
+    private final ConcurrentMap<CalculationKey, Calculation> pending = new ConcurrentHashMap<>();
+
+    public AsyncBoardAnalysisCalculator(DoubleDummySolver solver, BoardAnalysisService results, Duration timeout, int queueCapacity) {
+        if (timeout.isZero() || timeout.isNegative()) throw new IllegalArgumentException("DDS timeout must be positive");
+        this.solver = solver;
+        this.results = results;
+        this.timeout = timeout;
+        this.worker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(queueCapacity),
+                Thread.ofPlatform().daemon(true).name("dds-worker").factory());
+    }
+
+    @Override
+    public void request(BoardAnalysisRequestDto request) {
+        BoardDto board = request.board();
+        var key = new CalculationKey(request.tournamentId(), board.id(), board.deal(), request.requestedBy());
+        var calculation = new Calculation(key, request);
+        if (pending.putIfAbsent(key, calculation) != null) return;
+        try {
+            calculation.deadline = timer.schedule(() -> {
+                worker.remove(calculation);
+                calculation.fail("Ответ не получен за " + timeout.toMillis() / 1000d + " с.", null);
+            }, timeout.toNanos(), TimeUnit.NANOSECONDS);
+            worker.execute(calculation);
+        } catch (RejectedExecutionException error) {
+            calculation.fail("Очередь расчётов недоступна или переполнена.", error);
+        }
+    }
+
+    @Override
+    public void close() {
+        pending.values().forEach(calculation -> calculation.finished.set(true));
+        pending.clear();
+        timer.shutdownNow();
+        worker.shutdownNow();
+        callbacks.shutdownNow();
+    }
+
+    private void dispatch(Runnable action) {
+        try {
+            callbacks.execute(action);
+        } catch (RejectedExecutionException error) {
+            log.warn("Не удалось обработать результат DDS при завершении приложения", error);
+        }
+    }
+
+    private record CalculationKey(UUID tournamentId, int boardId, DealDto deal, UUID requestedBy) {}
+
+    private final class Calculation implements Runnable {
+        private final CalculationKey key;
+        private final BoardAnalysisRequestDto request;
+        private final BoardDto board;
+        private final AtomicBoolean finished = new AtomicBoolean();
+        private volatile ScheduledFuture<?> deadline;
+
+        private Calculation(CalculationKey key, BoardAnalysisRequestDto request) {
+            this.key = key;
+            this.request = request;
+            this.board = request.board();
+        }
+
+        @Override
+        public void run() {
+            if (finished.get()) return;
+            try {
+                DoubleDummyDto analysis = solver.calculate(board.deal());
+                if (finish()) dispatch(() -> {
+                    try {
+                        results.save(request, analysis);
+                    } catch (RuntimeException error) {
+                        log.error("Не удалось сохранить результат DDS: tournament_id={} board_id={}", key.tournamentId(), board.id(), error);
+                        report("Получен некорректный результат или не удалось его сохранить.");
+                    }
+                });
+            } catch (RuntimeException | LinkageError error) {
+                fail("DDS недоступен или завершился с ошибкой.", error);
+            }
+        }
+
+        private boolean finish() {
+            if (!finished.compareAndSet(false, true)) return false;
+            if (deadline != null) deadline.cancel(false);
+            pending.remove(key, this);
+            return true;
+        }
+
+        private void fail(String reason, Throwable error) {
+            if (!finish()) return;
+            log.warn("Ошибка DDS: tournament_id={} board_id={} reason={}", key.tournamentId(), board.id(), reason, error);
+            dispatch(() -> report(reason));
+        }
+
+        private void report(String reason) {
+            try {
+                results.reportFailure(request, reason);
+            } catch (RuntimeException error) {
+                log.error("Не удалось отправить уведомление об ошибке DDS: tournament_id={} board_id={}", key.tournamentId(), board.id(), error);
+            }
+        }
+    }
+}

@@ -13,8 +13,12 @@ public interface BoardDealService {
     /** Возвращает существующую руку либо null; проверяет доступ до начала ввода карт. */
     String getHandForEntry(UUID userId, UUID tournamentId, int boardNumber, Direction direction);
 
+    String getHandForEntry(UUID userId, int boardId, Direction direction);
+
     /** confirmedPreviousHand — рука, перезапись которой подтверждена; null, если рука отсутствовала.
      * Возвращает сведения об автоматически восстановленной руке, если она появилась. */
     BoardHandResultDto setHand(UUID userId, UUID tournamentId, int boardNumber, Direction direction,
                               String hand, String confirmedPreviousHand);
+
+    BoardHandResultDto setHand(UUID userId, int boardId, Direction direction, String hand, String confirmedPreviousHand);
 }

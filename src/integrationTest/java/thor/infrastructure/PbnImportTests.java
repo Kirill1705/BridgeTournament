@@ -89,7 +89,7 @@ public class PbnImportTests {
         BoardHandContextDto tdContext = deals.getHandContext(td);
         assertTrue(tdContext.directorFallback());
         assertEquals("PBN import", tdContext.tournamentName());
-        assertThrows(TournamentNotFoundException.class, () -> deals.getHandContext(user()));
+        assertNull(deals.getHandContext(user()).tournamentId());
 
         deals.setHand(north, tournament, 1, Direction.N, SPADES, null);
         deals.setHand(east, tournament, 1, Direction.E, HEARTS, null);
@@ -127,13 +127,15 @@ public class PbnImportTests {
         deals.setHand(north, tournament, 1, Direction.N, SPADES, null);
         advanceTo(status);
         if (status == TournamentStatus.FINISHED) {
-            assertThrows(DomainValidationException.class, () -> deals.getHandContext(north));
+            assertEquals(tournament, deals.getHandContext(north).tournamentId());
+            assertThrows(DomainValidationException.class, () -> deals.getHandForEntry(north, ids.get(1), Direction.E));
+            assertThrows(DomainValidationException.class, () -> deals.getHandForEntry(td, ids.get(1), Direction.N));
             assertThrows(DomainValidationException.class, () -> deals.setHand(north, tournament, 1, Direction.E, HEARTS, null));
             assertTrue(deals.getHandContext(td).directorFallback());
             deals.setHand(td, tournament, 1, Direction.E, HEARTS, null);
             assertThrows(DomainValidationException.class, () -> deals.setHand(td, tournament, 1, Direction.N, EXAMPLE_HAND, SPADES));
             tournaments.createTournament(north, null, "MP", "Активный турнир судьи", null, false);
-            assertThrows(DomainValidationException.class, () -> deals.getHandContext(north));
+            assertEquals(tournament, deals.getHandContext(north).tournamentId());
         } else {
             assertEquals(tournament, deals.getHandContext(north).tournamentId());
             deals.setHand(north, tournament, 1, Direction.E, HEARTS, null);

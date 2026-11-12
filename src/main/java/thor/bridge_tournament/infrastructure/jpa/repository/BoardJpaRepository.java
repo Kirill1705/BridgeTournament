@@ -31,6 +31,9 @@ public interface BoardJpaRepository extends JpaRepository<BoardEntity, Integer> 
             """, nativeQuery = true)
     Optional<Integer> findTournamentBoardIdForUpdate(UUID tournamentId, int number);
 
+    @Query(value = "SELECT id FROM boards WHERE id = :id AND removed = false FOR UPDATE", nativeQuery = true)
+    Optional<Integer> findIdForUpdate(int id);
+
     @Modifying
     @Transactional
     @Query(value = "INSERT INTO tournament_boards(tournament_id, board_id) VALUES (:tournamentId, :boardId)", nativeQuery = true)

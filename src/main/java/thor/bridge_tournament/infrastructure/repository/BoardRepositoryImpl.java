@@ -50,6 +50,16 @@ public class BoardRepositoryImpl implements BoardRepository {
     }
 
     @Override
+    public Optional<BoardDto> getByIdForUpdate(int id) {
+        return repository.findIdForUpdate(id).flatMap(repository::findById).map(mapper::toDto);
+    }
+
+    @Override
+    public List<UUID> getTournamentIds(int boardId) {
+        return jdbc.queryForList("SELECT tournament_id FROM tournament_boards WHERE board_id = ? ORDER BY tournament_id", UUID.class, boardId);
+    }
+
+    @Override
     public Optional<BoardDto> findByTournament(UUID tournamentId, int boardNumber) {
         return repository.findTournamentBoard(tournamentId, boardNumber).map(mapper::toDto);
     }
