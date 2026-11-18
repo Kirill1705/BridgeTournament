@@ -82,7 +82,9 @@ public class AsyncBoardAnalysisCalculator implements BoardAnalysisCalculator, Au
         private final CalculationKey key;
         private final BoardAnalysisRequestDto request;
         private final BoardDto board;
+        private final long requestedAt = System.nanoTime();
         private final AtomicBoolean finished = new AtomicBoolean();
+        private volatile long startedAt;
         private volatile ScheduledFuture<?> deadline;
 
         private Calculation(CalculationKey key, BoardAnalysisRequestDto request) {
@@ -94,9 +96,16 @@ public class AsyncBoardAnalysisCalculator implements BoardAnalysisCalculator, Au
         @Override
         public void run() {
             if (finished.get()) return;
+            startedAt = System.nanoTime();
+            log.info("Начат расчёт DDS: tournament_id={} board_id={} board_number={} requested_by={} queue_ms={}",
+                    key.tournamentId(), board.id(), board.number(), key.requestedBy(),
+                    TimeUnit.NANOSECONDS.toMillis(startedAt - requestedAt));
             try {
                 DoubleDummyDto analysis = solver.calculate(board.deal());
-                if (finish()) dispatch(() -> {
+                boolean accepted = finish();
+                log.info("Завершён расчёт DDS: tournament_id={} board_id={} board_number={} calculation_ms={} accepted={}",
+                        key.tournamentId(), board.id(), board.number(), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt), accepted);
+                if (accepted) dispatch(() -> {
                     try {
                         results.save(request, analysis);
                     } catch (RuntimeException error) {
@@ -118,7 +127,9 @@ public class AsyncBoardAnalysisCalculator implements BoardAnalysisCalculator, Au
 
         private void fail(String reason, Throwable error) {
             if (!finish()) return;
-            log.warn("Ошибка DDS: tournament_id={} board_id={} reason={}", key.tournamentId(), board.id(), reason, error);
+            log.warn("Ошибка DDS: tournament_id={} board_id={} board_number={} started={} total_ms={} reason={}",
+                    key.tournamentId(), board.id(), board.number(), startedAt != 0,
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - requestedAt), reason, error);
             dispatch(() -> report(reason));
         }
 

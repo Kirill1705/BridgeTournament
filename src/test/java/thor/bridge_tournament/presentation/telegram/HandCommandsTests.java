@@ -15,6 +15,7 @@ import thor.bridge_tournament.core.port.dto.board.BoardHandContextDto;
 import thor.bridge_tournament.core.port.dto.board.BoardHandResultDto;
 import thor.bridge_tournament.core.port.input.BoardDealService;
 import thor.bridge_tournament.presentation.telegram.handler.HandHandler;
+import thor.bridge_tournament.presentation.telegram.handler.HandIdHandler;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
 import java.util.UUID;
@@ -35,6 +36,7 @@ public class HandCommandsTests {
     @ValueSource(booleans = {false, true})
     public void dialogueShowsContextThenSidesAndExamplesAndSavesWithAuthorsUuid(boolean directorFallback) throws Exception {
         UserSession session = start(directorFallback);
+        assertNull(lastMessage().getReplyMarkup());
         assertTrue(lastMessage().getText().contains("Турнир для теста"));
         assertEquals(directorFallback, lastMessage().getText().contains("турнир судьи"));
         assertFalse(session.handleMessage(message("0"), client));
@@ -103,7 +105,7 @@ public class HandCommandsTests {
                 .thenReturn(new BoardHandResultDto(Direction.W, ".AKQJT98765432.."));
         assertTrue(session.handleMessage(message(HAND), client));
         assertTrue(lastMessage().getText().contains("Рука W автоматически восстановлена"));
-        assertTrue(lastMessage().getText().contains(".AKQJT98765432.."));
+        assertFalse(lastMessage().getText().contains(".AKQJT98765432.."));
         verify(service, times(1)).getHandForEntry(user, tournament, 1, Direction.N);
     }
 
@@ -120,14 +122,14 @@ public class HandCommandsTests {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    public void internalIdWorksThroughTheButtonOrDirectlyWithoutATournamentAndPreservesOverwriteConfirmation(boolean hasTournament) throws Exception {
-        when(service.getHandContext(user)).thenReturn(new BoardHandContextDto(hasTournament ? tournament : null, "Тест", false));
-        UserSession session = new HandHandler(service).handle(message("/hand"), client, user).orElseThrow();
-        if (hasTournament) {
-            assertEquals("По внутреннему ID", ((InlineKeyboardMarkup) lastMessage().getReplyMarkup()).getKeyboard().getFirst().getFirst().getText());
-            session.handleMessage(callback(button(0)), client);
-        }
+    public void internalIdWorksThroughDedicatedCommandOrWithoutATournamentAndPreservesOverwriteConfirmation(boolean dedicatedCommand) throws Exception {
+        when(service.getHandContext(user)).thenReturn(new BoardHandContextDto(null, null, false));
+        UserSession session = dedicatedCommand
+                ? new HandIdHandler(service).handle(message("/handid"), client, user).orElseThrow()
+                : new HandHandler(service).handle(message("/hand"), client, user).orElseThrow();
         assertTrue(lastMessage().getText().contains("внутренний ID"));
+        assertNull(lastMessage().getReplyMarkup());
+        if (dedicatedCommand) verify(service, never()).getHandContext(any());
         assertFalse(session.handleMessage(message("bad"), client));
         when(service.getHandForEntry(user, 47, Direction.N)).thenReturn("old-hand");
         when(service.setHand(user, 47, Direction.N, HAND, "old-hand")).thenReturn(new BoardHandResultDto(null, null));

@@ -124,7 +124,7 @@ public class HandSession implements UserSession {
         }
         step = Step.DONE;
         String restored = result.restoredDirection() == null ? "" : "\nРука " + result.restoredDirection()
-                + " автоматически восстановлена из оставшихся карт: " + result.restoredHand() + ".";
+                + " автоматически восстановлена.";
         TournamentMessages.send(client, chatId, "Рука " + direction + " " + selected.label() + " сохранена." + restored);
         return true;
     }
