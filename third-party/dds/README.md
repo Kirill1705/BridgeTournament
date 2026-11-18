@@ -30,7 +30,7 @@ these are the defaults for `bootRun` and local Compose, not a cap on all native
 memory. A context is freed after each calculation. The library is loaded lazily
 once per solver instance.
 
-VPS Compose uses a 96 MiB Java heap, a 16 MB DDS cache limit, and two malloc
+VPS Compose uses an 80 MiB Java heap, a 32 MB DDS cache limit, and two malloc
 arenas. Its image extracts DDS at build time into `/app/dds/libdds.so` and sets
 `DDS_LIBRARY_PATH`, so the root filesystem stays read-only and `/tmp` stays `noexec`.
 

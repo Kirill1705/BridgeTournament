@@ -61,9 +61,9 @@ services:
       DOUBLE_DUMMY_DISABLED: ${DOUBLE_DUMMY_DISABLED:-false}
       DDS_TT_KIND: ${DDS_TT_KIND:-small}
       DDS_TT_DEFAULT_MB: ${DDS_TT_DEFAULT_MB:-8}
-      DDS_TT_LIMIT_MB: ${DDS_TT_LIMIT_MB:-16}
+      DDS_TT_LIMIT_MB: ${DDS_TT_LIMIT_MB:-32}
       MALLOC_ARENA_MAX: "2"
-      JDK_JAVA_OPTIONS: ${JDK_JAVA_OPTIONS:--Xms32m -Xmx96m -Xss512k -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=32m -XX:MaxMetaspaceSize=128m -XX:MaxDirectMemorySize=16m -XX:+ExitOnOutOfMemoryError}
+      JDK_JAVA_OPTIONS: ${JDK_JAVA_OPTIONS:--Xms32m -Xmx80m -Xss512k -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=32m -XX:MaxMetaspaceSize=128m -XX:MaxDirectMemorySize=16m -XX:+ExitOnOutOfMemoryError}
     healthcheck:
       test: ["CMD-SHELL", "test -f /tmp/bridge-ready"]
       interval: 10s

@@ -4,20 +4,19 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.Test;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
-import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.dto.board.BoardHandContextDto;
 import thor.bridge_tournament.core.port.input.BoardDealService;
 import thor.bridge_tournament.core.port.input.BoardMinimaxService;
 import thor.bridge_tournament.presentation.telegram.handler.MinimaxHandler;
+import thor.bridge_tournament.presentation.telegram.handler.MinimaxIdHandler;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
-import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.callback;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.message;
 
 public class MinimaxCommandsTests {
@@ -31,6 +30,7 @@ public class MinimaxCommandsTests {
     @ValueSource(booleans = {false, true})
     public void playerAndDirectorEnterOnlyANumberAndTheRequestUsesTheCommandAuthorsUuid(boolean director) throws Exception {
         UserSession session = start(new BoardHandContextDto(tournament, "Тестовый турнир", director));
+        assertNull(lastMessage().getReplyMarkup());
         assertTrue(lastMessage().getText().contains("Тестовый турнир"));
         assertEquals(director, lastMessage().getText().contains("турнир судьи"));
         assertFalse(session.handleMessage(message("0"), client));
@@ -42,13 +42,13 @@ public class MinimaxCommandsTests {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    public void internalIdCanBeSelectedOrIsRequestedImmediatelyWithoutATournament(boolean hasTournament) throws Exception {
-        UserSession session = start(new BoardHandContextDto(hasTournament ? tournament : null, "Турнир", false));
-        if (hasTournament) {
-            InlineKeyboardMarkup buttons = (InlineKeyboardMarkup) lastMessage().getReplyMarkup();
-            assertFalse(session.handleMessage(callback(buttons.getKeyboard().getFirst().getFirst().getCallbackData()), client));
-        }
+    public void internalIdIsRequestedByDedicatedCommandOrWithoutATournament(boolean dedicatedCommand) throws Exception {
+        UserSession session = dedicatedCommand
+                ? new MinimaxIdHandler(calculations).handle(message("/minimaxid"), client, author).orElseThrow()
+                : start(new BoardHandContextDto(null, null, false));
         assertTrue(lastMessage().getText().contains("внутренний ID"));
+        assertNull(lastMessage().getReplyMarkup());
+        if (dedicatedCommand) verifyNoInteractions(deals);
         assertTrue(session.handleMessage(message("47"), client));
         verify(calculations).calculate(author, 47);
         verify(calculations, never()).calculate(any(), any(), anyInt());

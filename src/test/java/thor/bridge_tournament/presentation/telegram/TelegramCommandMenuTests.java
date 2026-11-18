@@ -123,6 +123,14 @@ public class TelegramCommandMenuTests {
     }
 
     @ParameterizedTest
+    @EnumSource(TournamentStatus.class)
+    public void internalIdCommandsRemainHiddenForPlayersAndDirectors(TournamentStatus status) {
+        List<String> names = commandNames(context(tournament(status, true), tournament(status, false)));
+        assertFalse(names.contains(TelegramCommand.HAND_ID.getName()));
+        assertFalse(names.contains(TelegramCommand.MINIMAX_ID.getName()));
+    }
+
+    @ParameterizedTest
     @EnumSource(value = TournamentStatus.class, names = {"CREATED", "STARTED"})
     public void activePlayerMenuDependsOnMovement(TournamentStatus status) {
         assertEquals(List.of("addtournamententry", "fix", "hand", "minimax", "help", "settings", "leave"),
