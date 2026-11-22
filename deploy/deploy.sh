@@ -51,13 +51,15 @@ ln -sfn "$release" "$root/current.next"
 mv -Tf "$root/current.next" "$root/current"
 rm -f -- "$release/image.tar.gz"
 
-# Keep the current and previous application images; never prune other projects.
-previous_image="bridge-tournament:$(basename "${previous:-$release}")"
-while IFS= read -r candidate; do
-  if [[ "$candidate" != "$image" && "$candidate" != "$previous_image" && "$candidate" != *'<none>'* ]]; then
-    docker image rm "$candidate" || true
-  fi
-done < <(docker image ls bridge-tournament --format '{{.Repository}}:{{.Tag}}')
+# Keep the current and previous application images. A redeploy only knows the current release.
+if [[ "$previous" != "$release" ]]; then
+  previous_image="bridge-tournament:$(basename "${previous:-$release}")"
+  while IFS= read -r candidate; do
+    if [[ "$candidate" != "$image" && "$candidate" != "$previous_image" && "$candidate" != *'<none>'* ]]; then
+      docker image rm "$candidate" || true
+    fi
+  done < <(docker image ls bridge-tournament --format '{{.Repository}}:{{.Tag}}')
+fi
 find "$root/backups" -maxdepth 1 -type f -name 'predeploy-*.dump' -printf '%f\n' \
   | sort -r | tail -n +8 | while IFS= read -r old; do rm -f -- "$root/backups/$old"; done
 

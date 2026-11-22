@@ -2,13 +2,13 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
-    mem_limit: 128m
-    memswap_limit: 192m
-    shm_size: 32m
+    mem_limit: ${POSTGRES_MEM_LIMIT:-128m}
+    memswap_limit: ${POSTGRES_MEMSWAP_LIMIT:-192m}
+    shm_size: ${POSTGRES_SHM_SIZE:-32m}
     command:
       - postgres
       - -c
-      - shared_buffers=16MB
+      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-16MB}
       - -c
       - max_connections=20
       - -c
@@ -38,8 +38,8 @@ services:
     pull_policy: never
     restart: unless-stopped
     stop_grace_period: 15s
-    mem_limit: 320m
-    memswap_limit: 384m
+    mem_limit: ${APP_MEM_LIMIT:-320m}
+    memswap_limit: ${APP_MEMSWAP_LIMIT:-384m}
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
@@ -59,6 +59,7 @@ services:
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:?Set TELEGRAM_BOT_USERNAME}
       TELEGRAM_ADMIN_USERNAMES: ${TELEGRAM_ADMIN_USERNAMES:-thor1705}
       DOUBLE_DUMMY_DISABLED: ${DOUBLE_DUMMY_DISABLED:-false}
+      DDS_TIMEOUT_SECONDS: ${DDS_TIMEOUT_SECONDS:-10}
       DDS_TT_KIND: ${DDS_TT_KIND:-small}
       DDS_TT_DEFAULT_MB: ${DDS_TT_DEFAULT_MB:-8}
       DDS_TT_LIMIT_MB: ${DDS_TT_LIMIT_MB:-32}

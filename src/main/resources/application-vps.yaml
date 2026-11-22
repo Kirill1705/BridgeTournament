@@ -11,3 +11,4 @@ spring:
 bridge:
   double-dummy:
     disabled: ${DOUBLE_DUMMY_DISABLED:false}
+    timeout-seconds: ${DDS_TIMEOUT_SECONDS:10}
