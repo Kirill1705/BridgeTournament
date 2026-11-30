@@ -1,0 +1,7 @@
+matplotlib
+numpy
+onnx
+onnxruntime
+opencv-python-headless
+Pillow
+torch>=2.6

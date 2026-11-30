@@ -15,10 +15,12 @@ public interface BoardDealService {
 
     String getHandForEntry(UUID userId, int boardId, Direction direction);
 
-    /** confirmedPreviousHand — рука, перезапись которой подтверждена; null, если рука отсутствовала.
-     * Возвращает сведения об автоматически восстановленной руке, если она появилась. */
-    BoardHandResultDto setHand(UUID userId, UUID tournamentId, int boardNumber, Direction direction,
-                              String hand, String confirmedPreviousHand);
+    /** confirmedPreviousHand — рука, перезапись которой подтверждена, или null для новой руки. */
+    void setHand(UUID userId, UUID tournamentId, int boardNumber, Direction direction, String hand, String confirmedPreviousHand);
 
-    BoardHandResultDto setHand(UUID userId, int boardId, Direction direction, String hand, String confirmedPreviousHand);
+    void setHand(UUID userId, int boardId, Direction direction, String hand, String confirmedPreviousHand);
+
+    BoardHandResultDto restoreHand(UUID userId, UUID tournamentId, int boardNumber);
+
+    BoardHandResultDto restoreHand(UUID userId, int boardId);
 }

@@ -23,6 +23,9 @@ bot:
   admin-usernames: "${TELEGRAM_ADMIN_USERNAMES:thor1705}"
 
 bridge:
+  hand-recognition:
+    url: ${HAND_RECOGNITION_URL:http://127.0.0.1:8080/recognize}
+    attention-threshold: ${HAND_RECOGNITION_ATTENTION_THRESHOLD:0.85}
   double-dummy:
     disabled: ${DOUBLE_DUMMY_DISABLED:false}
     timeout-seconds: 10
@@ -47,5 +50,7 @@ spring:
     enabled: true
 
 bridge:
+  hand-recognition:
+    url: ""
   double-dummy:
     disabled: true

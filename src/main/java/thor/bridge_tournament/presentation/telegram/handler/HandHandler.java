@@ -8,6 +8,7 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.board.BoardHandContextDto;
 import thor.bridge_tournament.core.port.input.BoardDealService;
+import thor.bridge_tournament.presentation.telegram.HandPhotos;
 import thor.bridge_tournament.presentation.telegram.TelegramCommand;
 import thor.bridge_tournament.presentation.telegram.session.HandSession;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
@@ -20,16 +21,17 @@ import java.util.UUID;
 public class HandHandler implements CommandHandler {
     @Getter private final TelegramCommand command = TelegramCommand.HAND;
     private final BoardDealService service;
+    private final HandPhotos photos;
 
     @Override
     public String getDescription() {
-        return "Ввести карты руки сдачи";
+        return "Записать руку текстом или фото";
     }
 
     @Override
     public Optional<UserSession> handle(Update update, TelegramClient client, UUID userId) throws TelegramApiException {
         BoardHandContextDto context = service.getHandContext(userId);
-        var session = new HandSession(service, userId, context, update);
+        var session = new HandSession(service, photos, userId, context, update);
         session.sendBoardPrompt(client);
         return Optional.of(session);
     }

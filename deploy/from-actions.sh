@@ -24,5 +24,6 @@ release="/opt/bridge-tournament/releases/$GITHUB_SHA"
 
 ssh "${options[@]}" "$target" "mkdir -p '$release'"
 # Explicit allowlist: no source tree, local .env files, caches or database dumps.
-scp "${options[@]}" image.tar.gz deploy/docker-compose.yml deploy/deploy.sh "$target:$release/"
+scp "${options[@]}" image.tar.gz deploy/docker-compose.yml deploy/deploy.sh \
+  deploy/telegram-profiles.json deploy/sync-telegram-profile.py "$target:$release/"
 ssh "${options[@]}" "$target" "bash '$release/deploy.sh' '$GITHUB_SHA'"

@@ -8,6 +8,7 @@ root=${BRIDGE_DEPLOY_ROOT:-/opt/bridge-tournament}
 project=${BRIDGE_DEPLOY_PROJECT:-bridgetournament-vps}
 release="$root/releases/$revision"
 image="bridge-tournament:$revision"
+recognition_image="bridge-hand-recognition:$revision"
 [[ -s "$root/.env" ]] || { echo 'Server .env has not been configured' >&2; exit 1; }
 [[ -f "$release/docker-compose.yml" ]] || { echo 'Release Compose file is missing' >&2; exit 1; }
 mkdir -p "$root/backups"
@@ -18,15 +19,19 @@ previous=$(readlink -f "$root/current" || true)
 compose() {
   local directory=$1
   shift
-  BRIDGE_IMAGE="bridge-tournament:$(basename "$directory")" docker compose \
+  local tag
+  tag=$(basename "$directory")
+  BRIDGE_IMAGE="bridge-tournament:$tag" BRIDGE_HAND_RECOGNITION_IMAGE="bridge-hand-recognition:$tag" docker compose \
     --env-file "$root/.env" --project-name "$project" --file "$directory/docker-compose.yml" "$@"
 }
 
 if [[ -s "$release/image.tar.gz" ]]; then
   docker image load --input "$release/image.tar.gz"
 fi
-[[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")" == "$revision" ]] \
-  || { echo 'Image does not match the release' >&2; exit 1; }
+for release_image in "$image" "$recognition_image"; do
+  [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$release_image")" == "$revision" ]] \
+    || { echo "Image does not match the release: $release_image" >&2; exit 1; }
+done
 
 compose "$release" up -d --wait --wait-timeout 90 postgres
 backup="$root/backups/predeploy-$(date -u +%Y%m%dT%H%M%SZ)-$revision.dump"
@@ -37,10 +42,10 @@ if ! compose "$release" exec -T postgres sh -c 'pg_dump --format=custom --userna
 fi
 
 if ! compose "$release" up -d --no-build --wait --wait-timeout 180 app; then
-  compose "$release" logs --tail 60 app >&2
-  compose "$release" stop app
+  compose "$release" logs --tail 60 app hand-recognition >&2 || true
+  compose "$release" stop app hand-recognition || true
   if [[ -n "$previous" && "$previous" != "$release" && -f "$previous/docker-compose.yml" ]]; then
-    echo 'New application did not become ready; restoring the previous image' >&2
+    echo 'New release did not become ready; restoring the previous release' >&2
     compose "$previous" up -d --no-build --wait --wait-timeout 180 app
   fi
   echo "Deployment failed. Database backup: $backup. Database is not automatically restored." >&2
@@ -51,18 +56,23 @@ ln -sfn "$release" "$root/current.next"
 mv -Tf "$root/current.next" "$root/current"
 rm -f -- "$release/image.tar.gz"
 
-# Keep the current and previous application images. A redeploy only knows the current release.
+# Keep both services' images for the current and previous releases.
+# A redeploy only knows the current release, so leave the retained images alone.
 if [[ "$previous" != "$release" ]]; then
-  previous_image="bridge-tournament:$(basename "${previous:-$release}")"
-  while IFS= read -r candidate; do
-    if [[ "$candidate" != "$image" && "$candidate" != "$previous_image" && "$candidate" != *'<none>'* ]]; then
-      docker image rm "$candidate" || true
-    fi
-  done < <(docker image ls bridge-tournament --format '{{.Repository}}:{{.Tag}}')
+  previous_revision=$(basename "${previous:-$release}")
+  for repository in bridge-tournament bridge-hand-recognition; do
+    while IFS= read -r candidate; do
+      if [[ "$candidate" != "$repository:$revision" && "$candidate" != "$repository:$previous_revision" && "$candidate" != *'<none>'* ]]; then
+        docker image rm "$candidate" || true
+      fi
+    done < <(docker image ls "$repository" --format '{{.Repository}}:{{.Tag}}')
+  done
 fi
 find "$root/backups" -maxdepth 1 -type f -name 'predeploy-*.dump' -printf '%f\n' \
   | sort -r | tail -n +8 | while IFS= read -r old; do rm -f -- "$root/backups/$old"; done
 
-container=$(compose "$release" ps -q app)
-docker stats --no-stream --format '{{.Name}}: {{.MemUsage}}' "$container"
+mapfile -t containers < <(compose "$release" ps -q app hand-recognition)
+if ((${#containers[@]})); then
+  docker stats --no-stream --format '{{.Name}}: {{.MemUsage}}' "${containers[@]}"
+fi
 echo "Deployment ready: $revision"

@@ -90,6 +90,12 @@ public class ServiceConfig {
     }
 
     @Bean
+    public BoardProtocolService boardProtocolService(CurrentTournamentManager current, BoardRepository boards,
+            BoardEntryRepository entries, TournamentNodeRepository nodes, TransactionalManager transactions) {
+        return new BoardProtocolServiceImpl(current, boards, entries, nodes, transactions);
+    }
+
+    @Bean
     public BoardMinimaxService boardMinimaxService(BoardAccess access, BoardRepository boards,
             BoardAnalysisCalculator calculations, TransactionalManager transactions) {
         return new BoardMinimaxServiceImpl(access, boards, calculations, transactions);

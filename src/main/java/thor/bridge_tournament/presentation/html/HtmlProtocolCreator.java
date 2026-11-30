@@ -36,9 +36,12 @@ public class HtmlProtocolCreator {
 
     public File create(Map<BoardEntryDto, Double> protocol, String countType) {
         BoardEntryDto example = protocol.entrySet().stream().findFirst().get().getKey();
-        int boardId = example.board().id();
-        Document document = createDocument("Protocol for board " + boardId);
-        createBoardProtocol(document, example.board(), protocol, countType);
+        return create(new TournamentProtocolDto(example.board(), protocol, countType));
+    }
+
+    public File create(TournamentProtocolDto protocol) {
+        Document document = createDocument("Protocol for board " + protocol.board().id());
+        createBoardProtocol(document, protocol.board(), protocol.protocol(), protocol.countType());
         return writeDocument(document);
     }
 

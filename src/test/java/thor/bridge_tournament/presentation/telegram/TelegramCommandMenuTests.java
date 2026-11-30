@@ -44,17 +44,17 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 public class TelegramCommandMenuTests {
-    private static final List<String> DIRECTOR = List.of("hand", "minimax", "addtournamententrybytd", "tournamentresults", "extendedresults",
+    private static final List<String> DIRECTOR = List.of("viewboard", "hand", "minimax", "addtournamententrybytd", "tournamentresults", "extendedresults",
             "help", "settings", "addtd", "addtournamentpair", "movementcardbytd", "finishtournament", "preliminaryresults",
             "removeplayer", "starttournament", "addpbn");
-    private static final List<String> IDLE = List.of("hand", "minimax", "help", "settings", "joinwithoutpartner", "join", "create");
+    private static final List<String> IDLE = List.of("viewboard", "hand", "minimax", "help", "settings", "joinwithoutpartner", "join", "create");
     private static final long PLAYER_ID = 5_000_000_001L;
     private static final long TD_ID = 5_000_000_002L;
 
     @Test
     public void defaultMenuContainsHelpAndRegisterWhileHelpListsAllHandlersByGroup() throws Exception {
         List<String> names = List.of("help", "create", "nextround", "register", "joinwithoutpartner",
-                "addtournamententry", "fix", "movementcard", "addentry", "join");
+                "addtournamententry", "fix", "movementcard", "addentry", "join", "viewboard");
         List<CommandHandler> handlers = names.stream().map(name -> {
             CommandHandler handler = mock(CommandHandler.class);
             when(handler.getName()).thenReturn(name);
@@ -68,7 +68,7 @@ public class TelegramCommandMenuTests {
             ArgumentCaptor<SetMyCommands> menu = ArgumentCaptor.forClass(SetMyCommands.class);
             verify(clients.constructed().getFirst()).execute(menu.capture());
             assertInstanceOf(BotCommandScopeDefault.class, menu.getValue().getScope());
-            assertEquals(List.of("help", "register"),
+            assertEquals(List.of("help", "register", "viewboard"),
                     menu.getValue().getCommands().stream().map(BotCommand::getCommand).toList());
         }
 
@@ -86,6 +86,7 @@ public class TelegramCommandMenuTests {
                 /help - Описание help
                 /register - Описание register
                 /fix - Описание fix
+                /viewboard - Описание viewboard
 
                 Команды для игроков турнира:
                 /nextround - Описание nextround
@@ -118,7 +119,7 @@ public class TelegramCommandMenuTests {
 
     @Test
     public void unregisteredAndRegisteredIdleUsersHaveExactlyTheirRequestedMenus() {
-        assertEquals(List.of("help", "register"), commandNames(UserTournamentContextDto.unregistered()));
+        assertEquals(List.of("help", "register", "viewboard"), commandNames(UserTournamentContextDto.unregistered()));
         assertEquals(IDLE, commandNames(context(null, null)));
     }
 
@@ -133,9 +134,9 @@ public class TelegramCommandMenuTests {
     @ParameterizedTest
     @EnumSource(value = TournamentStatus.class, names = {"CREATED", "STARTED"})
     public void activePlayerMenuDependsOnMovement(TournamentStatus status) {
-        assertEquals(List.of("addtournamententry", "fix", "hand", "minimax", "help", "settings", "leave"),
+        assertEquals(List.of("addtournamententry", "fix", "viewboard", "hand", "minimax", "help", "settings", "leave"),
                 commandNames(context(tournament(status, false), null)));
-        var moving = new ArrayList<>(List.of("addtournamententry", "fix", "hand", "minimax", "nextround", "movementcard", "help", "settings"));
+        var moving = new ArrayList<>(List.of("addtournamententry", "fix", "viewboard", "hand", "minimax", "nextround", "movementcard", "help", "settings"));
         if (status == TournamentStatus.CREATED) moving.add("leave");
         assertEquals(moving,
                 commandNames(context(tournament(status, true), null)));
@@ -144,7 +145,7 @@ public class TelegramCommandMenuTests {
     @ParameterizedTest
     @CsvSource({"PRELIMINARY_RESULTS, true", "PRELIMINARY_RESULTS, false", "FINISHED, true", "FINISHED, false"})
     public void publishedPlayerResultsAreCombinedWithIdleCommands(TournamentStatus status, boolean movement) {
-        var expected = new ArrayList<>(List.of("hand", "minimax", "tournamentresults", "extendedresults", "help", "settings", "joinwithoutpartner", "join", "create"));
+        var expected = new ArrayList<>(List.of("viewboard", "hand", "minimax", "tournamentresults", "extendedresults", "help", "settings", "joinwithoutpartner", "join", "create"));
         if (status == TournamentStatus.PRELIMINARY_RESULTS) {
             expected.addFirst("fix");
             expected.addFirst("addtournamententry");
@@ -163,9 +164,9 @@ public class TelegramCommandMenuTests {
     public void handAndMinimaxStayAvailableForInternalIdInputWithoutAnEditableCurrentTournament() {
         TournamentContextDto finished = tournament(TournamentStatus.FINISHED, false);
         assertTrue(commandNames(context(null, finished)).contains("hand"));
-        assertTrue(commandNames(context(finished, tournament(TournamentStatus.STARTED, false))).containsAll(List.of("hand", "minimax")));
+        assertTrue(commandNames(context(finished, tournament(TournamentStatus.STARTED, false))).containsAll(List.of("viewboard", "hand", "minimax")));
         assertTrue(commandNames(context(finished, finished)).contains("hand"));
-        assertTrue(commandNames(context(finished, null)).containsAll(List.of("hand", "minimax")));
+        assertTrue(commandNames(context(finished, null)).containsAll(List.of("viewboard", "hand", "minimax")));
     }
 
     @ParameterizedTest
@@ -177,7 +178,7 @@ public class TelegramCommandMenuTests {
         assertFalse(names.contains("addtournamententry"));
         assertFalse(names.contains("leave"));
         if (directorStatus != TournamentStatus.FINISHED) {
-            assertTrue(names.containsAll(DIRECTOR.stream().filter(name -> !Set.of("hand", "minimax").contains(name)).toList()));
+            assertTrue(names.containsAll(DIRECTOR.stream().filter(name -> !Set.of("viewboard", "hand", "minimax").contains(name)).toList()));
         }
     }
 
@@ -194,8 +195,8 @@ public class TelegramCommandMenuTests {
     @ParameterizedTest
     @EnumSource(value = TournamentStatus.class, names = {"CREATED", "STARTED", "PRELIMINARY_RESULTS"})
     public void bothActiveRolesAreCombinedWithoutDuplicatesOrIdleCommands(TournamentStatus directorStatus) {
-        var expected = new ArrayList<>(List.of("addtournamententry", "fix", "hand", "minimax", "nextround", "movementcard"));
-        expected.addAll(DIRECTOR.stream().filter(name -> !Set.of("hand", "minimax").contains(name)).toList());
+        var expected = new ArrayList<>(List.of("addtournamententry", "fix", "viewboard", "hand", "minimax", "nextround", "movementcard"));
+        expected.addAll(DIRECTOR.stream().filter(name -> !Set.of("viewboard", "hand", "minimax").contains(name)).toList());
         List<String> names = commandNames(context(tournament(TournamentStatus.STARTED, true), tournament(directorStatus, false)));
         assertEquals(expected, names);
         assertEquals(names.size(), Set.copyOf(names).size());
@@ -203,7 +204,7 @@ public class TelegramCommandMenuTests {
 
     @Test
     public void finishedDirectorRoleDoesNotHideAnActivePlayerRoleAndItsResults() {
-        assertEquals(List.of("addtournamententry", "fix", "hand", "minimax", "tournamentresults", "extendedresults", "help", "settings", "leave", "addpbn"),
+        assertEquals(List.of("addtournamententry", "fix", "viewboard", "hand", "minimax", "tournamentresults", "extendedresults", "help", "settings", "leave", "addpbn"),
                 commandNames(context(tournament(TournamentStatus.STARTED, false), tournament(TournamentStatus.FINISHED, false))));
         var expected = new ArrayList<>(DIRECTOR);
         expected.addFirst("fix");
@@ -235,7 +236,7 @@ public class TelegramCommandMenuTests {
         assertEquals(PLAYER_ID, playerScope.getUserId());
         BotCommandScopeChatMember otherScope = assertInstanceOf(BotCommandScopeChatMember.class, requests.getAllValues().get(3).getScope());
         assertEquals(TD_ID, otherScope.getUserId());
-        assertEquals(List.of("help", "register"), names(requests.getAllValues().get(3)));
+        assertEquals(List.of("help", "register", "viewboard"), names(requests.getAllValues().get(3)));
         verify(identities, never()).resolve(any(), any());
         verify(identities, never()).register(any(), any());
     }
@@ -261,7 +262,7 @@ public class TelegramCommandMenuTests {
 
             ArgumentCaptor<SetMyCommands> requests = ArgumentCaptor.forClass(SetMyCommands.class);
             verify(clients.constructed().getFirst(), times(3)).execute(requests.capture());
-            assertEquals(List.of("help", "register"), names(requests.getAllValues().get(1)));
+            assertEquals(List.of("help", "register", "viewboard"), names(requests.getAllValues().get(1)));
             assertEquals(IDLE, names(requests.getAllValues().getLast()));
             verify(identities, times(1)).register(any(), any());
             verify(identities, never()).resolve(any(), any());
@@ -290,7 +291,7 @@ public class TelegramCommandMenuTests {
             verify(clients.constructed().getFirst(), times(4)).execute(requests.capture());
             SetMyCommands last = requests.getAllValues().getLast();
             assertEquals("100", assertInstanceOf(BotCommandScopeChat.class, last.getScope()).getChatId());
-            assertEquals(List.of("addtournamententry", "fix", "hand", "minimax", "tournamentresults", "extendedresults", "help", "settings", "joinwithoutpartner", "join", "create"), names(last));
+            assertEquals(List.of("addtournamententry", "fix", "viewboard", "hand", "minimax", "tournamentresults", "extendedresults", "help", "settings", "joinwithoutpartner", "join", "create"), names(last));
             verify(identities, times(1)).getTournamentContexts(argThat(requested -> requested.size() == 2));
         }
     }
@@ -314,7 +315,7 @@ public class TelegramCommandMenuTests {
         verify(client, times(2)).execute(requests.capture());
         BotCommandScopeChatMember scope = assertInstanceOf(BotCommandScopeChatMember.class, requests.getValue().getScope());
         assertEquals(PLAYER_ID, scope.getUserId());
-        assertEquals(List.of("addtournamententry", "fix", "hand", "minimax", "help", "settings", "leave"), names(requests.getValue()));
+        assertEquals(List.of("addtournamententry", "fix", "viewboard", "hand", "minimax", "help", "settings", "leave"), names(requests.getValue()));
         verify(identities).getTournamentContexts(List.of(identity(PLAYER_ID)));
     }
 

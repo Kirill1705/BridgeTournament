@@ -82,6 +82,9 @@ public class BoardAnalysisTests {
         assertThrows(DomainValidationException.class, () -> minimax.calculate(player, tournament, 1));
         verifyNoInteractions(calculator);
         deals.setHand(player, tournament, 1, Direction.S, DIAMONDS, null);
+        assertThrows(DomainValidationException.class, () -> minimax.calculate(player, tournament, 1));
+        verifyNoInteractions(calculator);
+        deals.setHand(player, tournament, 1, Direction.W, CLUBS, null);
         clearInvocations(calculator);
         minimax.calculate(player, tournament, 1);
         ArgumentCaptor<BoardAnalysisRequestDto> captured = ArgumentCaptor.forClass(BoardAnalysisRequestDto.class);
@@ -117,7 +120,9 @@ public class BoardAnalysisTests {
         deals.setHand(author, id, Direction.N, SPADES, null);
         deals.setHand(author, id, Direction.E, HEARTS, null);
         assertThrows(DomainValidationException.class, () -> minimax.calculate(author, id));
-        BoardHandResultDto restored = deals.setHand(author, id, Direction.S, DIAMONDS, null);
+        deals.setHand(author, id, Direction.S, DIAMONDS, null);
+        verifyNoInteractions(calculator);
+        BoardHandResultDto restored = deals.restoreHand(author, id);
         assertEquals(Direction.W, restored.restoredDirection());
         BoardDto complete = boards.getById(id).orElseThrow();
         verify(calculator).request(null, complete);
@@ -142,16 +147,18 @@ public class BoardAnalysisTests {
     }
 
     @Test
-    public void thirdHandSchedulesAfterCommitAndRollbackNeverStartsCalculation() {
+    public void fourthHandSchedulesAfterCommitAndRollbackNeverStartsCalculation() {
+        deals.setHand(player, tournament, 1, Direction.S, DIAMONDS, null);
+        verifyNoInteractions(calculator);
         assertThrows(IllegalStateException.class, () -> transactions.executeTransactional(() -> {
-            deals.setHand(player, tournament, 1, Direction.S, DIAMONDS, null);
+            deals.setHand(player, tournament, 1, Direction.W, CLUBS, null);
             verifyNoInteractions(calculator);
             throw new IllegalStateException("rollback");
         }));
-        assertEquals(2, board().deal().hands().size());
+        assertEquals(3, board().deal().hands().size());
         verifyNoInteractions(calculator);
         transactions.executeTransactional(() -> {
-            deals.setHand(player, tournament, 1, Direction.S, DIAMONDS, null);
+            deals.setHand(player, tournament, 1, Direction.W, CLUBS, null);
             verifyNoInteractions(calculator);
         });
         ArgumentCaptor<BoardDto> request = ArgumentCaptor.forClass(BoardDto.class);
@@ -172,6 +179,7 @@ public class BoardAnalysisTests {
     @Test
     public void changedDealAndImportedAnalysisRejectStaleResultsAndFailuresNotifyAllDirectorsInOneBatch() {
         deals.setHand(player, tournament, 1, Direction.S, DIAMONDS, null);
+        deals.setHand(player, tournament, 1, Direction.W, CLUBS, null);
         BoardDto old = board();
         deals.addPbn(td, ROTATED);
         BoardDto updated = board();
@@ -215,6 +223,7 @@ public class BoardAnalysisTests {
                 return null;
             }).when(calculator).request(any(), any());
             deals.setHand(player, tournament, 1, Direction.S, DIAMONDS, null);
+            deals.setHand(player, tournament, 1, Direction.W, CLUBS, null);
             saved.get(10, TimeUnit.SECONDS);
             DoubleDummyDto result = board().doubleDummy();
             assertEquals(Map.of("N", new DoubleDummyDto.TricksDto(0, 13, 0, 13, 0),

@@ -1,0 +1,12 @@
+{
+  "test": {
+    "username": "TestBridgeTournamentBot",
+    "name": "TestBridgeTournamentBot",
+    "short_description": "Local test bot of @BridgeTournamentBot"
+  },
+  "production": {
+    "username": "BridgeTournamentBot",
+    "name": "BridgeTournamentBot",
+    "short_description": "Bot for duplicate Bridge tournaments"
+  }
+}

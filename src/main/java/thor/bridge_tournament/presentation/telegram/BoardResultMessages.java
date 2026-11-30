@@ -12,6 +12,7 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 
@@ -42,11 +43,20 @@ public class BoardResultMessages {
                               String boardLabel, int boardNumber, UUID userId, boolean ownPairPoints) throws TelegramApiException {
         requireApproved(result);
         int fileBoardNumber = findEntry(result).map(entry -> entry.board().number()).orElse(boardNumber);
-        File file = protocolCreator.create(result.protocol(), result.countType());
+        String caption = protocolCaption(result, userId, ownPairPoints);
+        sendProtocolDocument(client, chatId, fileBoardNumber, caption, protocolCreator.create(result.protocol(), result.countType()));
+    }
+
+    public void sendProtocol(TelegramClient client, long chatId, TournamentProtocolDto protocol) throws TelegramApiException {
+        sendProtocolDocument(client, chatId, protocol.board().number(), null, protocolCreator.create(protocol));
+    }
+
+    private void sendProtocolDocument(TelegramClient client, long chatId, int boardNumber, String caption, File file)
+            throws TelegramApiException {
         try {
             client.execute(SendDocument.builder().chatId(chatId)
-                    .caption(protocolCaption(result, userId, ownPairPoints))
-                    .document(new InputFile(file, "board-" + fileBoardNumber + "-protocol.html")).build());
+                    .caption(caption)
+                    .document(new InputFile(file, "board-" + boardNumber + "-protocol.html")).build());
         } finally {
             if (!file.delete()) {
                 file.deleteOnExit();

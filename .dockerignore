@@ -20,3 +20,12 @@ third-party/*
 !third-party/dds/
 third-party/dds/*
 !third-party/dds/dds-ffm-3.1.1.jar
+!scripts/
+!scripts/card-recognition/
+!scripts/card-recognition/serve-requirements.txt
+!scripts/card-recognition/corner_model.py
+!scripts/card-recognition/generate.py
+!scripts/card-recognition/serve.py
+!models/
+!models/hand.onnx
+!models/hand.onnx.sha256

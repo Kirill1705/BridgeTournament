@@ -37,10 +37,29 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN in the selected env file}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-BridgeTournamentBot}
       TELEGRAM_ADMIN_USERNAMES: ${TELEGRAM_ADMIN_USERNAMES:-thor1705}
+      HAND_RECOGNITION_URL: ${HAND_RECOGNITION_URL-http://hand-recognition:8080/recognize}
+      HAND_RECOGNITION_ATTENTION_THRESHOLD: "${HAND_RECOGNITION_ATTENTION_THRESHOLD:-0.85}"
       DOUBLE_DUMMY_DISABLED: ${DOUBLE_DUMMY_DISABLED:-false}
       DDS_TT_KIND: ${DDS_TT_KIND:-small}
       DDS_TT_DEFAULT_MB: ${DDS_TT_DEFAULT_MB:-8}
       DDS_TT_LIMIT_MB: ${DDS_TT_LIMIT_MB:-32}
+
+  hand-recognition:
+    profiles: [hand-recognition]
+    build:
+      context: .
+      dockerfile: scripts/card-recognition/Dockerfile
+      target: runtime
+    restart: ${DOCKER_RESTART_POLICY:-no}
+    ports:
+      - "127.0.0.1:${HAND_RECOGNITION_PORT:-8080}:8080"
+    volumes:
+      - type: bind
+        source: ${HAND_RECOGNITION_MODEL:-./models/hand.onnx}
+        target: /models/hand.onnx
+        read_only: true
+        bind:
+          create_host_path: false
 
 networks:
   default:

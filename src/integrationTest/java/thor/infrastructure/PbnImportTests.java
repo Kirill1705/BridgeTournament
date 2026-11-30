@@ -161,17 +161,24 @@ public class PbnImportTests {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    public void thirdHandAtomicallyCompletesTheDealAndConflictsNeverChangeTheRestoredHand(boolean finished) {
+    public void thirdHandLeavesTheFourthAvailableForValidationOrExplicitRestoration(boolean finished) {
         assertNull(deals.getHandForEntry(north, tournament, 50, Direction.N));
         assertTrue(repository.findByTournament(tournament, 50).isEmpty(), "Checking a hand must not create a board");
-        assertNull(deals.setHand(north, tournament, 1, Direction.N, SPADES, null).restoredDirection());
+        deals.setHand(north, tournament, 1, Direction.N, SPADES, null);
         assertEquals(SPADES, deals.getHandForEntry(north, tournament, 1, Direction.N));
-        assertNull(deals.setHand(east, tournament, 1, Direction.E, HEARTS, null).restoredDirection());
+        deals.setHand(east, tournament, 1, Direction.E, HEARTS, null);
+        assertThrows(DomainValidationException.class, () -> deals.restoreHand(north, tournament, 1));
         if (finished) advanceTo(TournamentStatus.FINISHED);
         UUID author = finished ? td : north;
         assertThrows(DomainValidationException.class, () -> deals.setHand(author, tournament, 1, Direction.S, SPADES, null));
         assertEquals(2, repository.getById(ids.get(1)).orElseThrow().deal().hands().size());
-        BoardHandResultDto outcome = deals.setHand(author, tournament, 1, Direction.S, "..AKQJT98765432.", null);
+        deals.setHand(author, tournament, 1, Direction.S, "..AKQJT98765432.", null);
+        assertNull(deals.getHandForEntry(author, tournament, 1, Direction.W));
+        assertThrows(DomainValidationException.class,
+                () -> deals.setHand(author, tournament, 1, Direction.W, SPADES, null));
+        assertEquals(3, repository.getById(ids.get(1)).orElseThrow().deal().hands().size());
+        BoardHandResultDto outcome = deals.restoreHand(author, tournament, 1);
+        assertThrows(DomainValidationException.class, () -> deals.restoreHand(author, tournament, 1));
         assertEquals(Direction.W, outcome.restoredDirection());
         assertEquals("...AKQJT98765432", outcome.restoredHand());
         BoardDto completed = repository.getById(ids.get(1)).orElseThrow();
@@ -181,7 +188,7 @@ public class PbnImportTests {
         } else {
             assertEquals(outcome.restoredHand(), deals.getHandForEntry(north, tournament, 1, Direction.W));
             assertThrows(DomainValidationException.class, () -> deals.setHand(north, tournament, 1, Direction.N, EXAMPLE_HAND, SPADES));
-            assertNull(deals.setHand(north, tournament, 1, Direction.N, SPADES, SPADES).restoredDirection());
+            deals.setHand(north, tournament, 1, Direction.N, SPADES, SPADES);
         }
         assertEquals(completed, repository.getById(ids.get(1)).orElseThrow());
     }
