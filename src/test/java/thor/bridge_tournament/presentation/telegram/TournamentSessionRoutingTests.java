@@ -50,7 +50,8 @@ public class TournamentSessionRoutingTests {
         bot.consume(message("123"));
         verify(client, times(2)).execute(any(SendMessage.class));
         verify(client).execute(argThat((SendMessage sent) -> sent.getChatId().equals("101") && sent.getText().contains("повторите команду")));
-        verifyNoInteractions(session);
+        verify(session, times(3)).cancel();
+        verifyNoMoreInteractions(session);
     }
 
     @Test

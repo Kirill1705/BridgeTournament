@@ -36,7 +36,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor(onConstructor_ = @Autowired)
 public class TelegramCommandMenu {
     private static final List<TelegramCommand> ADMIN_COMMANDS = List.of(TelegramCommand.REGISTER_USER, TelegramCommand.LINK_TG);
-    private static final List<TelegramCommand> COMMAND_ORDER = List.of(TelegramCommand.ADD_TOURNAMENT_ENTRY, TelegramCommand.FIX, TelegramCommand.HAND, TelegramCommand.MINIMAX, TelegramCommand.NEXT_ROUND, TelegramCommand.MOVEMENT_CARD,
+    private static final List<TelegramCommand> COMMAND_ORDER = List.of(TelegramCommand.ADD_TOURNAMENT_ENTRY, TelegramCommand.FIX, TelegramCommand.VIEW_BOARD, TelegramCommand.HAND, TelegramCommand.MINIMAX, TelegramCommand.NEXT_ROUND, TelegramCommand.MOVEMENT_CARD,
             TelegramCommand.ADD_TOURNAMENT_ENTRY_BY_TD, TelegramCommand.TOURNAMENT_RESULTS, TelegramCommand.EXTENDED_RESULTS, TelegramCommand.HELP, TelegramCommand.SETTINGS);
     private static final List<TelegramCommand> DIRECTOR_COMMANDS = List.of(TelegramCommand.ADD_TD, TelegramCommand.ADD_TOURNAMENT_ENTRY_BY_TD, TelegramCommand.ADD_TOURNAMENT_PAIR,
             TelegramCommand.MOVEMENT_CARD_BY_TD, TelegramCommand.FINISH_TOURNAMENT, TelegramCommand.PRELIMINARY_RESULTS, TelegramCommand.REMOVE_PLAYER, TelegramCommand.START_TOURNAMENT,
@@ -119,9 +119,11 @@ public class TelegramCommandMenu {
         names.add(TelegramCommand.HELP);
         if (context.userId() == null) {
             names.add(TelegramCommand.REGISTER);
+            names.add(TelegramCommand.VIEW_BOARD);
             return List.copyOf(names);
         }
         names.add(TelegramCommand.SETTINGS);
+        names.add(TelegramCommand.VIEW_BOARD);
         names.add(TelegramCommand.HAND);
         names.add(TelegramCommand.MINIMAX);
         TournamentContextDto player = context.playerTournament();

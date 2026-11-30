@@ -33,6 +33,20 @@ services:
         max-size: 10m
         max-file: "3"
 
+  hand-recognition:
+    image: ${BRIDGE_HAND_RECOGNITION_IMAGE:?Set BRIDGE_HAND_RECOGNITION_IMAGE to the built image}
+    pull_policy: never
+    restart: unless-stopped
+    mem_limit: ${HAND_RECOGNITION_MEM_LIMIT:-640m}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
   app:
     image: ${BRIDGE_IMAGE:?Set BRIDGE_IMAGE to the built image}
     pull_policy: never
@@ -48,6 +62,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      hand-recognition:
+        condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: vps
       POSTGRES_HOST: postgres
@@ -58,6 +74,8 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:?Set TELEGRAM_BOT_USERNAME}
       TELEGRAM_ADMIN_USERNAMES: ${TELEGRAM_ADMIN_USERNAMES:-thor1705}
+      HAND_RECOGNITION_URL: http://hand-recognition:8080/recognize
+      HAND_RECOGNITION_ATTENTION_THRESHOLD: "${HAND_RECOGNITION_ATTENTION_THRESHOLD:-0.85}"
       DOUBLE_DUMMY_DISABLED: ${DOUBLE_DUMMY_DISABLED:-false}
       DDS_TT_KIND: ${DDS_TT_KIND:-small}
       DDS_TT_DEFAULT_MB: ${DDS_TT_DEFAULT_MB:-8}

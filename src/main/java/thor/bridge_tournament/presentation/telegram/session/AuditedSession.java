@@ -24,6 +24,17 @@ public record AuditedSession(String command, UUID userId, UserSession delegate) 
     }
 
     public void cancel(Update update) {
+        cancel();
         TelegramCommandLog.write(update, userId, command, "cancelled", null);
+    }
+
+    @Override
+    public boolean useBackgroundWorker(Update update) {
+        return delegate.useBackgroundWorker(update);
+    }
+
+    @Override
+    public void cancel() {
+        delegate.cancel();
     }
 }

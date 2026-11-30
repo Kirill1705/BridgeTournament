@@ -1,24 +1,47 @@
 package thor.bridge_tournament.presentation.telegram;
 
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
+import org.telegram.telegrambots.meta.api.methods.GetFile;
+import org.telegram.telegrambots.meta.api.objects.File;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.User;
+import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.api.objects.photo.PhotoSize;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.board.Direction;
+import thor.bridge_tournament.core.domain.card.Card;
+import thor.bridge_tournament.core.domain.card.Hand;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.HandOverwriteConfirmationRequiredException;
 import thor.bridge_tournament.core.port.dto.board.BoardHandContextDto;
 import thor.bridge_tournament.core.port.dto.board.BoardHandResultDto;
 import thor.bridge_tournament.core.port.input.BoardDealService;
+import thor.bridge_tournament.core.port.input.UserIdentityService;
+import thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler;
 import thor.bridge_tournament.presentation.telegram.handler.HandHandler;
 import thor.bridge_tournament.presentation.telegram.handler.HandIdHandler;
+import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
+import thor.bridge_tournament.presentation.telegram.handler.RestoreHandHandler;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
+import java.io.ByteArrayInputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -28,6 +51,7 @@ import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTes
 public class HandCommandsTests {
     private static final String HAND = "AT64..J9854.KQJ6";
     private final BoardDealService service = mock(BoardDealService.class);
+    private final HandPhotos photos = mock(HandPhotos.class);
     private final TelegramClient client = mock(TelegramClient.class);
     private final UUID user = UUID.randomUUID();
     private final UUID tournament = UUID.randomUUID();
@@ -97,16 +121,212 @@ public class HandCommandsTests {
     }
 
     @Test
-    public void automaticallyCompletedFourthHandIsReportedFromTheSaveResultWithoutAnotherRead() throws Exception {
+    public void photoShowsFourSuitsAndFlagsOnlyScoresBelowConfiguredThresholdBeforeSaving() throws Exception {
         UserSession session = start(false);
         session.handleMessage(message("1"), client);
         session.handleMessage(callback(button(0)), client);
-        when(service.setHand(user, tournament, 1, Direction.N, HAND, null))
-                .thenReturn(new BoardHandResultDto(Direction.W, ".AKQJT98765432.."));
+        Update photo = photo(null);
+        assertTrue(session.useBackgroundWorker(photo));
+        when(photos.getAttentionThreshold()).thenReturn(.85);
+        when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(Optional.of(recognizedPhoto()));
+        assertFalse(session.handleMessage(photo, client));
+        assertTrue(lastMessage().getText().contains("♠ A1064\n♥ —\n♦ J9854\n♣ KQJ6"));
+        assertTrue(lastMessage().getText().contains("Особенно обратите внимание на: 10♠, K♣\n"));
+        InlineKeyboardMarkup buttons = (InlineKeyboardMarkup) lastMessage().getReplyMarkup();
+        assertEquals(List.of(List.of("Верно", "Отмена"), List.of("Повторить ввод", "Редактировать")), buttons.getKeyboard().stream()
+                .map(row -> row.stream().map(button -> button.getText()).toList()).toList());
+        verify(service, never()).setHand(any(), any(), anyInt(), any(), any(), any());
+        String confirm = button(0);
+        assertTrue(session.handleMessage(callback(confirm), client));
+        assertTrue(lastMessage().getText().contains("Рука N сдачи 1 сохранена"));
+        assertTrue(session.handleMessage(callback(confirm), client));
+        verify(service, times(1)).setHand(user, tournament, 1, Direction.N, HAND, null);
+    }
+
+    @Test
+    public void editingPhotoReplacesCardsInTheSameMessageAndOnlySavesAfterAnotherConfirmation() throws Exception {
+        UserSession session = start(false);
+        session.handleMessage(message("1"), client);
+        session.handleMessage(callback(button(0)), client);
+        when(photos.getAttentionThreshold()).thenReturn(.85);
+        when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(Optional.of(recognizedPhoto()));
+        session.handleMessage(photo(null), client);
+        String obsolete = button(0);
+        assertFalse(session.handleMessage(photoCallback(button(3)), client));
+        assertTrue(lastEdit().getText().contains("Выберите карту, которую нужно заменить"));
+        assertFalse(session.handleMessage(photoCallback(obsolete), client));
+        assertFalse(session.handleMessage(photoCallback(editButton("10♠")), client));
+        assertFalse(session.handleMessage(photoCallback(editButton("♠")), client));
+        assertFalse(lastEdit().getReplyMarkup().getKeyboard().stream().flatMap(List::stream)
+                .anyMatch(candidate -> List.of("A", "10", "6", "4").contains(candidate.getText())));
+        assertFalse(session.handleMessage(photoCallback(editButton("Назад")), client));
+        assertFalse(session.handleMessage(photoCallback(editButton("♥")), client));
+        assertFalse(session.handleMessage(photoCallback(editButton("8")), client));
+        assertTrue(lastEdit().getText().contains("♠ A64\n♥ 8\n♦ J9854\n♣ KQJ6"));
+        assertTrue(lastEdit().getText().contains("Особенно обратите внимание на: K♣\n"));
+
+        session.handleMessage(photoCallback(editButton("Редактировать")), client);
+        session.handleMessage(photoCallback(editButton("K♣")), client);
+        session.handleMessage(photoCallback(editButton("♥")), client);
+        session.handleMessage(photoCallback(editButton("Q")), client);
+        assertTrue(lastEdit().getText().contains("♠ A64\n♥ Q8\n♦ J9854\n♣ QJ6"));
+        assertFalse(lastEdit().getText().contains("Особенно обратите внимание"));
+        verify(service, never()).setHand(any(), any(), anyInt(), any(), any(), any());
+        assertTrue(session.handleMessage(photoCallback(editButton("Верно")), client));
+        verify(service).setHand(user, tournament, 1, Direction.N, "A64.Q8.J9854.QJ6", null);
+        verify(photos, times(1)).recognize(anyString(), eq("large"), eq(client));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    public void retryAndCancelDiscardUnconfirmedPhotoAndInvalidateButtons(boolean retry) throws Exception {
+        UserSession session = start(false);
+        session.handleMessage(message("1"), client);
+        session.handleMessage(callback(button(0)), client);
+        when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(Optional.of(recognizedPhoto()));
+        assertFalse(session.handleMessage(photo(null), client));
+        String obsolete = button(0);
+        assertEquals(!retry, session.handleMessage(callback(button(retry ? 2 : 1)), client));
+        assertEquals(!retry, session.handleMessage(callback(obsolete), client));
+        verify(service, never()).setHand(any(), any(), anyInt(), any(), any(), any());
+        if (retry) {
+            assertTrue(lastMessage().getText().contains("Введите 13 карт руки N или пришлите её фото"));
+            assertTrue(session.handleMessage(message(HAND), client));
+            verify(service).setHand(user, tournament, 1, Direction.N, HAND, null);
+        } else {
+            assertTrue(lastMessage().getText().contains("Ввод руки отменён"));
+        }
+    }
+
+    @Test
+    public void recognitionAdapterDownloadsTelegramPhotoAndParsesTheWorkerResponse() throws Exception {
+        byte[] photo = {7, 8, 9};
+        File file = new File("large", "unique", (long) photo.length, "photos/hand.jpg");
+        when(client.execute(GetFile.builder().fileId("large").build())).thenReturn(file);
+        when(client.downloadFileAsStream(file)).thenAnswer(invocation -> new ByteArrayInputStream(photo));
+        var body = new AtomicReference<byte[]>();
+        var requestId = new AtomicReference<String>();
+        var accept = new AtomicReference<String>();
+        var response = new AtomicReference<>("""
+                {"hand":"AT64..J9854.KQJ6","confidence":{"AS":0.96,"TS":0.8,"6S":0.96,"4S":0.96,
+                "JD":0.96,"9D":0.96,"8D":0.96,"5D":0.96,"4D":0.85,"KC":0.84,"QC":0.96,"JC":0.96,"6C":0.96}}
+                """.getBytes(StandardCharsets.US_ASCII));
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/recognize", exchange -> {
+            try (exchange) {
+                requestId.set(exchange.getRequestHeaders().getFirst("X-Request-ID"));
+                accept.set(exchange.getRequestHeaders().getFirst("Accept"));
+                body.set(exchange.getRequestBody().readAllBytes());
+                byte[] json = response.get();
+                exchange.sendResponseHeaders(200, json.length);
+                exchange.getResponseBody().write(json);
+            }
+        });
+        server.start();
+        try {
+            var adapter = new HandPhotos("http://127.0.0.1:" + server.getAddress().getPort() + "/recognize", .85);
+            assertEquals(recognizedPhoto(), adapter.recognize("test-photo", "large", client).orElseThrow());
+            assertArrayEquals(photo, body.get());
+            assertEquals("test-photo", requestId.get());
+            assertEquals("application/json", accept.get());
+            response.set("{\"hand\":\"AT64..J9854.KQJ6\",\"confidence\":{}}".getBytes(StandardCharsets.US_ASCII));
+            assertThrows(HandPhotos.UnavailableException.class, () -> adapter.recognize("missing-scores", "large", client));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    public void captionPhotoWaitsForDirectionThenFailureAllowsTextRetry() throws Exception {
+        when(service.getHandContext(user)).thenReturn(new BoardHandContextDto(tournament, "Турнир", false));
+        UserSession session = new HandHandler(service, photos).handle(photo("/hand"), client, user).orElseThrow();
+        session.handleMessage(message("1"), client);
+        verifyNoInteractions(photos);
+        Update side = callback(button(0));
+        assertTrue(session.useBackgroundWorker(side));
+        when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(Optional.empty());
+        assertFalse(session.handleMessage(side, client));
+        assertTrue(lastMessage().getText().contains("Рука не распознана"));
+        verify(service, never()).setHand(any(), any(), anyInt(), any(), any(), any());
         assertTrue(session.handleMessage(message(HAND), client));
-        assertTrue(lastMessage().getText().contains("Рука W автоматически восстановлена"));
-        assertFalse(lastMessage().getText().contains(".AKQJT98765432.."));
-        verify(service, times(1)).getHandForEntry(user, tournament, 1, Direction.N);
+    }
+
+    @Test
+    public void unavailableRecognitionAsksForTextAndLeavesTheDialogOpen() throws Exception {
+        UserSession session = start(false);
+        session.handleMessage(message("1"), client);
+        session.handleMessage(callback(button(0)), client);
+        when(photos.recognize(anyString(), eq("large"), eq(client))).thenThrow(new HandPhotos.UnavailableException());
+        assertFalse(session.handleMessage(photo(null), client));
+        assertTrue(lastMessage().getText().contains("Распознавание фото сейчас недоступно"));
+        assertTrue(lastMessage().getText().contains("Введите карты текстом"));
+        assertFalse(lastMessage().getText().contains("Рука не распознана"));
+        verify(service, never()).setHand(any(), any(), anyInt(), any(), any(), any());
+        assertTrue(session.handleMessage(message(HAND), client));
+    }
+
+    @Test
+    public void botRoutesPhotoCaptionAndSavesAfterExplicitConfirmation() throws Exception {
+        UserIdentityService identity = mock(UserIdentityService.class);
+        when(identity.resolve(any(), isNull())).thenReturn(Optional.of(user));
+        when(service.getHandContext(user)).thenReturn(new BoardHandContextDto(tournament, "Турнир", false));
+        when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(Optional.of(recognizedPhoto()));
+        var sent = new CountDownLatch(1);
+        when(client.execute(any(SendMessage.class))).thenAnswer(invocation -> {
+            SendMessage response = invocation.getArgument(0);
+            if (response.getText().contains("Распознанная рука")) sent.countDown();
+            return null;
+        });
+        var dispatcher = new MainCommandHandler(List.of(new HandHandler(service, photos)), identity);
+        var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler(), mock(TelegramCommandMenu.class), client);
+        try {
+            bot.consume(photo("/hand@BridgeTournamentBot"));
+            bot.consume(message("1"));
+            bot.consume(callback(button(0)));
+            assertTrue(sent.await(3, TimeUnit.SECONDS));
+            verify(service, never()).setHand(any(), any(), anyInt(), any(), any(), any());
+            bot.consume(callback(button(0)));
+            verify(service).setHand(user, tournament, 1, Direction.N, HAND, null);
+            bot.consume(message(HAND));
+            verify(service, times(1)).setHand(user, tournament, 1, Direction.N, HAND, null);
+        } finally {
+            bot.notifyActiveSessionsBeforeShutdown();
+        }
+    }
+
+    @Test
+    public void conflictingPhotoShowsTheHandAndCanBeRetried() throws Exception {
+        UserSession session = start(false);
+        session.handleMessage(message("1"), client);
+        session.handleMessage(callback(button(0)), client);
+        when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(Optional.of(recognizedPhoto()));
+        doThrow(new DomainValidationException("Повтор карты в другой руке"))
+                .when(service).setHand(user, tournament, 1, Direction.N, HAND, null);
+        assertFalse(session.handleMessage(photo(null), client));
+        assertTrue(lastMessage().getText().contains("♠ A1064\n♥ —\n♦ J9854\n♣ KQJ6"));
+        verify(service, never()).setHand(any(), any(), anyInt(), any(), any(), any());
+        assertFalse(session.handleMessage(callback(button(0)), client));
+        assertTrue(messages().anyMatch(msg -> msg.getText().contains("Рука не сохранена. Повтор карты")));
+        assertTrue(lastMessage().getText().contains("Введите 13 карт"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    public void restoreHandUsesTournamentNumberOrTheInternalIdButton(boolean byId) throws Exception {
+        when(service.getHandContext(user)).thenReturn(new BoardHandContextDto(tournament, "Турнир", false));
+        BoardHandResultDto restored = new BoardHandResultDto(Direction.W, HAND);
+        when(service.restoreHand(user, tournament, 47)).thenReturn(restored);
+        when(service.restoreHand(user, 47)).thenReturn(restored);
+        UserSession session = new RestoreHandHandler(service).handle(message("/restorehand"), client, user).orElseThrow();
+        assertTrue(lastMessage().getText().contains("Введите номер сдачи"));
+        if (byId) {
+            assertFalse(session.handleMessage(callback(button(0)), client));
+            assertTrue(lastMessage().getText().contains("Введите внутренний ID"));
+        }
+        assertTrue(session.handleMessage(message("47"), client));
+        assertTrue(lastMessage().getText().contains(byId ? "Рука W сдачи с ID 47" : "Рука W сдачи 47"));
+        if (byId) verify(service).restoreHand(user, 47);
+        else verify(service).restoreHand(user, tournament, 47);
     }
 
     @Test
@@ -125,14 +345,13 @@ public class HandCommandsTests {
     public void internalIdWorksThroughDedicatedCommandOrWithoutATournamentAndPreservesOverwriteConfirmation(boolean dedicatedCommand) throws Exception {
         when(service.getHandContext(user)).thenReturn(new BoardHandContextDto(null, null, false));
         UserSession session = dedicatedCommand
-                ? new HandIdHandler(service).handle(message("/handid"), client, user).orElseThrow()
-                : new HandHandler(service).handle(message("/hand"), client, user).orElseThrow();
+                ? new HandIdHandler(service, photos).handle(message("/handid"), client, user).orElseThrow()
+                : new HandHandler(service, photos).handle(message("/hand"), client, user).orElseThrow();
         assertTrue(lastMessage().getText().contains("внутренний ID"));
         assertNull(lastMessage().getReplyMarkup());
         if (dedicatedCommand) verify(service, never()).getHandContext(any());
         assertFalse(session.handleMessage(message("bad"), client));
         when(service.getHandForEntry(user, 47, Direction.N)).thenReturn("old-hand");
-        when(service.setHand(user, 47, Direction.N, HAND, "old-hand")).thenReturn(new BoardHandResultDto(null, null));
         session.handleMessage(message("47"), client);
         session.handleMessage(callback(button(0)), client);
         assertTrue(lastMessage().getText().contains("old-hand"));
@@ -144,16 +363,58 @@ public class HandCommandsTests {
 
     private UserSession start(boolean directorFallback) throws Exception {
         when(service.getHandContext(user)).thenReturn(new BoardHandContextDto(tournament, "Турнир для теста", directorFallback));
-        when(service.setHand(any(), any(), anyInt(), any(), any(), any())).thenReturn(new BoardHandResultDto(null, null));
-        return new HandHandler(service).handle(message("/hand"), client, user).orElseThrow();
+        return new HandHandler(service, photos).handle(message("/hand"), client, user).orElseThrow();
+    }
+
+    private Update photo(String caption) {
+        Update update = message(null);
+        update.getMessage().setCaption(caption);
+        update.getMessage().setPhoto(List.of(
+                PhotoSize.builder().fileId("large").fileUniqueId("large").width(720).height(1280).build(),
+                PhotoSize.builder().fileId("small").fileUniqueId("small").width(180).height(320).build()));
+        return update;
+    }
+
+    private HandPhotos.Recognition recognizedPhoto() {
+        Hand hand = Hand.fromPbn(HAND);
+        var scores = new HashMap<Card, Double>();
+        hand.cards().forEach(card -> scores.put(card, .96));
+        scores.put(new Card("s10"), .80);
+        scores.put(new Card("cK"), .84);
+        scores.put(new Card("d4"), .85);
+        return new HandPhotos.Recognition(hand, Map.copyOf(scores));
     }
 
     private String button(int index) {
-        return ((InlineKeyboardMarkup) lastMessage().getReplyMarkup()).getKeyboard().getFirst().get(index).getCallbackData();
+        return ((InlineKeyboardMarkup) lastMessage().getReplyMarkup()).getKeyboard().stream().flatMap(List::stream)
+                .skip(index).findFirst().orElseThrow().getCallbackData();
+    }
+
+    private Update photoCallback(String value) {
+        Update update = callback(value);
+        ((Message) update.getCallbackQuery().getMessage()).setMessageId(71);
+        return update;
+    }
+
+    private String editButton(String text) {
+        return lastEdit().getReplyMarkup().getKeyboard().stream().flatMap(List::stream)
+                .filter(button -> button.getText().equals(text)).findFirst().orElseThrow().getCallbackData();
+    }
+
+    private EditMessageText lastEdit() {
+        EditMessageText result = mockingDetails(client).getInvocations().stream().map(call -> call.getArgument(0))
+                .filter(EditMessageText.class::isInstance).map(EditMessageText.class::cast)
+                .reduce((first, second) -> second).orElseThrow();
+        assertEquals(71, result.getMessageId());
+        return result;
     }
 
     private SendMessage lastMessage() {
+        return messages().reduce((first, second) -> second).orElseThrow();
+    }
+
+    private Stream<SendMessage> messages() {
         return mockingDetails(client).getInvocations().stream().map(call -> call.getArgument(0))
-                .filter(SendMessage.class::isInstance).map(SendMessage.class::cast).reduce((first, second) -> second).orElseThrow();
+                .filter(SendMessage.class::isInstance).map(SendMessage.class::cast);
     }
 }

@@ -30,6 +30,9 @@ target/
 /.codex/
 /.agents/
 /.tmp/
+/models/*
+!/models/hand.onnx
+!/models/hand.onnx.sha256
 /backups/
 /deploy/backups/
 /caches/

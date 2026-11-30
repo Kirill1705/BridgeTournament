@@ -29,7 +29,8 @@ import java.util.UUID;
 @Component
 @RequiredArgsConstructor
 public class MainCommandHandler {
-    private static final Set<TelegramCommand> PUBLIC_COMMANDS = Set.of(TelegramCommand.START, TelegramCommand.HELP, TelegramCommand.REGISTER, TelegramCommand.CANCEL);
+    private static final Set<TelegramCommand> PUBLIC_COMMANDS = Set.of(TelegramCommand.START, TelegramCommand.HELP,
+            TelegramCommand.REGISTER, TelegramCommand.CANCEL, TelegramCommand.VIEW_BOARD);
     @Getter
     private final List<CommandHandler> handlers;
     private final UserIdentityService identityService;
@@ -58,12 +59,13 @@ public class MainCommandHandler {
         try {
             for (CommandHandler handler: handlers) {
                 if (handler.canHandle(name)) {
-                    if (!(handler instanceof AdminCommandHandler)
-                            && (!PUBLIC_COMMANDS.contains(handler.getCommand()) || TelegramUtils.getUser(update).getUserName() != null)) {
+                    boolean publicCommand = PUBLIC_COMMANDS.contains(handler.getCommand());
+                    if (!(handler instanceof AdminCommandHandler) && (!publicCommand || handler.getCommand() == TelegramCommand.VIEW_BOARD
+                            || TelegramUtils.getUser(update).getUserName() != null)) {
                         User sender = TelegramUtils.getUser(update);
                         Optional<UUID> resolvedId = identityService.resolve(
                                 new ExternalIdentity(IdentityProvider.TELEGRAM, sender.getId().toString()), sender.getUserName());
-                        if (resolvedId.isEmpty() && !PUBLIC_COMMANDS.contains(handler.getCommand())) {
+                        if (resolvedId.isEmpty() && !publicCommand) {
                             telegramClient.execute(SendMessage.builder().chatId(TelegramUtils.getChatId(update))
                                     .text("Сначала зарегистрируйтесь с помощью /register: укажите имя, фамилию и разряд.").build());
                             TelegramCommandLog.write(update, null, name, "rejected_unregistered", null);

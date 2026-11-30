@@ -3,3 +3,4 @@
 gradlew text eol=lf
 gradlew.bat text eol=crlf
 gradle/wrapper/gradle-wrapper.jar binary
+models/hand.onnx binary

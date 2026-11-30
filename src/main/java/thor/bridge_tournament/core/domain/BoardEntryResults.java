@@ -24,13 +24,17 @@ public final class BoardEntryResults {
         if (entry.status() == BoardEntryStatus.DRAFT) {
             return new PairBoardResult(entry.id(), countType, actual.points(), 0d, Map.of(), actual, domainEntry.leadWarning());
         }
-        List<BoardEntry> approved = entries.stream().filter(row -> row.status() == BoardEntryStatus.APPROVED)
-                .map(BoardEntryMapper::fromDto).toList();
-        Map<BoardEntryDto, Double> protocol = sortProtocol(calculator.calculate(approved).entrySet().stream().collect(Collectors.toMap(
-                row -> BoardEntryMapper.toDto(row.getKey()), Map.Entry::getValue)));
+        Map<BoardEntryDto, Double> protocol = calculateProtocol(entries, calculator);
         double points = protocol.entrySet().stream().filter(row -> row.getKey().id().equals(entry.id()))
                 .findFirst().orElseThrow().getValue();
         return new PairBoardResult(entry.id(), countType, actual.points(), points, protocol, actual, domainEntry.leadWarning());
+    }
+
+    public static Map<BoardEntryDto, Double> calculateProtocol(List<BoardEntryDto> entries, BoardCalculator calculator) {
+        List<BoardEntry> approved = entries.stream().filter(row -> row.status() == BoardEntryStatus.APPROVED)
+                .map(BoardEntryMapper::fromDto).toList();
+        return sortProtocol(calculator.calculate(approved).entrySet().stream().collect(Collectors.toMap(
+                row -> BoardEntryMapper.toDto(row.getKey()), Map.Entry::getValue)));
     }
 
     public static Map<BoardEntryDto, Double> sortProtocol(Map<BoardEntryDto, Double> protocol) {

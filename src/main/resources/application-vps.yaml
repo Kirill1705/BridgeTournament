@@ -9,5 +9,7 @@ spring:
     show-sql: false
 
 bridge:
+  hand-recognition:
+    url: ${HAND_RECOGNITION_URL:}
   double-dummy:
     disabled: ${DOUBLE_DUMMY_DISABLED:false}

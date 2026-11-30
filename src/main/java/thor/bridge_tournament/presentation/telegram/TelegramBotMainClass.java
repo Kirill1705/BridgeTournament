@@ -26,8 +26,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.ExecutorService;
@@ -50,6 +53,8 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
     private final Map<SessionKey, UserSession> sessions = new ConcurrentHashMap<>();
     private final Set<SessionKey> menuChangingSessions = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean stopping = new AtomicBoolean();
+    private final ExecutorService handPhotos = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(8), Thread.ofPlatform().daemon().name("hand-photo-", 0).factory());
 
     public TelegramBotMainClass(@Value("${bot.token}") String botToken, MainCommandHandler handler, ExceptionHandler exceptionHandler,
                                 TelegramCommandMenu commandMenu) {
@@ -138,24 +143,44 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
         else if (sessions.containsKey(sessionKey)) {
             commandMenu.refresh(update, telegramClient);
             UserSession session = sessions.get(sessionKey);
-            try {
-                if (session.handleMessage(update, telegramClient)) {
-                    sessions.remove(sessionKey);
-                    if (menuChangingSessions.remove(sessionKey)) {
-                        commandMenu.refreshAll(telegramClient);
+            if (session == null) return;
+            if (session.useBackgroundWorker(update)) {
+                try {
+                    handPhotos.execute(() -> {
+                        if (!stopping.get() && sessions.get(sessionKey) == session) {
+                            handleSession(update, sessionKey, session, true);
+                        }
+                    });
+                } catch (RejectedExecutionException error) {
+                    if (!stopping.get()) {
+                        log.warn("Hand photo update_id={} outcome=unavailable reason=queue_full", update.getUpdateId());
+                        sendMessage(chatId, "Распознавание фото сейчас недоступно. Очередь занята. Введите карты текстом или повторите попытку позже.");
                     }
                 }
-            } catch (Exception e) {
-                if (menuChangingSessions.contains(sessionKey)) {
-                    commandMenu.refreshAll(telegramClient);
-                }
-                sendMessage(chatId, exceptionHandler.handle(e));
-                throw new RuntimeException(e);
+            } else {
+                handleSession(update, sessionKey, session, false);
             }
         }
         else {
             commandMenu.refresh(update, telegramClient);
             sendSessionNotFoundMessage(chatId);
+        }
+    }
+
+    private void handleSession(Update update, SessionKey sessionKey, UserSession session, boolean background) {
+        try {
+            if (session.handleMessage(update, telegramClient) && sessions.remove(sessionKey, session)) {
+                if (menuChangingSessions.remove(sessionKey)) {
+                    commandMenu.refreshAll(telegramClient);
+                }
+            }
+        } catch (Exception error) {
+            if (sessions.get(sessionKey) == session) {
+                if (menuChangingSessions.contains(sessionKey)) commandMenu.refreshAll(telegramClient);
+                sendMessage(sessionKey.chatId(), exceptionHandler.handle(error));
+            }
+            if (!background) throw new RuntimeException(error);
+            log.warn("Ошибка в фоновом диалоге пользователя {}", sessionKey.telegramUserId(), error);
         }
     }
 
@@ -167,6 +192,8 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
             return;
         }
         List<Long> chats = sessions.keySet().stream().map(SessionKey::chatId).distinct().toList();
+        sessions.values().forEach(UserSession::cancel);
+        handPhotos.shutdownNow();
         log.info("Bot stopping: active_sessions={} notification_chats={}", sessions.size(), chats.size());
         ExecutorService notifications = Executors.newVirtualThreadPerTaskExecutor();
         for (long chatId : chats) {
@@ -194,8 +221,12 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
     }
 
     private Optional<String> getText(Update update) {
-        if (update.hasMessage() && update.getMessage().getText() != null) {
-            return Optional.of(update.getMessage().getText().trim());
+        if (!update.hasMessage()) return Optional.empty();
+        if (update.getMessage().getText() != null) return Optional.of(update.getMessage().getText().trim());
+        String caption = update.getMessage().getCaption();
+        if (update.getMessage().hasPhoto() && caption != null && caption.stripLeading().startsWith("/")) {
+            String name = caption.strip().substring(1).split("[\\s@]", 2)[0];
+            if (TelegramCommand.HAND.matches(name) || TelegramCommand.HAND_ID.matches(name)) return Optional.of(caption.strip());
         }
         return Optional.empty();
     }

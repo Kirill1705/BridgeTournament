@@ -1,7 +1,9 @@
 package thor.bridge_tournament.presentation.telegram.session;
 
+import lombok.extern.slf4j.Slf4j;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
@@ -9,10 +11,11 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKe
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.board.Direction;
+import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.HandOverwriteConfirmationRequiredException;
 import thor.bridge_tournament.core.port.dto.board.BoardHandContextDto;
-import thor.bridge_tournament.core.port.dto.board.BoardHandResultDto;
 import thor.bridge_tournament.core.port.input.BoardDealService;
+import thor.bridge_tournament.presentation.telegram.HandPhotos;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 
@@ -21,9 +24,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+@Slf4j
 public class HandSession implements UserSession {
     private static final String CANCEL_HINT = " Отмена: /cancel.";
+    private static final String RECOGNITION_UNAVAILABLE = "Распознавание фото сейчас недоступно. Введите карты текстом или повторите попытку позже.";
     private final BoardDealService service;
+    private final HandPhotos photos;
     private final UUID userId;
     private final BoardHandContextDto context;
     private final long telegramUserId;
@@ -34,14 +40,19 @@ public class HandSession implements UserSession {
     private Direction direction;
     private String previousHand;
     private String buttonToken = UUID.randomUUID() + ":";
+    private String commandPhoto;
+    private PhotoHandReview pendingPhoto;
+    private boolean cancelled;
 
-    public HandSession(BoardDealService service, UUID userId, BoardHandContextDto context, Update update) {
+    public HandSession(BoardDealService service, HandPhotos photos, UUID userId, BoardHandContextDto context, Update update) {
         this.service = service;
+        this.photos = photos;
         this.userId = userId;
         this.context = context;
         this.telegramUserId = TelegramUtils.getUser(update).getId();
         this.chatId = TelegramUtils.getChatId(update);
         this.boardInput = new BoardSelectionInput(context, chatId);
+        this.commandPhoto = HandPhotos.fileId(update).orElse(null);
     }
 
     public void sendBoardPrompt(TelegramClient client) throws TelegramApiException {
@@ -49,58 +60,173 @@ public class HandSession implements UserSession {
     }
 
     @Override
+    public synchronized boolean useBackgroundWorker(Update update) {
+        if (step == Step.HAND) return HandPhotos.fileId(update).isPresent();
+        if (commandPhoto == null || !update.hasCallbackQuery()) return false;
+        String data = update.getCallbackQuery().getData();
+        return data != null && data.startsWith(buttonToken)
+                && (step == Step.SIDE || step == Step.CONFIRM && data.equals(buttonToken + "yes"));
+    }
+
+    @Override
+    public synchronized void cancel() {
+        cancelled = true;
+    }
+
+    @Override
     public boolean handleMessage(Update update, TelegramClient client) {
         if (TelegramUtils.getUser(update).getId() != telegramUserId || TelegramUtils.getChatId(update) != chatId) return false;
-        if (step == Step.DONE) return true;
         try {
-            if (step == Step.BOARD) {
-                Optional<BoardSelectionInput.Selection> selection = boardInput.handle(update, client);
-                if (selection.isEmpty()) return false;
-                selected = selection.get();
-                step = Step.SIDE;
-                var buttons = new InlineKeyboardRow();
-                for (Direction side : Direction.values()) buttons.add(button(side.name(), side.name()));
-                sendButtons(client, "Для " + selected.label() + " выберите сторону руки." + CANCEL_HINT, buttons);
-                return false;
-            }
-            if (update.hasCallbackQuery()) {
-                client.execute(AnswerCallbackQuery.builder().callbackQueryId(update.getCallbackQuery().getId()).build());
-                String data = update.getCallbackQuery().getData();
-                if (data == null || !data.startsWith(buttonToken)) return false;
-                String value = data.substring(buttonToken.length());
-                if (step == Step.SIDE) {
-                    direction = Arrays.stream(Direction.values()).filter(side -> side.name().equals(value)).findFirst().orElse(null);
-                    if (direction == null) return false;
-                    previousHand = selected.byId() ? service.getHandForEntry(userId, selected.value(), direction)
-                            : service.getHandForEntry(userId, context.tournamentId(), selected.value(), direction);
-                    if (previousHand == null) sendHandPrompt(client);
-                    else sendConfirmation(client);
-                } else if (step == Step.CONFIRM) {
-                    if (value.equals("no")) {
-                        step = Step.DONE;
-                        TournamentMessages.send(client, chatId, "Перезапись отменена.");
-                        return true;
-                    }
-                    if (value.equals("yes")) sendHandPrompt(client);
+            String photo;
+            String requestId;
+            synchronized (this) {
+                if (cancelled || step == Step.DONE) return true;
+                if (step == Step.BOARD) {
+                    Optional<BoardSelectionInput.Selection> selection = boardInput.handle(update, client);
+                    if (selection.isEmpty()) return false;
+                    selected = selection.get();
+                    step = Step.SIDE;
+                    var buttons = new InlineKeyboardRow();
+                    for (Direction side : Direction.values()) buttons.add(button(side.name(), side.name()));
+                    sendButtons(client, "Для " + selected.label() + " выберите сторону руки." + CANCEL_HINT, buttons);
+                    return false;
                 }
-                return false;
+                if (update.hasCallbackQuery()) {
+                    if (handleButton(update, client)) return true;
+                    if (step != Step.HAND || commandPhoto == null) return false;
+                    photo = commandPhoto;
+                    commandPhoto = null;
+                } else {
+                    if (step != Step.HAND || !update.hasMessage()) return false;
+                    photo = HandPhotos.fileId(update).orElse(null);
+                    if (photo == null) return update.getMessage().hasText()
+                            && save(client, update.getMessage().getText().strip());
+                }
+                requestId = UUID.randomUUID().toString();
+                log.info("Hand photo request_id={} event=accepted source={} selection={} direction={} update_id={}",
+                        requestId, update.hasCallbackQuery() ? "command_caption" : "photo_message",
+                        selected.label(), direction, update.getUpdateId());
+                step = Step.RECOGNIZING;
             }
-            if (!update.hasMessage() || !update.getMessage().hasText()) return false;
-            String text = update.getMessage().getText().strip();
-            if (step == Step.HAND) {
-                return save(client, text);
+            Optional<HandPhotos.Recognition> recognized;
+            try {
+                recognized = photos.recognize(requestId, photo, client);
+            } catch (HandPhotos.UnavailableException error) {
+                return finishUnavailable(client, requestId);
             }
-            return false;
+            return finishRecognition(client, requestId, recognized);
         } catch (TelegramApiException error) {
             throw new RuntimeException(error);
         }
     }
 
+    private boolean handleButton(Update update, TelegramClient client) throws TelegramApiException {
+        client.execute(AnswerCallbackQuery.builder().callbackQueryId(update.getCallbackQuery().getId()).build());
+        String data = update.getCallbackQuery().getData();
+        if (data == null || !data.startsWith(buttonToken)) return false;
+        String value = data.substring(buttonToken.length());
+        if (step == Step.PHOTO_REVIEW) return handlePhotoButton(client, update, value);
+        if (step == Step.SIDE) {
+            direction = Arrays.stream(Direction.values()).filter(side -> side.name().equals(value)).findFirst().orElse(null);
+            if (direction == null) return false;
+            previousHand = selected.byId() ? service.getHandForEntry(userId, selected.value(), direction)
+                    : service.getHandForEntry(userId, context.tournamentId(), selected.value(), direction);
+            if (previousHand == null) sendHandPrompt(client);
+            else sendConfirmation(client);
+        } else if (step == Step.CONFIRM) {
+            if (value.equals("no")) {
+                step = Step.DONE;
+                TournamentMessages.send(client, chatId, "Перезапись отменена.");
+                return true;
+            }
+            if (value.equals("yes")) sendHandPrompt(client);
+        }
+        return false;
+    }
+
+    private synchronized boolean finishUnavailable(TelegramClient client, String requestId) throws TelegramApiException {
+        if (cancelled) return true;
+        step = Step.HAND;
+        log.info("Hand photo request_id={} dialogue_outcome=unavailable", requestId);
+        TournamentMessages.send(client, chatId, RECOGNITION_UNAVAILABLE);
+        return false;
+    }
+
+    private synchronized boolean finishRecognition(TelegramClient client, String requestId,
+                                                    Optional<HandPhotos.Recognition> recognized) throws TelegramApiException {
+        if (cancelled) {
+            log.info("Hand photo request_id={} dialogue_outcome=cancelled", requestId);
+            return true;
+        }
+        step = Step.HAND;
+        if (recognized.isEmpty()) {
+            log.info("Hand photo request_id={} dialogue_outcome=not_recognized", requestId);
+            TournamentMessages.send(client, chatId, "Рука не распознана. Пришлите другое фото или введите карты текстом.");
+            return false;
+        }
+        double threshold = photos.getAttentionThreshold();
+        PhotoHandReview photo = new PhotoHandReview(requestId, recognized.get(), threshold);
+        String nextToken = UUID.randomUUID() + ":";
+        client.execute(SendMessage.builder().chatId(chatId).text(photo.text()).replyMarkup(photo.keyboard(nextToken)).build());
+        buttonToken = nextToken;
+        pendingPhoto = photo;
+        step = Step.PHOTO_REVIEW;
+        log.info("Hand photo request_id={} dialogue_outcome=awaiting_confirmation attention_threshold={}", requestId, threshold);
+        return false;
+    }
+
+    private boolean handlePhotoButton(TelegramClient client, Update update, String value) throws TelegramApiException {
+        PhotoHandReview photo = pendingPhoto;
+        if (photo.isEditing() || PhotoHandReview.EDIT.equals(value)) {
+            PhotoHandReview next = photo.choose(value);
+            if (next != photo) {
+                String nextToken = UUID.randomUUID() + ":";
+                client.execute(EditMessageText.builder().chatId(chatId).messageId(update.getCallbackQuery().getMessage().getMessageId())
+                        .text(next.text()).replyMarkup(next.keyboard(nextToken)).build());
+                pendingPhoto = next;
+                buttonToken = nextToken;
+            }
+            return false;
+        }
+        return switch (value) {
+            case PhotoHandReview.CONFIRM -> saveRecognizedPhoto(client, photo);
+            case PhotoHandReview.CANCEL -> {
+                pendingPhoto = null;
+                step = Step.DONE;
+                log.info("Hand photo request_id={} dialogue_outcome=cancelled", photo.requestId());
+                TournamentMessages.send(client, chatId, "Ввод руки отменён.");
+                yield true;
+            }
+            case PhotoHandReview.RETRY -> {
+                log.info("Hand photo request_id={} dialogue_outcome=retry", photo.requestId());
+                sendHandPrompt(client);
+                yield false;
+            }
+            default -> false;
+        };
+    }
+
+    private boolean saveRecognizedPhoto(TelegramClient client, PhotoHandReview photo) throws TelegramApiException {
+        try {
+            boolean saved = save(client, photo.hand().toPbn());
+            pendingPhoto = null;
+            log.info("Hand photo request_id={} dialogue_outcome={}", photo.requestId(), saved ? "saved" : "overwrite_confirmation_required");
+            return saved;
+        } catch (DomainValidationException error) {
+            log.info("Hand photo request_id={} dialogue_outcome=board_validation_rejected", photo.requestId());
+            TournamentMessages.send(client, chatId, "Рука не сохранена. " + error.getMessage());
+            if (!photo.corrected()) sendHandPrompt(client);
+            return false;
+        }
+    }
+
     private void sendHandPrompt(TelegramClient client) throws TelegramApiException {
+        pendingPhoto = null;
         step = Step.HAND;
         buttonToken = UUID.randomUUID() + ":";
+        if (commandPhoto != null) return;
         TournamentMessages.send(client, chatId, "Введите 13 карт руки " + direction
-                + " в формате пика.черва.бубна.трефа. Десятка — T, ренонс — пустая часть между точками.\n"
+                + " или пришлите её фото. Формат текста — пика.черва.бубна.трефа. Десятка — T, ренонс — пустая часть между точками.\n"
                 + "Примеры:\nAK54.QJT5.65.KJ2\nAT64..J9854.KQJ6 (ренонс в червах)." + CANCEL_HINT);
     }
 
@@ -113,19 +239,16 @@ public class HandSession implements UserSession {
     }
 
     private boolean save(TelegramClient client, String hand) throws TelegramApiException {
-        BoardHandResultDto result;
         try {
-            result = selected.byId() ? service.setHand(userId, selected.value(), direction, hand, previousHand)
-                    : service.setHand(userId, context.tournamentId(), selected.value(), direction, hand, previousHand);
+            if (selected.byId()) service.setHand(userId, selected.value(), direction, hand, previousHand);
+            else service.setHand(userId, context.tournamentId(), selected.value(), direction, hand, previousHand);
         } catch (HandOverwriteConfirmationRequiredException error) {
             previousHand = error.getPreviousHand();
             sendConfirmation(client);
             return false;
         }
         step = Step.DONE;
-        String restored = result.restoredDirection() == null ? "" : "\nРука " + result.restoredDirection()
-                + " автоматически восстановлена.";
-        TournamentMessages.send(client, chatId, "Рука " + direction + " " + selected.label() + " сохранена." + restored);
+        TournamentMessages.send(client, chatId, "Рука " + direction + " " + selected.label() + " сохранена.");
         return true;
     }
 
@@ -138,5 +261,5 @@ public class HandSession implements UserSession {
                 .replyMarkup(InlineKeyboardMarkup.builder().keyboard(List.of(row)).build()).build());
     }
 
-    private enum Step { BOARD, SIDE, HAND, CONFIRM, DONE }
+    private enum Step { BOARD, SIDE, HAND, CONFIRM, RECOGNIZING, PHOTO_REVIEW, DONE }
 }
