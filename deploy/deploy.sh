@@ -56,7 +56,8 @@ ln -sfn "$release" "$root/current.next"
 mv -Tf "$root/current.next" "$root/current"
 rm -f -- "$release/image.tar.gz"
 
-# Keep the images of both services for the current and previous releases.
+# Keep both services' images for the current and previous releases.
+# A redeploy only knows the current release, so leave the retained images alone.
 if [[ "$previous" != "$release" ]]; then
   previous_revision=$(basename "${previous:-$release}")
   for repository in bridge-tournament bridge-hand-recognition; do
