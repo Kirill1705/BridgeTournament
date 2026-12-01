@@ -80,29 +80,27 @@ public class BoardDealServiceImpl implements BoardDealService {
     }
 
     @Override
-    public void setHand(UUID userId, UUID tournamentId, int boardNumber, Direction direction,
+    public boolean setHand(UUID userId, UUID tournamentId, int boardNumber, Direction direction,
                                      String value, String confirmedPreviousHand) {
         checkHandInput(boardNumber, direction);
         Hand hand = Hand.fromPbn(value == null ? null : value.strip());
-        transactions.executeTransactional(() -> {
+        return transactions.executeTransactional(() -> {
             Tournament tournament = handTournament(userId, tournamentId, true);
             BoardDto board = boards.findByTournamentForUpdate(tournamentId, boardNumber).orElseGet(() -> {
                 if (tournament.isWithMovement()) throw new BoardNotFoundException(boardNumber);
                 return addBoard(tournamentId, boardNumber);
             });
-            saveHand(userId, tournamentId, board, List.of(tournament), direction, hand, confirmedPreviousHand, null);
-            return null;
+            return saveHand(userId, tournamentId, board, List.of(tournament), direction, hand, confirmedPreviousHand, null);
         });
     }
 
     @Override
-    public void setHand(UUID userId, int boardId, Direction direction, String value, String confirmedPreviousHand) {
+    public boolean setHand(UUID userId, int boardId, Direction direction, String value, String confirmedPreviousHand) {
         if (direction == null) throw new DomainValidationException(CHOOSE_DIRECTION_MESSAGE);
         Hand hand = Hand.fromPbn(value == null ? null : value.strip());
-        transactions.executeTransactional(() -> {
+        return transactions.executeTransactional(() -> {
             BoardAccess.Target target = access.getById(userId, boardId, true);
-            saveHand(userId, target.tournamentId(), target.board(), target.tournaments(), direction, hand, confirmedPreviousHand, null);
-            return null;
+            return saveHand(userId, target.tournamentId(), target.board(), target.tournaments(), direction, hand, confirmedPreviousHand, null);
         });
     }
 
@@ -130,7 +128,7 @@ public class BoardDealServiceImpl implements BoardDealService {
         });
     }
 
-    private void saveHand(UUID userId, UUID tournamentId, BoardDto board, List<Tournament> tournaments,
+    private boolean saveHand(UUID userId, UUID tournamentId, BoardDto board, List<Tournament> tournaments,
                           Direction direction, Hand hand, String confirmedPreviousHand, BoardHandConflictDto.Confirmation confirmation) {
         Deal previous = DealMapper.fromDto(board.deal());
         Hand previousHand = previous == null ? null : previous.hands().get(direction);
@@ -157,8 +155,11 @@ public class BoardDealServiceImpl implements BoardDealService {
             conflicts.forEach(updated::remove);
         }
         updated.put(direction, hand);
+        Deal entered = new Deal(updated);
+        Deal completed = confirmation == null ? entered.completeMissingHand() : entered;
         boolean replaced = previousHand != null && !previousHand.equals(hand);
-        saveDeal(tournamentId, board, new Deal(updated), replaced || confirmation != null ? null : board.doubleDummy());
+        saveDeal(tournamentId, board, completed, replaced || confirmation != null ? null : board.doubleDummy());
+        return completed.hands().size() > entered.hands().size();
     }
 
     @Override

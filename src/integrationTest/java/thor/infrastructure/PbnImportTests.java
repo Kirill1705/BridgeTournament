@@ -23,7 +23,6 @@ import thor.bridge_tournament.core.exception.HandOverwriteConfirmationRequiredEx
 import thor.bridge_tournament.core.exception.BoardNotFoundException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.port.dto.board.BoardHandContextDto;
-import thor.bridge_tournament.core.port.dto.board.BoardHandResultDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDetailsDto;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
@@ -161,7 +160,7 @@ public class PbnImportTests {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    public void thirdHandLeavesTheFourthAvailableForValidationOrExplicitRestoration(boolean finished) {
+    public void thirdHandAutomaticallyRestoresTheFourthWithTheSamePermissions(boolean finished) {
         assertNull(deals.getHandForEntry(north, tournament, 50, Direction.N));
         assertTrue(repository.findByTournament(tournament, 50).isEmpty(), "Checking a hand must not create a board");
         deals.setHand(north, tournament, 1, Direction.N, SPADES, null);
@@ -172,25 +171,19 @@ public class PbnImportTests {
         UUID author = finished ? td : north;
         assertThrows(DomainValidationException.class, () -> deals.setHand(author, tournament, 1, Direction.S, SPADES, null));
         assertEquals(2, repository.getById(ids.get(1)).orElseThrow().deal().hands().size());
-        deals.setHand(author, tournament, 1, Direction.S, "..AKQJT98765432.", null);
-        assertNull(deals.getHandForEntry(author, tournament, 1, Direction.W));
-        assertThrows(DomainValidationException.class,
-                () -> deals.setHand(author, tournament, 1, Direction.W, SPADES, null));
-        assertEquals(3, repository.getById(ids.get(1)).orElseThrow().deal().hands().size());
-        BoardHandResultDto outcome = deals.restoreHand(author, tournament, 1);
+        String fourthHand = "...AKQJT98765432";
+        assertTrue(deals.setHand(author, tournament, 1, Direction.S, "..AKQJT98765432.", null));
         assertThrows(DomainValidationException.class, () -> deals.restoreHand(author, tournament, 1));
-        assertEquals(Direction.W, outcome.restoredDirection());
-        assertEquals("...AKQJT98765432", outcome.restoredHand());
         BoardDto completed = repository.getById(ids.get(1)).orElseThrow();
-        assertEquals(Map.of("N", SPADES, "E", HEARTS, "S", "..AKQJT98765432.", "W", outcome.restoredHand()), completed.deal().hands());
+        assertEquals(Map.of("N", SPADES, "E", HEARTS, "S", "..AKQJT98765432.", "W", fourthHand), completed.deal().hands());
         if (finished) {
             assertThrows(DomainValidationException.class, () -> deals.getHandForEntry(td, tournament, 1, Direction.W));
             assertThrows(DomainValidationException.class, () -> deals.clearDealById(td, completed.id()));
             assertThrows(DomainValidationException.class, () -> deals.clearDealByNumber(td, 1));
         } else {
-            assertEquals(outcome.restoredHand(), deals.getHandForEntry(north, tournament, 1, Direction.W));
+            assertEquals(fourthHand, deals.getHandForEntry(north, tournament, 1, Direction.W));
             assertThrows(DomainValidationException.class, () -> deals.setHand(north, tournament, 1, Direction.N, EXAMPLE_HAND, SPADES));
-            deals.setHand(north, tournament, 1, Direction.N, SPADES, SPADES);
+            assertFalse(deals.setHand(north, tournament, 1, Direction.N, SPADES, SPADES));
         }
         assertEquals(completed, repository.getById(ids.get(1)).orElseThrow());
     }
