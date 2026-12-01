@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -80,6 +81,18 @@ public class TournamentCalculationTests {
         assertEquals(-9d, results.get(partScore));
         assertEquals(14d, results.get(slam));
         assertEquals(results, calculator.calculate(entries.reversed()));
+    }
+
+    @Test
+    public void trimsTheExactNumberOfRowsForWholePercentageBoundaries() {
+        List<BoardEntry> entries = IntStream.range(0, 100).mapToObj(index -> {
+            if (index < 29) return entry("pass", 0);
+            if (index < 71) return entry("1C", 0);
+            return entry("7NT", 0);
+        }).toList();
+        Map<BoardEntry, Double> scores = CountType.MEDIAN_IMPS.createCalculator(0.29).calculate(entries);
+        assertEquals(100, scores.size());
+        assertEquals(0d, scores.get(entries.get(29)));
     }
 
     private BoardEntry entry(String contract, int result) {

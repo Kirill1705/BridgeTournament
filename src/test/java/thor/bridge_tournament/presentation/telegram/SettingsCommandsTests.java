@@ -10,8 +10,12 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.settings.*;
 import thor.bridge_tournament.core.port.dto.UserSettingDto;
+import thor.bridge_tournament.core.port.input.SettingsEditor;
+import thor.bridge_tournament.core.port.input.TournamentSettingsService;
 import thor.bridge_tournament.core.port.input.UserSettingsService;
 import thor.bridge_tournament.presentation.telegram.handler.SettingsCommandHandler;
+import thor.bridge_tournament.presentation.telegram.handler.TournamentSettingsCommandHandler;
+import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
 import java.nio.charset.StandardCharsets;
@@ -39,6 +43,26 @@ public class SettingsCommandsTests {
         when(service.getSettings()).thenReturn(List.of(confirmation, notification));
         doReturn(new UserSettingDto<>(confirmation, true)).when(service).getSetting(userId, confirmation.key().name());
         doReturn(new UserSettingDto<>(notification, false)).when(service).getSetting(userId, notification.key().name());
+    }
+
+    @Test
+    public void tournamentSettingsReuseTheDialogAndAcceptDecimalPercentageText() throws Exception {
+        TournamentSettingsService tournaments = mock(TournamentSettingsService.class);
+        PercentageSetting trim = TournamentSettings.IMP_TRIM;
+        SettingsEditor editor = new SettingsEditor(List.of(trim), key -> new UserSettingDto<>(trim, 0.1),
+                (key, value) -> service.setSetting(userId, key, value));
+        when(tournaments.editSettings(userId)).thenReturn(editor);
+        UserSession session = new TournamentSettingsCommandHandler(tournaments)
+                .handle(message("/tournamentsettings"), client, userId).orElseThrow();
+        assertFalse(session.handleMessage(callback(selectionButton(client, ":select:0")), client));
+        assertTrue(lastMessage().getText().contains("10%"));
+        assertFalse(session.handleMessage(callback(selectionButton(client, ":change")), client));
+        assertTrue(lastMessage().getText().contains("от 0% до 50%"));
+        assertThrows(DomainValidationException.class, () -> session.handleMessage(message("50"), client));
+        verify(service, never()).setSetting(any(), anyString(), anyString());
+        assertTrue(session.handleMessage(message("12,5%"), client));
+        verify(service).setSetting(userId, trim.key().name(), "12,5%");
+        assertTrue(lastMessage().getText().endsWith("— 12,5%."));
     }
 
     @Test

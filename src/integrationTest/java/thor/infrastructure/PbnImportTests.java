@@ -185,6 +185,8 @@ public class PbnImportTests {
         assertEquals(Map.of("N", SPADES, "E", HEARTS, "S", "..AKQJT98765432.", "W", outcome.restoredHand()), completed.deal().hands());
         if (finished) {
             assertThrows(DomainValidationException.class, () -> deals.getHandForEntry(td, tournament, 1, Direction.W));
+            assertThrows(DomainValidationException.class, () -> deals.clearDealById(td, completed.id()));
+            assertThrows(DomainValidationException.class, () -> deals.clearDealByNumber(td, 1));
         } else {
             assertEquals(outcome.restoredHand(), deals.getHandForEntry(north, tournament, 1, Direction.W));
             assertThrows(DomainValidationException.class, () -> deals.setHand(north, tournament, 1, Direction.N, EXAMPLE_HAND, SPADES));

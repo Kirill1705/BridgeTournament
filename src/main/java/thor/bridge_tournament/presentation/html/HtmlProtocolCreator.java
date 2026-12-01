@@ -178,7 +178,7 @@ public class HtmlProtocolCreator {
             Element table = report.appendElement("div").addClass("protocol-table").appendElement("table").addClass("personal-table");
             Element header = table.appendElement("thead").appendElement("tr");
             for (String name : List.of("Сдача", "Ось", "Контракт", "Атака", "Результат", "Очки NS",
-                    countType.equals("MP") ? "MP (%)" : "IMP", "Соперники")) header.appendElement("th").text(name);
+                    countType.equals("MP") ? "MP (%)" : countType, "Соперники")) header.appendElement("th").text(name);
             Element body = table.appendElement("tbody");
             for (PersonalTournamentResultsDto.BoardResult value : results.boards()) {
                 BoardEntryDto entry = value.entry();
@@ -199,9 +199,9 @@ public class HtmlProtocolCreator {
         }
         if (results.result() != null) {
             Element summary = report.appendElement("dl").addClass("personal-summary");
-            if (countType.equals("IMP")) addMetadata(summary, "Сумма IMP за сдачи",
+            if (!countType.equals("MP")) addMetadata(summary, "Сумма " + countType + " за сдачи",
                     formatPoints(results.boards().stream().mapToDouble(PersonalTournamentResultsDto.BoardResult::duplicatePoints).sum()));
-            addMetadata(summary, countType.equals("MP") ? "Средний MP (%)" : "Суммарный результат (IMP)", formatPoints(results.result().points()));
+            addMetadata(summary, countType.equals("MP") ? "Средний MP (%)" : "Суммарный результат (" + countType + ")", formatPoints(results.result().points()));
             addMetadata(summary, "Место в турнире", String.valueOf(results.result().rank()));
         }
     }

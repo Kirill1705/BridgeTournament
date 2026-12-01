@@ -8,11 +8,15 @@ import java.util.HashSet;
 
 public class TournamentMapper {
     public static TournamentDto toDto(Tournament tournament) {
+        return toDto(tournament, tournament.getCountType());
+    }
+
+    public static TournamentDto toDto(Tournament tournament, CountType countType) {
         return new TournamentDto(
                 tournament.getUuid(),
                 tournament.getOwnerId(),
                 tournament.getTds().stream().toList(),
-                tournament.getCountType().name(),
+                countType.name(),
                 tournament.getBoards(),
                 tournament.getRounds(),
                 tournament.getName(),

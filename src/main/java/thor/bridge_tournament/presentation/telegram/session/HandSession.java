@@ -12,7 +12,9 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.board.Direction;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.HandConflictConfirmationRequiredException;
 import thor.bridge_tournament.core.exception.HandOverwriteConfirmationRequiredException;
+import thor.bridge_tournament.core.port.dto.board.BoardHandConflictDto;
 import thor.bridge_tournament.core.port.dto.board.BoardHandContextDto;
 import thor.bridge_tournament.core.port.input.BoardDealService;
 import thor.bridge_tournament.presentation.telegram.HandPhotos;
@@ -23,11 +25,15 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Slf4j
 public class HandSession implements UserSession {
     private static final String CANCEL_HINT = " Отмена: /cancel.";
     private static final String RECOGNITION_UNAVAILABLE = "Распознавание фото сейчас недоступно. Введите карты текстом или повторите попытку позже.";
+    private static final String CANCEL_CONFLICT = "cancel-conflict";
+    private static final String CLEAR_CONFLICTS = "clear-conflicts";
+    private static final String CLEAR_ALL = "clear-all";
     private final BoardDealService service;
     private final HandPhotos photos;
     private final UUID userId;
@@ -42,6 +48,7 @@ public class HandSession implements UserSession {
     private String buttonToken = UUID.randomUUID() + ":";
     private String commandPhoto;
     private PhotoHandReview pendingPhoto;
+    private PendingConflict pendingConflict;
     private boolean cancelled;
 
     public HandSession(BoardDealService service, HandPhotos photos, UUID userId, BoardHandContextDto context, Update update) {
@@ -126,6 +133,7 @@ public class HandSession implements UserSession {
         if (data == null || !data.startsWith(buttonToken)) return false;
         String value = data.substring(buttonToken.length());
         if (step == Step.PHOTO_REVIEW) return handlePhotoButton(client, update, value);
+        if (step == Step.HAND_CONFLICT) return handleConflictButton(client, value);
         if (step == Step.SIDE) {
             direction = Arrays.stream(Direction.values()).filter(side -> side.name().equals(value)).findFirst().orElse(null);
             if (direction == null) return false;
@@ -210,7 +218,12 @@ public class HandSession implements UserSession {
         try {
             boolean saved = save(client, photo.hand().toPbn());
             pendingPhoto = null;
-            log.info("Hand photo request_id={} dialogue_outcome={}", photo.requestId(), saved ? "saved" : "overwrite_confirmation_required");
+            String outcome = switch (step) {
+                case DONE -> "saved";
+                case HAND_CONFLICT -> "conflict_confirmation_required";
+                default -> "overwrite_confirmation_required";
+            };
+            log.info("Hand photo request_id={} dialogue_outcome={}", photo.requestId(), outcome);
             return saved;
         } catch (DomainValidationException error) {
             log.info("Hand photo request_id={} dialogue_outcome=board_validation_rejected", photo.requestId());
@@ -222,6 +235,7 @@ public class HandSession implements UserSession {
 
     private void sendHandPrompt(TelegramClient client) throws TelegramApiException {
         pendingPhoto = null;
+        pendingConflict = null;
         step = Step.HAND;
         buttonToken = UUID.randomUUID() + ":";
         if (commandPhoto != null) return;
@@ -239,27 +253,86 @@ public class HandSession implements UserSession {
     }
 
     private boolean save(TelegramClient client, String hand) throws TelegramApiException {
+        return save(client, hand, null);
+    }
+
+    private boolean save(TelegramClient client, String hand, BoardHandConflictDto.Confirmation confirmation) throws TelegramApiException {
         try {
-            if (selected.byId()) service.setHand(userId, selected.value(), direction, hand, previousHand);
-            else service.setHand(userId, context.tournamentId(), selected.value(), direction, hand, previousHand);
+            if (confirmation == null) {
+                if (selected.byId()) service.setHand(userId, selected.value(), direction, hand, previousHand);
+                else service.setHand(userId, context.tournamentId(), selected.value(), direction, hand, previousHand);
+            } else if (selected.byId()) {
+                service.resolveHandConflict(userId, selected.value(), direction, hand, previousHand, confirmation);
+            } else {
+                service.resolveHandConflict(userId, context.tournamentId(), selected.value(), direction, hand, previousHand, confirmation);
+            }
         } catch (HandOverwriteConfirmationRequiredException error) {
             previousHand = error.getPreviousHand();
+            pendingConflict = null;
             sendConfirmation(client);
             return false;
+        } catch (HandConflictConfirmationRequiredException error) {
+            sendConflictPrompt(client, hand, error.getConflict(), confirmation != null);
+            return false;
         }
+        pendingConflict = null;
         step = Step.DONE;
         TournamentMessages.send(client, chatId, "Рука " + direction + " " + selected.label() + " сохранена.");
         return true;
     }
 
+    private void sendConflictPrompt(TelegramClient client, String hand, BoardHandConflictDto conflict, boolean changed)
+            throws TelegramApiException {
+        String sides = conflict.directions().stream().sorted().map(Direction::name).collect(Collectors.joining(", "));
+        String affected = conflict.directions().size() == 1 ? "записанной рукой " : "записанными руками ";
+        String nextToken = UUID.randomUUID() + ":";
+        sendButtons(client, (changed ? "Расклад изменился. Проверьте новый конфликт.\n" : "")
+                        + "Введённая рука " + direction + " конфликтует с " + affected + sides
+                        + ".\nПри очистке введённая рука будет сохранена, а минимакс сброшен.",
+                new InlineKeyboardRow(button(nextToken, "Отмена", CANCEL_CONFLICT)),
+                new InlineKeyboardRow(button(nextToken, "Очистить конфликтующие руки", CLEAR_CONFLICTS)),
+                new InlineKeyboardRow(button(nextToken, "Очистить все руки", CLEAR_ALL)));
+        pendingConflict = new PendingConflict(hand, conflict);
+        buttonToken = nextToken;
+        step = Step.HAND_CONFLICT;
+    }
+
+    private boolean handleConflictButton(TelegramClient client, String value) throws TelegramApiException {
+        if (CANCEL_CONFLICT.equals(value)) {
+            pendingConflict = null;
+            step = Step.DONE;
+            TournamentMessages.send(client, chatId, "Ввод руки отменён.");
+            return true;
+        }
+        BoardHandConflictDto.Resolution resolution = switch (value) {
+            case CLEAR_CONFLICTS -> BoardHandConflictDto.Resolution.CLEAR_CONFLICTS;
+            case CLEAR_ALL -> BoardHandConflictDto.Resolution.CLEAR_ALL;
+            default -> null;
+        };
+        if (resolution == null) return false;
+        try {
+            return save(client, pendingConflict.hand(), new BoardHandConflictDto.Confirmation(pendingConflict.conflict(), resolution));
+        } catch (DomainValidationException error) {
+            TournamentMessages.send(client, chatId, "Рука не сохранена. " + error.getMessage());
+            sendHandPrompt(client);
+            return false;
+        }
+    }
+
     private InlineKeyboardButton button(String text, String value) {
-        return InlineKeyboardButton.builder().text(text).callbackData(buttonToken + value).build();
+        return button(buttonToken, text, value);
     }
 
-    private void sendButtons(TelegramClient client, String text, InlineKeyboardRow row) throws TelegramApiException {
+    private InlineKeyboardButton button(String token, String text, String value) {
+        return InlineKeyboardButton.builder().text(text).callbackData(token + value).build();
+    }
+
+    private void sendButtons(TelegramClient client, String text, InlineKeyboardRow... rows) throws TelegramApiException {
         client.execute(SendMessage.builder().chatId(chatId).text(text)
-                .replyMarkup(InlineKeyboardMarkup.builder().keyboard(List.of(row)).build()).build());
+                .replyMarkup(InlineKeyboardMarkup.builder().keyboard(List.of(rows)).build()).build());
     }
 
-    private enum Step { BOARD, SIDE, HAND, CONFIRM, RECOGNIZING, PHOTO_REVIEW, DONE }
+    private record PendingConflict(String hand, BoardHandConflictDto conflict) { }
+
+    private enum Step { BOARD, SIDE, HAND, CONFIRM, RECOGNIZING, PHOTO_REVIEW, HAND_CONFLICT, DONE }
 }

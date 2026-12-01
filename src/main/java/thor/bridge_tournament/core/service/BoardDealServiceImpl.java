@@ -10,7 +10,9 @@ import thor.bridge_tournament.core.domain.card.Hand;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.exception.BoardNotFoundException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.HandConflictConfirmationRequiredException;
 import thor.bridge_tournament.core.exception.HandOverwriteConfirmationRequiredException;
+import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.mapping.BoardMapper;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.mapping.DealMapper;
@@ -18,6 +20,7 @@ import thor.bridge_tournament.core.mapping.DoubleDummyMapper;
 import thor.bridge_tournament.core.port.input.BoardDealService;
 import thor.bridge_tournament.core.port.dto.board.BoardDetailsDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
+import thor.bridge_tournament.core.port.dto.board.BoardHandConflictDto;
 import thor.bridge_tournament.core.port.dto.board.BoardHandContextDto;
 import thor.bridge_tournament.core.port.dto.board.BoardHandResultDto;
 import thor.bridge_tournament.core.port.dto.board.DealDto;
@@ -29,6 +32,7 @@ import thor.bridge_tournament.core.port.output.repository.BoardRepository;
 
 import java.util.HashMap;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.UUID;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -86,7 +90,7 @@ public class BoardDealServiceImpl implements BoardDealService {
                 if (tournament.isWithMovement()) throw new BoardNotFoundException(boardNumber);
                 return addBoard(tournamentId, boardNumber);
             });
-            saveHand(userId, tournamentId, board, List.of(tournament), direction, hand, confirmedPreviousHand);
+            saveHand(userId, tournamentId, board, List.of(tournament), direction, hand, confirmedPreviousHand, null);
             return null;
         });
     }
@@ -97,25 +101,104 @@ public class BoardDealServiceImpl implements BoardDealService {
         Hand hand = Hand.fromPbn(value == null ? null : value.strip());
         transactions.executeTransactional(() -> {
             BoardAccess.Target target = access.getById(userId, boardId, true);
-            saveHand(userId, target.tournamentId(), target.board(), target.tournaments(), direction, hand, confirmedPreviousHand);
+            saveHand(userId, target.tournamentId(), target.board(), target.tournaments(), direction, hand, confirmedPreviousHand, null);
             return null;
         });
     }
 
+    @Override
+    public void resolveHandConflict(UUID userId, UUID tournamentId, int boardNumber, Direction direction, String value,
+                                    String confirmedPreviousHand, BoardHandConflictDto.Confirmation confirmation) {
+        checkHandInput(boardNumber, direction);
+        Hand hand = Hand.fromPbn(value == null ? null : value.strip());
+        Objects.requireNonNull(confirmation);
+        transactions.executeTransactional(() -> {
+            BoardAccess.Target target = existingTarget(userId, tournamentId, boardNumber);
+            saveHand(userId, tournamentId, target.board(), target.tournaments(), direction, hand, confirmedPreviousHand, confirmation);
+        });
+    }
+
+    @Override
+    public void resolveHandConflict(UUID userId, int boardId, Direction direction, String value, String confirmedPreviousHand,
+                                    BoardHandConflictDto.Confirmation confirmation) {
+        if (direction == null) throw new DomainValidationException(CHOOSE_DIRECTION_MESSAGE);
+        Hand hand = Hand.fromPbn(value == null ? null : value.strip());
+        Objects.requireNonNull(confirmation);
+        transactions.executeTransactional(() -> {
+            BoardAccess.Target target = access.getById(userId, boardId, true);
+            saveHand(userId, target.tournamentId(), target.board(), target.tournaments(), direction, hand, confirmedPreviousHand, confirmation);
+        });
+    }
+
     private void saveHand(UUID userId, UUID tournamentId, BoardDto board, List<Tournament> tournaments,
-                                       Direction direction, Hand hand, String confirmedPreviousHand) {
+                          Direction direction, Hand hand, String confirmedPreviousHand, BoardHandConflictDto.Confirmation confirmation) {
         Deal previous = DealMapper.fromDto(board.deal());
         Hand previousHand = previous == null ? null : previous.hands().get(direction);
         for (Tournament tournament : tournaments) {
             tournament.checkHandCanBeEntered(userId);
             checkHandOverwriteAllowed(tournament, previousHand != null);
         }
-        Deal updated = previous == null ? new Deal(Map.of(direction, hand)) : previous.withHand(direction, hand);
         if (previousHand != null && !previousHand.toPbn().equals(confirmedPreviousHand)) {
             throw new HandOverwriteConfirmationRequiredException(previousHand.toPbn());
         }
+        Set<Direction> conflicts = previous == null ? Set.of() : previous.conflictingHands(direction, hand);
+        if (!conflicts.isEmpty()) {
+            checkDealClearAllowed(tournaments);
+            BoardHandConflictDto currentConflict = new BoardHandConflictDto(board.id(), board.deal(), conflicts);
+            if (confirmation == null || !currentConflict.equals(confirmation.conflict())) {
+                throw new HandConflictConfirmationRequiredException(currentConflict);
+            }
+        } else if (confirmation != null) {
+            throw new DomainValidationException("Расклад изменился. Введите руку снова.");
+        }
+        Map<Direction, Hand> updated = new EnumMap<>(Direction.class);
+        if (previous != null && (confirmation == null || confirmation.resolution() != BoardHandConflictDto.Resolution.CLEAR_ALL)) {
+            updated.putAll(previous.hands());
+            conflicts.forEach(updated::remove);
+        }
+        updated.put(direction, hand);
         boolean replaced = previousHand != null && !previousHand.equals(hand);
-        saveDeal(tournamentId, board, updated, replaced ? null : board.doubleDummy());
+        saveDeal(tournamentId, board, new Deal(updated), replaced || confirmation != null ? null : board.doubleDummy());
+    }
+
+    @Override
+    public void clearDealByNumber(UUID userId, int boardNumber) {
+        new Board(boardNumber);
+        transactions.executeTransactional(() -> {
+            UUID tournamentId = access.getContext(userId).tournamentId();
+            if (tournamentId == null) throw new TournamentNotFoundException(userId);
+            clearDeal(existingTarget(userId, tournamentId, boardNumber));
+        });
+    }
+
+    @Override
+    public void clearDealById(UUID userId, int boardId) {
+        transactions.executeTransactional(() -> clearDeal(access.getById(userId, boardId, true)));
+    }
+
+    private BoardAccess.Target existingTarget(UUID userId, UUID tournamentId, int boardNumber) {
+        access.getCurrentTournament(userId, tournamentId, false);
+        int boardId = boards.findIdByTournament(tournamentId, boardNumber)
+                .orElseThrow(() -> new BoardNotFoundException(boardNumber));
+        BoardAccess.Target target = access.getById(userId, boardId, true);
+        if (target.board().number() != boardNumber || target.tournaments().stream().noneMatch(t -> t.getUuid().equals(tournamentId))) {
+            throw new BoardNotFoundException(boardNumber);
+        }
+        return target;
+    }
+
+    private void clearDeal(BoardAccess.Target target) {
+        checkDealClearAllowed(target.tournaments());
+        BoardDto board = target.board();
+        if (board.deal() != null || board.doubleDummy() != null) {
+            boards.saveDetails(Map.of(board.id(), new BoardDetailsDto(null, null)));
+        }
+    }
+
+    private void checkDealClearAllowed(List<Tournament> tournaments) {
+        if (tournaments.stream().anyMatch(tournament -> !tournament.canSetDeal(true))) {
+            throw new DomainValidationException("Сдача относится к завершённому турниру. Удаление рук и минимакса запрещено.");
+        }
     }
 
     @Override

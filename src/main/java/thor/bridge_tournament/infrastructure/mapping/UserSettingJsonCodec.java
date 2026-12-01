@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import thor.bridge_tournament.core.domain.settings.BooleanUserSetting;
 import thor.bridge_tournament.core.domain.settings.EnumUserSetting;
+import thor.bridge_tournament.core.domain.settings.PercentageSetting;
 import thor.bridge_tournament.core.domain.settings.UserSetting;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 
@@ -29,6 +30,8 @@ public class UserSettingJsonCodec {
                 value = setting.valueType().cast(node.booleanValue());
             } else if (setting instanceof EnumUserSetting<?> && node != null && node.isTextual()) {
                 value = setting.parseInput(node.textValue());
+            } else if (setting instanceof PercentageSetting && node != null && node.isNumber()) {
+                value = setting.valueType().cast(node.doubleValue());
             } else {
                 throw new IllegalStateException("Invalid stored JSON type for setting " + setting.key());
             }

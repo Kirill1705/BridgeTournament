@@ -26,7 +26,7 @@ public class SetPreliminaryResultsStatusHandler implements CommandHandler {
     public Optional<UserSession> handle(Update update, TelegramClient client, UUID tdId) throws TelegramApiException {
         tournaments.setPreliminaryResultsStatus(tdId);
         TournamentMessages.send(client, TelegramUtils.getChatId(update),
-                "Предварительные результаты опубликованы. Игрокам доступны /tournamentresults и /extendedresults. Ввод результатов ещё открыт.");
+                "Предварительные результаты опубликованы. Игрокам доступна команда /tournamentresults. Ввод результатов ещё открыт.");
         return Optional.empty();
     }
 

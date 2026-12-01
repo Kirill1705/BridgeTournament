@@ -33,3 +33,5 @@ databaseChangeLog:
       file: db/changelog/changeset/016-tournament-local-users.sql
   - include:
       file: db/changelog/changeset/017-board-double-dummy.sql
+  - include:
+      file: db/changelog/changeset/018-tournament-settings.sql

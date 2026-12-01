@@ -8,9 +8,12 @@ import thor.bridge_tournament.core.exception.DomainValidationException;
 
 import java.util.Map;
 import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.Collections;
 import java.util.Objects;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Set;
 
 public record Deal(Map<Direction, Hand> hands) {
     public Deal {
@@ -29,6 +32,16 @@ public record Deal(Map<Direction, Hand> hands) {
         updated.putAll(hands);
         updated.put(direction, hand);
         return new Deal(updated);
+    }
+
+    public Set<Direction> conflictingHands(Direction direction, Hand hand) {
+        Set<Direction> conflicts = EnumSet.noneOf(Direction.class);
+        hands.forEach((side, existing) -> {
+            if (side != direction && !Collections.disjoint(existing.cards(), hand.cards())) {
+                conflicts.add(side);
+            }
+        });
+        return conflicts;
     }
 
     public Deal completeMissingHand() {

@@ -53,7 +53,15 @@ public class ImpTranslationScale {
                 new ImpTranslationNode(750, 890, 13),
                 new ImpTranslationNode(900, 1090, 14),
                 new ImpTranslationNode(1100, 1290, 15),
-                new ImpTranslationNode(1300, 1490, 16)
+                new ImpTranslationNode(1300, 1490, 16),
+                new ImpTranslationNode(1500, 1740, 17),
+                new ImpTranslationNode(1750, 1990, 18),
+                new ImpTranslationNode(2000, 2240, 19),
+                new ImpTranslationNode(2250, 2490, 20),
+                new ImpTranslationNode(2500, 2990, 21),
+                new ImpTranslationNode(3000, 3490, 22),
+                new ImpTranslationNode(3500, 3990, 23),
+                new ImpTranslationNode(4000, Integer.MAX_VALUE, 24)
         ));
     }
 }

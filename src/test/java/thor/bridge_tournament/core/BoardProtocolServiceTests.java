@@ -44,7 +44,9 @@ public class BoardProtocolServiceTests {
     private final TournamentNodeRepository nodes = mock(TournamentNodeRepository.class);
     private final TransactionalManager transactions = mock(TransactionalManager.class);
     private final BoardProtocolServiceImpl service = new BoardProtocolServiceImpl(new CurrentTournamentManager(null, bindings, tournaments),
-            boards, entries, nodes, transactions);
+            boards, entries, nodes, transactions,
+            new thor.bridge_tournament.core.domain.TournamentScoring(
+                    mock(thor.bridge_tournament.core.port.output.repository.TournamentSettingsRepository.class)));
 
     @BeforeEach
     public void fixtures() {

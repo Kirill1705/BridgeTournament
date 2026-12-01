@@ -231,10 +231,10 @@ public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryServ
 
     private PairBoardResult saveTournamentEntry(Tournament tournament, TournamentNode node, BoardDto board,
                                                 UUID writerId, UUID entryId, RawBoardEntry entry, boolean allowConfirmation) {
-        BoardCalculator calculator = tournament.getCountType().createCalculator();
+        BoardCalculator calculator = boardEntryManager.getTournamentScoring().createCalculator(tournament);
         PairBoardResult result = boardEntryManager.saveBoardEntry(writerId, board.id(), entryId, entry, calculator,
                 node.ns(), node.ew(), tournament.getCountType().getFormatStandardName(), allowConfirmation);
         tournamentNodeRepository.addEntry(node.id(), result.entryId());
-        return boardEntryManager.finishTournamentEntry(tournament, result);
+        return boardEntryManager.finishTournamentEntry(tournament, result, calculator);
     }
 }

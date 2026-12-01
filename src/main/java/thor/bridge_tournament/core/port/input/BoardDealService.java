@@ -2,6 +2,7 @@ package thor.bridge_tournament.core.port.input;
 
 import java.util.UUID;
 import thor.bridge_tournament.core.domain.board.Direction;
+import thor.bridge_tournament.core.port.dto.board.BoardHandConflictDto;
 import thor.bridge_tournament.core.port.dto.board.BoardHandContextDto;
 import thor.bridge_tournament.core.port.dto.board.BoardHandResultDto;
 
@@ -19,6 +20,16 @@ public interface BoardDealService {
     void setHand(UUID userId, UUID tournamentId, int boardNumber, Direction direction, String hand, String confirmedPreviousHand);
 
     void setHand(UUID userId, int boardId, Direction direction, String hand, String confirmedPreviousHand);
+
+    void resolveHandConflict(UUID userId, UUID tournamentId, int boardNumber, Direction direction, String hand,
+                             String confirmedPreviousHand, BoardHandConflictDto.Confirmation confirmation);
+
+    void resolveHandConflict(UUID userId, int boardId, Direction direction, String hand, String confirmedPreviousHand,
+                             BoardHandConflictDto.Confirmation confirmation);
+
+    void clearDealByNumber(UUID userId, int boardNumber);
+
+    void clearDealById(UUID userId, int boardId);
 
     BoardHandResultDto restoreHand(UUID userId, UUID tournamentId, int boardNumber);
 

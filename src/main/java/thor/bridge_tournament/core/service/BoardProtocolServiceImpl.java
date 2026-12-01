@@ -3,10 +3,9 @@ package thor.bridge_tournament.core.service;
 import lombok.RequiredArgsConstructor;
 import thor.bridge_tournament.core.domain.BoardEntryResults;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
+import thor.bridge_tournament.core.domain.TournamentScoring;
 import thor.bridge_tournament.core.domain.tournament.BoardCalculator;
 import thor.bridge_tournament.core.domain.tournament.CountType;
-import thor.bridge_tournament.core.domain.tournament.ImpTranslationScale;
-import thor.bridge_tournament.core.domain.tournament.MedianImpsCalculator;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.BoardNotFoundException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
@@ -33,6 +32,7 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
     private final BoardEntryRepository entries;
     private final TournamentNodeRepository nodes;
     private final TransactionalManager transactions;
+    private final TournamentScoring scoring;
 
     @Override
     public TournamentProtocolDto getById(UUID userId, int boardId) {
@@ -96,7 +96,7 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
         CountType countType = CountType.valueOf(tournament.countType());
         List<BoardEntryDto> rows = entries.findByTournamentId(tournament.id()).stream()
                 .filter(row -> row.board().id().equals(board.id())).toList();
-        return new TournamentProtocolDto(board, BoardEntryResults.calculateProtocol(rows, countType.createCalculator()),
+        return new TournamentProtocolDto(board, BoardEntryResults.calculateProtocol(rows, scoring.createCalculator(tournament.id(), countType)),
                 countType.getFormatStandardName());
     }
 
@@ -106,8 +106,7 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
                 .filter(submission -> rows.stream().anyMatch(row -> row.id().equals(submission.entryId())));
         CountType countType = last.map(LastBoardEntryDto::countType).map(CountType::fromStandardName)
                 .orElse(CountType.MEDIAN_IMPS);
-        BoardCalculator calculator = countType == CountType.MP ? countType.createCalculator()
-                : new MedianImpsCalculator(last.map(LastBoardEntryDto::impTrimFraction).orElse(0d), ImpTranslationScale.createDefault());
+        BoardCalculator calculator = countType.createCalculator(last.map(LastBoardEntryDto::impTrimFraction).orElse(0d));
         return new TournamentProtocolDto(board, BoardEntryResults.calculateProtocol(rows, calculator), countType.getFormatStandardName());
     }
 }
