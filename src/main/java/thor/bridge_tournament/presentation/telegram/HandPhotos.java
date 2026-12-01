@@ -28,6 +28,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.concurrent.TimeUnit;
 
 @Component
@@ -37,6 +38,7 @@ public class HandPhotos {
     private static final int MAX_RESPONSE_BYTES = 2048;
     private static final String REQUEST_ID_HEADER = "X-Request-ID";
     private static final String RESULT_HEADER = "X-Recognition-Result";
+    private static final String CARD_COUNT_HEADER = "X-Recognized-Card-Count";
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
     private static final Duration RECOGNITION_TIMEOUT = Duration.ofSeconds(12);
     private final URI endpoint;
@@ -66,7 +68,7 @@ public class HandPhotos {
                 .map(PhotoSize::getFileId);
     }
 
-    public Optional<Recognition> recognize(String requestId, String fileId, TelegramClient client) {
+    public RecognitionResult recognize(String requestId, String fileId, TelegramClient client) {
         long started = System.nanoTime();
         if (endpoint == null) {
             log.warn("Hand photo request_id={} outcome=unavailable reason=worker_url_missing", requestId);
@@ -81,7 +83,7 @@ public class HandPhotos {
             if (file.getFileSize() != null && file.getFileSize() > MAX_IMAGE_BYTES) {
                 log.warn("Hand photo request_id={} outcome=rejected reason=telegram_file_too_large declared_bytes={}",
                         requestId, file.getFileSize());
-                return Optional.empty();
+                return new RejectedRecognition(OptionalInt.empty());
             }
             phase = "telegram_download";
             long downloadStarted = System.nanoTime();
@@ -95,7 +97,7 @@ public class HandPhotos {
             if (image.length == 0 || image.length > MAX_IMAGE_BYTES) {
                 log.warn("Hand photo request_id={} outcome=rejected reason={} bytes={}",
                         requestId, image.length == 0 ? "empty_download" : "download_too_large", image.length);
-                return Optional.empty();
+                return new RejectedRecognition(OptionalInt.empty());
             }
             phase = "worker_http";
             HttpRequest request = HttpRequest.newBuilder(endpoint).timeout(RECOGNITION_TIMEOUT)
@@ -112,8 +114,12 @@ public class HandPhotos {
             log.info("Hand photo request_id={} phase={} event=done status={} worker_result={} response_bytes={} elapsed_ms={}",
                     requestId, phase, response.statusCode(), reason, response.body().length, elapsed(httpStarted));
             if (response.statusCode() == 422 || response.statusCode() == 413) {
-                log.info("Hand photo request_id={} outcome=rejected reason={} total_ms={}", requestId, reason, elapsed(started));
-                return Optional.empty();
+                OptionalInt cardCount = response.headers().firstValue(CARD_COUNT_HEADER)
+                        .filter(value -> value.matches("[0-9]|1[0-2]"))
+                        .map(value -> OptionalInt.of(Integer.parseInt(value))).orElseGet(OptionalInt::empty);
+                log.info("Hand photo request_id={} outcome=rejected reason={} recognized_cards={} total_ms={}",
+                        requestId, reason, cardCount.orElse(-1), elapsed(started));
+                return new RejectedRecognition(cardCount);
             }
             if (response.statusCode() != 200 || response.body().length > MAX_RESPONSE_BYTES) {
                 log.warn("Hand photo request_id={} outcome=unavailable reason=unexpected_worker_response status={}",
@@ -124,7 +130,7 @@ public class HandPhotos {
             Recognition result = parseRecognition(response.body());
             log.info("Hand photo request_id={} outcome=recognized cards={} total_ms={}",
                     requestId, result.hand().cards().size(), elapsed(started));
-            return Optional.of(result);
+            return result;
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             log.warn("Hand photo request_id={} phase={} outcome=unavailable reason=interrupted total_ms={}",
@@ -159,7 +165,13 @@ public class HandPhotos {
     private record WorkerResponse(String hand, Map<String, Double> confidence) {
     }
 
-    public record Recognition(Hand hand, Map<Card, Double> confidence) {
+    public sealed interface RecognitionResult permits Recognition, RejectedRecognition {
+    }
+
+    public record Recognition(Hand hand, Map<Card, Double> confidence) implements RecognitionResult {
+    }
+
+    public record RejectedRecognition(OptionalInt recognizedCardCount) implements RecognitionResult {
     }
 
     private static long elapsed(long started) {

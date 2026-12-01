@@ -24,6 +24,7 @@ import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -115,7 +116,7 @@ public class HandSession implements UserSession {
                         selected.label(), direction, update.getUpdateId());
                 step = Step.RECOGNIZING;
             }
-            Optional<HandPhotos.Recognition> recognized;
+            HandPhotos.RecognitionResult recognized;
             try {
                 recognized = photos.recognize(requestId, photo, client);
             } catch (HandPhotos.UnavailableException error) {
@@ -161,25 +162,31 @@ public class HandSession implements UserSession {
     }
 
     private synchronized boolean finishRecognition(TelegramClient client, String requestId,
-                                                    Optional<HandPhotos.Recognition> recognized) throws TelegramApiException {
+                                                    HandPhotos.RecognitionResult recognized) throws TelegramApiException {
         if (cancelled) {
             log.info("Hand photo request_id={} dialogue_outcome=cancelled", requestId);
             return true;
         }
         step = Step.HAND;
-        if (recognized.isEmpty()) {
-            log.info("Hand photo request_id={} dialogue_outcome=not_recognized", requestId);
-            TournamentMessages.send(client, chatId, "Рука не распознана. Пришлите другое фото или введите карты текстом.");
-            return false;
+        switch (recognized) {
+            case HandPhotos.RejectedRecognition rejected -> {
+                OptionalInt count = rejected.recognizedCardCount();
+                String details = count.isPresent() ? " Распознано " + count.getAsInt() + " из 13 карт." : "";
+                log.info("Hand photo request_id={} dialogue_outcome=not_recognized recognized_cards={}", requestId, count.orElse(-1));
+                TournamentMessages.send(client, chatId, "Рука не распознана." + details
+                        + " Пришлите другое фото или введите карты текстом.");
+            }
+            case HandPhotos.Recognition result -> {
+                double threshold = photos.getAttentionThreshold();
+                PhotoHandReview photo = new PhotoHandReview(requestId, result, threshold);
+                String nextToken = UUID.randomUUID() + ":";
+                client.execute(SendMessage.builder().chatId(chatId).text(photo.text()).replyMarkup(photo.keyboard(nextToken)).build());
+                buttonToken = nextToken;
+                pendingPhoto = photo;
+                step = Step.PHOTO_REVIEW;
+                log.info("Hand photo request_id={} dialogue_outcome=awaiting_confirmation attention_threshold={}", requestId, threshold);
+            }
         }
-        double threshold = photos.getAttentionThreshold();
-        PhotoHandReview photo = new PhotoHandReview(requestId, recognized.get(), threshold);
-        String nextToken = UUID.randomUUID() + ":";
-        client.execute(SendMessage.builder().chatId(chatId).text(photo.text()).replyMarkup(photo.keyboard(nextToken)).build());
-        buttonToken = nextToken;
-        pendingPhoto = photo;
-        step = Step.PHOTO_REVIEW;
-        log.info("Hand photo request_id={} dialogue_outcome=awaiting_confirmation attention_threshold={}", requestId, threshold);
         return false;
     }
 
@@ -257,10 +264,11 @@ public class HandSession implements UserSession {
     }
 
     private boolean save(TelegramClient client, String hand, BoardHandConflictDto.Confirmation confirmation) throws TelegramApiException {
+        boolean restored = false;
         try {
             if (confirmation == null) {
-                if (selected.byId()) service.setHand(userId, selected.value(), direction, hand, previousHand);
-                else service.setHand(userId, context.tournamentId(), selected.value(), direction, hand, previousHand);
+                restored = selected.byId() ? service.setHand(userId, selected.value(), direction, hand, previousHand)
+                        : service.setHand(userId, context.tournamentId(), selected.value(), direction, hand, previousHand);
             } else if (selected.byId()) {
                 service.resolveHandConflict(userId, selected.value(), direction, hand, previousHand, confirmation);
             } else {
@@ -277,7 +285,8 @@ public class HandSession implements UserSession {
         }
         pendingConflict = null;
         step = Step.DONE;
-        TournamentMessages.send(client, chatId, "Рука " + direction + " " + selected.label() + " сохранена.");
+        String restoration = restored ? "\nЧетвёртая рука автоматически восстановлена." : "";
+        TournamentMessages.send(client, chatId, "Рука " + direction + " " + selected.label() + " сохранена." + restoration);
         return true;
     }
 

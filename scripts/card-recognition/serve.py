@@ -25,6 +25,7 @@ HAND_SIZE = 13
 CONFIDENCE_THRESHOLD = .65
 REQUEST_ID_HEADER = 'X-Request-ID'
 RESULT_HEADER = 'X-Recognition-Result'
+CARD_COUNT_HEADER = 'X-Recognized-Card-Count'
 JSON_TYPE = 'application/json'
 LOGGER = logging.getLogger('hand-recognition')
 
@@ -43,7 +44,7 @@ def recognize(detector, photo, request_id):
         if source.width * source.height > MAX_IMAGE_PIXELS:
             LOGGER.warning('request_id=%s phase=decode size=%sx%s max_pixels=%s',
                            request_id, source.width, source.height, MAX_IMAGE_PIXELS)
-            return None, 'image_too_large'
+            return None, 'image_too_large', None
         orientation = source.getexif().get(274)
         if orientation not in range(1, 9):
             orientation = None
@@ -68,10 +69,10 @@ def recognize(detector, photo, request_id):
                 len(detections), len(scores), len(candidates), score_list(candidates[:HAND_SIZE]),
                 score_list(candidates[HAND_SIZE:]), score_list(ranked[len(candidates):]))
     if len(candidates) < HAND_SIZE:
-        return None, 'fewer_than_thirteen'
+        return None, 'fewer_than_thirteen', len(candidates)
     confidence = dict(candidates[:HAND_SIZE])
     hand = '.'.join(''.join(rank for rank in reversed(RANKS) if rank + suit in confidence) for suit in SUITS)
-    return {'hand': hand, 'confidence': confidence}, 'recognized'
+    return {'hand': hand, 'confidence': confidence}, 'recognized', None
 
 
 class RecognitionServer(HTTPServer):
@@ -110,7 +111,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 LOGGER.warning('request_id=%s phase=http expected_bytes=%s received_bytes=%s', request_id, length, len(photo))
                 self.complete(request_id, started, HTTPStatus.UNPROCESSABLE_ENTITY, 'truncated_body')
                 return
-            result, reason = recognize(self.server.detector, photo, request_id)
+            result, reason, card_count = recognize(self.server.detector, photo, request_id)
         except (Image.DecompressionBombError, OSError) as error:
             LOGGER.warning('request_id=%s phase=input error=%s', request_id, type(error).__name__)
             self.complete(request_id, started, HTTPStatus.UNPROCESSABLE_ENTITY, 'invalid_image')
@@ -120,18 +121,21 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.complete(request_id, started, HTTPStatus.INTERNAL_SERVER_ERROR, 'onnx_failed')
             return
         if result is None:
-            self.complete(request_id, started, HTTPStatus.UNPROCESSABLE_ENTITY, reason)
+            self.complete(request_id, started, HTTPStatus.UNPROCESSABLE_ENTITY, reason, card_count=card_count)
         elif self.headers.get('Accept') == JSON_TYPE:
             self.complete(request_id, started, HTTPStatus.OK, reason,
                           json.dumps(result, allow_nan=False).encode('ascii'), JSON_TYPE)
         else:
             self.complete(request_id, started, HTTPStatus.OK, reason, result['hand'].encode('ascii'))
 
-    def complete(self, request_id, started, status, reason, body=b'', content_type='text/plain; charset=utf-8'):
+    def complete(self, request_id, started, status, reason, body=b'', content_type='text/plain; charset=utf-8',
+                 card_count=None):
         LOGGER.info('request_id=%s outcome=%s http_status=%s total_ms=%s',
                     request_id, reason, int(status), ms_since(started))
-        self.respond(status, body, {REQUEST_ID_HEADER: request_id, RESULT_HEADER: reason,
-                                    'Content-Type': content_type, 'Vary': 'Accept'})
+        headers = {REQUEST_ID_HEADER: request_id, RESULT_HEADER: reason, 'Content-Type': content_type, 'Vary': 'Accept'}
+        if card_count is not None:
+            headers[CARD_COUNT_HEADER] = str(card_count)
+        self.respond(status, body, headers)
 
     def respond(self, status, body=b'', headers=None):
         self.send_response(status)

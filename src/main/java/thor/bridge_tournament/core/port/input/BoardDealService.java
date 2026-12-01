@@ -16,10 +16,10 @@ public interface BoardDealService {
 
     String getHandForEntry(UUID userId, int boardId, Direction direction);
 
-    /** confirmedPreviousHand — рука, перезапись которой подтверждена, или null для новой руки. */
-    void setHand(UUID userId, UUID tournamentId, int boardNumber, Direction direction, String hand, String confirmedPreviousHand);
+    /** Возвращает true при автовосстановлении четвёртой руки. confirmedPreviousHand — подтверждённая рука или null. */
+    boolean setHand(UUID userId, UUID tournamentId, int boardNumber, Direction direction, String hand, String confirmedPreviousHand);
 
-    void setHand(UUID userId, int boardId, Direction direction, String hand, String confirmedPreviousHand);
+    boolean setHand(UUID userId, int boardId, Direction direction, String hand, String confirmedPreviousHand);
 
     void resolveHandConflict(UUID userId, UUID tournamentId, int boardNumber, Direction direction, String hand,
                              String confirmedPreviousHand, BoardHandConflictDto.Confirmation confirmation);

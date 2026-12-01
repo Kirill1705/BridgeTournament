@@ -41,10 +41,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
@@ -93,6 +95,25 @@ public class HandCommandsTests {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
+    public void autoRestorationIsAnnouncedAfterThirdHandFromTextOrPhoto(boolean photoInput) throws Exception {
+        UserSession session = start(false);
+        session.handleMessage(message("1"), client);
+        session.handleMessage(callback(button(0)), client);
+        when(service.setHand(user, tournament, 1, Direction.N, HAND, null)).thenReturn(true);
+        Update input = message(HAND);
+        if (photoInput) {
+            when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(recognizedPhoto());
+            assertFalse(session.handleMessage(photo(null), client));
+            verify(service, never()).setHand(any(), any(), anyInt(), any(), any(), any());
+            input = callback(button(0));
+        }
+        assertTrue(session.handleMessage(input, client));
+        verify(service).setHand(user, tournament, 1, Direction.N, HAND, null);
+        assertEquals("Рука N сдачи 1 сохранена.\nЧетвёртая рука автоматически восстановлена.", lastMessage().getText());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
     public void overwriteRequiresExplicitConfirmationAndStaleButtonsCannotOverwriteAgain(boolean accept) throws Exception {
         UserSession session = start(false);
         session.handleMessage(message("1"), client);
@@ -133,7 +154,7 @@ public class HandCommandsTests {
         Update photo = photo(null);
         assertTrue(session.useBackgroundWorker(photo));
         when(photos.getAttentionThreshold()).thenReturn(.85);
-        when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(Optional.of(recognizedPhoto()));
+        when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(recognizedPhoto());
         assertFalse(session.handleMessage(photo, client));
         assertTrue(lastMessage().getText().contains("♠ A1064\n♥ —\n♦ J9854\n♣ KQJ6"));
         assertTrue(lastMessage().getText().contains("Особенно обратите внимание на: 10♠, K♣\n"));
@@ -154,7 +175,7 @@ public class HandCommandsTests {
         session.handleMessage(message("1"), client);
         session.handleMessage(callback(button(0)), client);
         when(photos.getAttentionThreshold()).thenReturn(.85);
-        when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(Optional.of(recognizedPhoto()));
+        when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(recognizedPhoto());
         session.handleMessage(photo(null), client);
         String obsolete = button(0);
         assertFalse(session.handleMessage(photoCallback(button(3)), client));
@@ -188,7 +209,7 @@ public class HandCommandsTests {
         UserSession session = start(false);
         session.handleMessage(message("1"), client);
         session.handleMessage(callback(button(0)), client);
-        when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(Optional.of(recognizedPhoto()));
+        when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(recognizedPhoto());
         assertFalse(session.handleMessage(photo(null), client));
         String obsolete = button(0);
         assertEquals(!retry, session.handleMessage(callback(button(retry ? 2 : 1)), client));
@@ -212,6 +233,8 @@ public class HandCommandsTests {
         var body = new AtomicReference<byte[]>();
         var requestId = new AtomicReference<String>();
         var accept = new AtomicReference<String>();
+        var status = new AtomicInteger(200);
+        var cardCount = new AtomicReference<String>();
         var response = new AtomicReference<>("""
                 {"hand":"AT64..J9854.KQJ6","confidence":{"AS":0.96,"TS":0.8,"6S":0.96,"4S":0.96,
                 "JD":0.96,"9D":0.96,"8D":0.96,"5D":0.96,"4D":0.85,"KC":0.84,"QC":0.96,"JC":0.96,"6C":0.96}}
@@ -223,19 +246,28 @@ public class HandCommandsTests {
                 accept.set(exchange.getRequestHeaders().getFirst("Accept"));
                 body.set(exchange.getRequestBody().readAllBytes());
                 byte[] json = response.get();
-                exchange.sendResponseHeaders(200, json.length);
-                exchange.getResponseBody().write(json);
+                if (cardCount.get() != null) exchange.getResponseHeaders().set("X-Recognized-Card-Count", cardCount.get());
+                exchange.sendResponseHeaders(status.get(), json.length == 0 ? -1 : json.length);
+                if (json.length > 0) exchange.getResponseBody().write(json);
             }
         });
         server.start();
         try {
             var adapter = new HandPhotos("http://127.0.0.1:" + server.getAddress().getPort() + "/recognize", .85);
-            assertEquals(recognizedPhoto(), adapter.recognize("test-photo", "large", client).orElseThrow());
+            assertEquals(recognizedPhoto(), adapter.recognize("test-photo", "large", client));
             assertArrayEquals(photo, body.get());
             assertEquals("test-photo", requestId.get());
             assertEquals("application/json", accept.get());
             response.set("{\"hand\":\"AT64..J9854.KQJ6\",\"confidence\":{}}".getBytes(StandardCharsets.US_ASCII));
             assertThrows(HandPhotos.UnavailableException.class, () -> adapter.recognize("missing-scores", "large", client));
+            response.set(new byte[0]);
+            status.set(422);
+            cardCount.set("0");
+            assertEquals(new HandPhotos.RejectedRecognition(OptionalInt.of(0)), adapter.recognize("zero", "large", client));
+            cardCount.set("12");
+            assertEquals(new HandPhotos.RejectedRecognition(OptionalInt.of(12)), adapter.recognize("partial", "large", client));
+            cardCount.set(null);
+            assertEquals(new HandPhotos.RejectedRecognition(OptionalInt.empty()), adapter.recognize("old-worker", "large", client));
         } finally {
             server.stop(0);
         }
@@ -249,9 +281,10 @@ public class HandCommandsTests {
         verifyNoInteractions(photos);
         Update side = callback(button(0));
         assertTrue(session.useBackgroundWorker(side));
-        when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(Optional.empty());
+        when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(new HandPhotos.RejectedRecognition(OptionalInt.of(9)));
         assertFalse(session.handleMessage(side, client));
         assertTrue(lastMessage().getText().contains("Рука не распознана"));
+        assertTrue(lastMessage().getText().contains("Распознано 9 из 13 карт."));
         verify(service, never()).setHand(any(), any(), anyInt(), any(), any(), any());
         assertTrue(session.handleMessage(message(HAND), client));
     }
@@ -275,7 +308,7 @@ public class HandCommandsTests {
         UserIdentityService identity = mock(UserIdentityService.class);
         when(identity.resolve(any(), isNull())).thenReturn(Optional.of(user));
         when(service.getHandContext(user)).thenReturn(new BoardHandContextDto(tournament, "Турнир", false));
-        when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(Optional.of(recognizedPhoto()));
+        when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(recognizedPhoto());
         var sent = new CountDownLatch(1);
         when(client.execute(any(SendMessage.class))).thenAnswer(invocation -> {
             SendMessage response = invocation.getArgument(0);
@@ -304,7 +337,7 @@ public class HandCommandsTests {
         UserSession session = start(false);
         session.handleMessage(message("1"), client);
         session.handleMessage(callback(button(0)), client);
-        when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(Optional.of(recognizedPhoto()));
+        when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(recognizedPhoto());
         doThrow(new DomainValidationException("Повтор карты в другой руке"))
                 .when(service).setHand(user, tournament, 1, Direction.N, HAND, null);
         assertFalse(session.handleMessage(photo(null), client));
@@ -329,7 +362,7 @@ public class HandCommandsTests {
         doThrow(new HandConflictConfirmationRequiredException(conflict))
                 .when(service).setHand(user, tournament, 1, Direction.N, HAND, "existing-hand");
         if (photoInput) {
-            when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(Optional.of(recognizedPhoto()));
+            when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(recognizedPhoto());
             assertFalse(session.handleMessage(photo(null), client));
             assertTrue(lastMessage().getText().contains("Распознанная рука"));
             assertFalse(session.handleMessage(callback(button(0)), client));
