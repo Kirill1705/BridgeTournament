@@ -44,8 +44,9 @@ public class BoardAccess {
 
     public Target getById(UUID userId, int boardId, boolean forUpdate) {
         if (boardId <= 0) throw new DomainValidationException("Внутренний ID сдачи должен быть положительным целым числом.");
+        List<UUID> tournamentIds = boards.getTournamentIds(boardId);
         var tournaments = new ArrayList<Tournament>();
-        for (UUID tournamentId : boards.getTournamentIds(boardId)) {
+        for (UUID tournamentId : tournamentIds) {
             Tournament tournament = TournamentMapper.fromDto(forUpdate
                     ? current.getTournamentRepository().getByIdForUpdate(tournamentId)
                     : current.getTournamentRepository().getById(tournamentId));
@@ -54,6 +55,9 @@ public class BoardAccess {
         }
         BoardDto board = (forUpdate ? boards.getByIdForUpdate(boardId) : boards.getById(boardId))
                 .orElseThrow(() -> new DomainValidationException("Сдача с внутренним ID " + boardId + " не найдена."));
+        if (forUpdate && !tournamentIds.equals(boards.getTournamentIds(boardId))) {
+            throw new DomainValidationException("Привязка сдачи к турнирам изменилась. Повторите команду.");
+        }
         return new Target(board, List.copyOf(tournaments));
     }
 

@@ -2,6 +2,8 @@ package thor.infrastructure;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.annotation.DirtiesContext;
@@ -10,10 +12,12 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.core.domain.board.Direction;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.HandConflictConfirmationRequiredException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardAnalysisRequestDto;
 import thor.bridge_tournament.core.port.dto.board.BoardHandResultDto;
+import thor.bridge_tournament.core.port.dto.board.BoardHandConflictDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDetailsDto;
 import thor.bridge_tournament.core.port.dto.board.DoubleDummyDto;
 import thor.bridge_tournament.core.port.input.BoardAnalysisService;
@@ -32,6 +36,7 @@ import thor.bridge_tournament.infrastructure.dds.DdsJavaSolver;
 import java.time.Duration;
 import java.util.Map;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -75,6 +80,69 @@ public class BoardAnalysisTests {
         deals.setHand(player, tournament, 1, Direction.N, SPADES, null);
         deals.setHand(player, tournament, 1, Direction.E, HEARTS, null);
         clearInvocations(sender, calculator);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    public void conflictResolutionClearsExactlyTheChosenHandsAndInvalidatesMinimax(boolean clearAll) {
+        deals.setHand(player, tournament, 1, Direction.S, DIAMONDS, null);
+        BoardDto original = board();
+        boards.saveDetails(Map.of(original.id(), new BoardDetailsDto(original.deal(), trickCounts(5))));
+        String overlapping = "A.KQJT98765432..";
+        HandConflictConfirmationRequiredException required = assertThrows(HandConflictConfirmationRequiredException.class,
+                () -> deals.setHand(player, tournament, 1, Direction.W, overlapping, null));
+        assertEquals(Set.of(Direction.N, Direction.E), required.getConflict().directions());
+        assertEquals(original.deal(), board().deal());
+        assertEquals(trickCounts(5), board().doubleDummy());
+
+        BoardHandConflictDto.Resolution resolution = clearAll ? BoardHandConflictDto.Resolution.CLEAR_ALL
+                : BoardHandConflictDto.Resolution.CLEAR_CONFLICTS;
+        BoardHandConflictDto.Confirmation confirmation = new BoardHandConflictDto.Confirmation(required.getConflict(), resolution);
+        if (clearAll) deals.resolveHandConflict(player, original.id(), Direction.W, overlapping, null, confirmation);
+        else deals.resolveHandConflict(player, tournament, 1, Direction.W, overlapping, null, confirmation);
+
+        assertEquals(clearAll ? Map.of("W", overlapping) : Map.of("S", DIAMONDS, "W", overlapping), board().deal().hands());
+        assertNull(board().doubleDummy());
+        verifyNoInteractions(calculator);
+    }
+
+    @Test
+    public void staleConflictConfirmationCannotDeleteANewlyRecordedHand() {
+        HandConflictConfirmationRequiredException first = assertThrows(HandConflictConfirmationRequiredException.class,
+                () -> deals.setHand(player, tournament, 1, Direction.W, SPADES, null));
+        deals.setHand(player, tournament, 1, Direction.S, DIAMONDS, null);
+        BoardDto updated = board();
+        BoardHandConflictDto.Confirmation stale = new BoardHandConflictDto.Confirmation(first.getConflict(), BoardHandConflictDto.Resolution.CLEAR_ALL);
+        HandConflictConfirmationRequiredException next = assertThrows(HandConflictConfirmationRequiredException.class,
+                () -> deals.resolveHandConflict(player, tournament, 1, Direction.W, SPADES, null, stale));
+        assertEquals(updated.deal(), next.getConflict().deal());
+        assertEquals(updated, board());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    public void clearingTheDealKeepsTheBoardAndRejectsAnOldAnalysis(boolean byId) {
+        deals.setHand(player, tournament, 1, Direction.S, DIAMONDS, null);
+        deals.setHand(player, tournament, 1, Direction.W, CLUBS, null);
+        BoardDto original = board();
+        BoardAnalysisRequestDto request = new BoardAnalysisRequestDto(tournament, original, null);
+        analysis.save(request, trickCounts(5));
+        assertNotNull(board().doubleDummy());
+        if (byId) deals.clearDealById(player, original.id());
+        else deals.clearDealByNumber(player, original.number());
+        analysis.save(request, trickCounts(6));
+        assertEquals(new BoardDto(original.id(), original.number(), original.dealer(), original.vulnerable()), board());
+    }
+
+    @Test
+    public void clearingSharedBoardByNumberStillChecksAllItsTournamentPermissions() {
+        BoardDto original = board();
+        UUID director = user();
+        tournaments.createTournament(director, null, "MP", "Другой турнир", null, false);
+        tournaments.addBoardToTournament(original.id(), director);
+        assertThrows(DomainValidationException.class, () -> deals.clearDealByNumber(player, original.number()));
+        assertThrows(DomainValidationException.class, () -> deals.clearDealById(player, original.id()));
+        assertEquals(original, board());
     }
 
     @Test

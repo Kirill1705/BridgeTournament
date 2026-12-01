@@ -18,12 +18,16 @@ import thor.bridge_tournament.core.domain.board.Direction;
 import thor.bridge_tournament.core.domain.card.Card;
 import thor.bridge_tournament.core.domain.card.Hand;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.HandConflictConfirmationRequiredException;
 import thor.bridge_tournament.core.exception.HandOverwriteConfirmationRequiredException;
+import thor.bridge_tournament.core.port.dto.board.BoardHandConflictDto;
 import thor.bridge_tournament.core.port.dto.board.BoardHandContextDto;
 import thor.bridge_tournament.core.port.dto.board.BoardHandResultDto;
+import thor.bridge_tournament.core.port.dto.board.DealDto;
 import thor.bridge_tournament.core.port.input.BoardDealService;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler;
+import thor.bridge_tournament.presentation.telegram.handler.ClearDealHandler;
 import thor.bridge_tournament.presentation.telegram.handler.HandHandler;
 import thor.bridge_tournament.presentation.telegram.handler.HandIdHandler;
 import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
@@ -37,6 +41,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -308,6 +313,71 @@ public class HandCommandsTests {
         assertFalse(session.handleMessage(callback(button(0)), client));
         assertTrue(messages().anyMatch(msg -> msg.getText().contains("Рука не сохранена. Повтор карты")));
         assertTrue(lastMessage().getText().contains("Введите 13 карт"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    public void genuineConflictRequiresASeparateDecisionAfterTextOrPhoto(boolean photoInput) throws Exception {
+        UserSession session = start(false);
+        session.handleMessage(message("1"), client);
+        when(service.getHandForEntry(user, tournament, 1, Direction.N)).thenReturn("existing-hand");
+        session.handleMessage(callback(button(0)), client);
+        assertTrue(lastMessage().getText().contains("Перезаписать?"));
+        session.handleMessage(callback(button(0)), client);
+        BoardHandConflictDto conflict = new BoardHandConflictDto(41, new DealDto(Map.of("E", "east", "W", "west")),
+                Set.of(Direction.E, Direction.W));
+        doThrow(new HandConflictConfirmationRequiredException(conflict))
+                .when(service).setHand(user, tournament, 1, Direction.N, HAND, "existing-hand");
+        if (photoInput) {
+            when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(Optional.of(recognizedPhoto()));
+            assertFalse(session.handleMessage(photo(null), client));
+            assertTrue(lastMessage().getText().contains("Распознанная рука"));
+            assertFalse(session.handleMessage(callback(button(0)), client));
+        } else {
+            assertFalse(session.handleMessage(message(HAND), client));
+        }
+        assertTrue(lastMessage().getText().contains("записанными руками E, W"));
+        InlineKeyboardMarkup actions = (InlineKeyboardMarkup) lastMessage().getReplyMarkup();
+        assertEquals(List.of("Отмена", "Очистить конфликтующие руки", "Очистить все руки"),
+                actions.getKeyboard().stream().flatMap(List::stream).map(button -> button.getText()).toList());
+        String selected = button(photoInput ? 2 : 1);
+        assertTrue(session.handleMessage(callback(selected), client));
+        assertTrue(session.handleMessage(callback(selected), client));
+        BoardHandConflictDto.Resolution action = photoInput ? BoardHandConflictDto.Resolution.CLEAR_ALL
+                : BoardHandConflictDto.Resolution.CLEAR_CONFLICTS;
+        verify(service, times(1)).resolveHandConflict(user, tournament, 1, Direction.N, HAND, "existing-hand",
+                new BoardHandConflictDto.Confirmation(conflict, action));
+        assertTrue(lastMessage().getText().contains("сохранена"));
+    }
+
+    @Test
+    public void cancellingAConflictNeverRequestsDeletion() throws Exception {
+        UserSession session = start(false);
+        session.handleMessage(message("1"), client);
+        session.handleMessage(callback(button(0)), client);
+        BoardHandConflictDto conflict = new BoardHandConflictDto(41, new DealDto(Map.of("E", HAND)), Set.of(Direction.E));
+        doThrow(new HandConflictConfirmationRequiredException(conflict)).when(service).setHand(user, tournament, 1, Direction.N, HAND, null);
+        assertFalse(session.handleMessage(message(HAND), client));
+        String clear = button(1);
+        assertTrue(session.handleMessage(callback(button(0)), client));
+        assertTrue(session.handleMessage(callback(clear), client));
+        verify(service, never()).resolveHandConflict(any(), any(), anyInt(), any(), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    public void clearDealUsesTheExplicitLookupModeBeforeMutating(boolean byId) throws Exception {
+        UserSession session = new ClearDealHandler(service).handle(message("/cleardeal"), client, user).orElseThrow();
+        String method = button(byId ? 0 : 1);
+        assertFalse(session.handleMessage(message("47"), client));
+        verifyNoInteractions(service);
+        assertFalse(session.handleMessage(callback(method), client));
+        assertTrue(lastMessage().getText().contains(byId ? "внутренний ID" : "номер сдачи"));
+        assertTrue(session.handleMessage(message("47"), client));
+        assertTrue(lastMessage().getText().contains("Расклад и минимакс"));
+        if (byId) verify(service).clearDealById(user, 47);
+        else verify(service).clearDealByNumber(user, 47);
+        verifyNoMoreInteractions(service);
     }
 
     @ParameterizedTest
