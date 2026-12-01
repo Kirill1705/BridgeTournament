@@ -3,8 +3,6 @@ package thor.bridge_tournament.core.service;
 import lombok.RequiredArgsConstructor;
 import thor.bridge_tournament.core.domain.BoardEntryManager;
 import thor.bridge_tournament.core.domain.tournament.CountType;
-import thor.bridge_tournament.core.domain.tournament.ImpTranslationScale;
-import thor.bridge_tournament.core.domain.tournament.MedianImpsCalculator;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.BoardCalculator;
@@ -55,13 +53,13 @@ public class BoardEntryEditServiceImpl implements BoardEntryEditService {
             if (!last.equals(lastSubmission(userId))) {
                 throw changed();
             }
-            CountType type = CountType.fromStandardName(last.countType());
-            BoardCalculator calculator = type == CountType.MEDIAN_IMPS
-                    ? new MedianImpsCalculator(last.impTrimFraction(), ImpTranslationScale.createDefault()) : type.createCalculator();
+            CountType type = tournament == null ? CountType.fromStandardName(last.countType()) : tournament.getCountType();
+            BoardCalculator calculator = tournament == null ? type.createCalculator(last.impTrimFraction())
+                    : manager.getTournamentScoring().createCalculator(tournament);
             PairBoardResult result = manager.saveBoardEntry(userId, previous.board().id(), previous.id(), raw, calculator,
-                    previous.ns(), previous.ew(), last.countType(), !last.directorEntry());
+                    previous.ns(), previous.ew(), type.getFormatStandardName(), !last.directorEntry());
             if (tournament != null) {
-                return manager.finishTournamentEntry(tournament, result);
+                return manager.finishTournamentEntry(tournament, result, calculator);
             }
             manager.getWorkflow().afterSaved(result);
             return result;

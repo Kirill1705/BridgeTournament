@@ -56,7 +56,10 @@ public class TournamentBoardEntryServiceTests {
                 public <T> T executeTransactional(Supplier<T> action) { return action.get(); }
                 @Override
                 public void executeTransactional(Runnable action) { action.run(); }
-            }, new BoardEntryManager(current, entries, boards, mock(thor.bridge_tournament.core.domain.BoardEntryWorkflow.class)), mock(thor.bridge_tournament.core.port.output.repository.PairRepository.class));
+            }, new BoardEntryManager(current, entries, boards, mock(thor.bridge_tournament.core.domain.BoardEntryWorkflow.class),
+                    new thor.bridge_tournament.core.domain.TournamentScoring(
+                            mock(thor.bridge_tournament.core.port.output.repository.TournamentSettingsRepository.class))),
+            mock(thor.bridge_tournament.core.port.output.repository.PairRepository.class));
 
     @BeforeEach
     public void defaults() {

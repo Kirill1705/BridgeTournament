@@ -33,6 +33,7 @@ public class BoardEntryManager {
     private final BoardEntryRepository boardEntryRepository;
     private final BoardRepository boardRepository;
     private final BoardEntryWorkflow workflow;
+    private final TournamentScoring tournamentScoring;
 
     public PairBoardResult addBoardEntry(UUID userId, int boardId, RawBoardEntry entry, BoardCalculator calculator, PairDto ns, PairDto ew, String countType) {
         boardEntryRepository.lockStandalone(userId, boardId);
@@ -77,11 +78,11 @@ public class BoardEntryManager {
         return result;
     }
 
-    public PairBoardResult finishTournamentEntry(Tournament tournament, PairBoardResult result) {
+    public PairBoardResult finishTournamentEntry(Tournament tournament, PairBoardResult result, BoardCalculator calculator) {
         List<BoardEntryDto> entries = result.status() == BoardEntryStatus.DRAFT ? List.<BoardEntryDto>of()
                 : boardEntryRepository.findByTournamentId(tournament.getUuid()).stream()
                         .filter(record -> record.board().id().equals(result.entry().board().id())).toList();
-        PairBoardResult calculated = BoardEntryResults.calculate(result.entry(), entries, tournament.getCountType().createCalculator(), result.countType());
+        PairBoardResult calculated = BoardEntryResults.calculate(result.entry(), entries, calculator, result.countType());
         workflow.afterSaved(calculated);
         return calculated;
     }

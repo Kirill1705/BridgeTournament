@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import thor.bridge_tournament.core.port.input.SettingsEditor;
 import thor.bridge_tournament.core.port.input.UserSettingsService;
 import thor.bridge_tournament.presentation.telegram.session.SettingsSession;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
@@ -22,7 +23,9 @@ public class SettingsCommandHandler implements CommandHandler {
 
     @Override
     public Optional<UserSession> handle(Update update, TelegramClient client, UUID userId) {
-        return Optional.of(new SettingsSession(service, userId, update, client));
+        SettingsEditor editor = new SettingsEditor(service.getSettings(), key -> service.getSetting(userId, key),
+                (key, input) -> service.setSetting(userId, key, input));
+        return Optional.of(new SettingsSession(editor, update, client));
     }
 
     @Override

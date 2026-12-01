@@ -53,7 +53,7 @@ public class TournamentStatusNotifications {
         return switch (tournament.getStatus()) {
             case STARTED -> "Турнир начался. Можно начинать вводить результаты: /addtournamententry.";
             case PRELIMINARY_RESULTS -> "Опубликованы предварительные результаты."
-                    + " Доступны команды /tournamentresults и /extendedresults.";
+                    + " Доступна команда /tournamentresults.";
             case FINISHED -> "Турнир завершён. Ввод и коррекция результатов завершены.";
             case CREATED -> throw new IllegalStateException("Creation is not a status transition notification");
         };

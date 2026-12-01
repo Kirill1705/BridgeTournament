@@ -6,6 +6,7 @@ import thor.bridge_tournament.core.domain.BoardEntryManager;
 import thor.bridge_tournament.core.domain.BoardAccess;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.BoardEntryWorkflow;
+import thor.bridge_tournament.core.domain.TournamentScoring;
 import thor.bridge_tournament.core.domain.TournamentStatusNotifications;
 import thor.bridge_tournament.core.port.output.BoardResultSender;
 import org.springframework.context.annotation.Lazy;
@@ -50,8 +51,9 @@ public class ServiceConfig {
 
     @Bean
     public BoardEntryConfirmationService boardEntryConfirmationService(BoardEntryRepository entries,
-            TournamentRepository tournaments, TransactionalManager transactions, BoardEntryWorkflow workflow) {
-        return new BoardEntryConfirmationServiceImpl(entries, tournaments, transactions, workflow);
+            TournamentRepository tournaments, TransactionalManager transactions, BoardEntryWorkflow workflow,
+            TournamentScoring scoring) {
+        return new BoardEntryConfirmationServiceImpl(entries, tournaments, transactions, workflow, scoring);
     }
 
     @Bean
@@ -75,6 +77,17 @@ public class ServiceConfig {
     }
 
     @Bean
+    public TournamentSettingsService tournamentSettingsService(CurrentTournamentManager current,
+            TournamentSettingsRepository repository, TransactionalManager transactions) {
+        return new TournamentSettingsServiceImpl(current, repository, transactions);
+    }
+
+    @Bean
+    public TournamentScoring tournamentScoring(TournamentSettingsRepository repository) {
+        return new TournamentScoring(repository);
+    }
+
+    @Bean
     public CurrentTournamentManager currentTournamentManager(UserRepository userRepository, CurrentTournamentRepository currentTournamentRepository, TournamentRepository tournamentRepository) {
         return new CurrentTournamentManager(userRepository, currentTournamentRepository, tournamentRepository);
     }
@@ -91,8 +104,8 @@ public class ServiceConfig {
 
     @Bean
     public BoardProtocolService boardProtocolService(CurrentTournamentManager current, BoardRepository boards,
-            BoardEntryRepository entries, TournamentNodeRepository nodes, TransactionalManager transactions) {
-        return new BoardProtocolServiceImpl(current, boards, entries, nodes, transactions);
+            BoardEntryRepository entries, TournamentNodeRepository nodes, TransactionalManager transactions, TournamentScoring scoring) {
+        return new BoardProtocolServiceImpl(current, boards, entries, nodes, transactions, scoring);
     }
 
     @Bean
@@ -128,12 +141,14 @@ public class ServiceConfig {
     }
 
     @Bean
-    public TournamentResultService tournamentResultService(BoardEntryRepository boardEntryRepository, BoardRepository boardRepository, CurrentTournamentManager manager, PairRepository pairRepository) {
+    public TournamentResultService tournamentResultService(BoardEntryRepository boardEntryRepository, BoardRepository boardRepository,
+            CurrentTournamentManager manager, PairRepository pairRepository, TournamentScoring scoring) {
         return new TournamentResultServiceImpl(
                 manager,
                 boardEntryRepository,
                 boardRepository,
-                pairRepository
+                pairRepository,
+                scoring
         );
     }
 
@@ -176,12 +191,13 @@ public class ServiceConfig {
 
     @Bean
     public BoardEntryManager boardEntryManager(CurrentTournamentManager currentTournamentManager, BoardEntryRepository boardEntryRepository,
-                                               BoardRepository boardRepository, BoardEntryWorkflow workflow) {
+                                               BoardRepository boardRepository, BoardEntryWorkflow workflow, TournamentScoring scoring) {
         return new BoardEntryManager(
                 currentTournamentManager,
                 boardEntryRepository,
                 boardRepository,
-                workflow
+                workflow,
+                scoring
         );
     }
 

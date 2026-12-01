@@ -38,10 +38,11 @@ public class TelegramCommandMenu {
     private static final List<TelegramCommand> ADMIN_COMMANDS = List.of(TelegramCommand.REGISTER_USER, TelegramCommand.LINK_TG);
     private static final List<TelegramCommand> COMMAND_ORDER = List.of(TelegramCommand.ADD_TOURNAMENT_ENTRY, TelegramCommand.FIX, TelegramCommand.VIEW_BOARD, TelegramCommand.HAND,
             TelegramCommand.HAND_ID, TelegramCommand.CLEAR_DEAL, TelegramCommand.MINIMAX, TelegramCommand.NEXT_ROUND, TelegramCommand.MOVEMENT_CARD,
-            TelegramCommand.ADD_TOURNAMENT_ENTRY_BY_TD, TelegramCommand.TOURNAMENT_RESULTS, TelegramCommand.EXTENDED_RESULTS, TelegramCommand.HELP, TelegramCommand.SETTINGS);
+            TelegramCommand.ADD_TOURNAMENT_ENTRY_BY_TD, TelegramCommand.TOURNAMENT_RESULTS, TelegramCommand.HELP,
+            TelegramCommand.SETTINGS, TelegramCommand.TOURNAMENT_SETTINGS);
     private static final List<TelegramCommand> DIRECTOR_COMMANDS = List.of(TelegramCommand.ADD_TD, TelegramCommand.ADD_TOURNAMENT_ENTRY_BY_TD, TelegramCommand.ADD_TOURNAMENT_PAIR,
             TelegramCommand.MOVEMENT_CARD_BY_TD, TelegramCommand.FINISH_TOURNAMENT, TelegramCommand.PRELIMINARY_RESULTS, TelegramCommand.REMOVE_PLAYER, TelegramCommand.START_TOURNAMENT,
-            TelegramCommand.TOURNAMENT_RESULTS, TelegramCommand.EXTENDED_RESULTS);
+            TelegramCommand.TOURNAMENT_RESULTS);
     private final UserIdentityService identities;
     private final TelegramAdminAccess admins;
     private final Set<ExternalIdentity> adminUsers = ConcurrentHashMap.newKeySet();
@@ -151,13 +152,13 @@ public class TelegramCommandMenu {
             names.addAll(DIRECTOR_COMMANDS);
         }
         if (resultsAvailable(player) || resultsAvailable(director)) {
-            names.addAll(List.of(TelegramCommand.TOURNAMENT_RESULTS, TelegramCommand.EXTENDED_RESULTS));
+            names.add(TelegramCommand.TOURNAMENT_RESULTS);
         }
         if (director != null && director.withMovement()
                 && (director.status() == TournamentStatus.STARTED || director.status() == TournamentStatus.PRELIMINARY_RESULTS)) {
             names.add(TelegramCommand.REMOVE_ENTRY);
         }
-        if (director != null) names.add(TelegramCommand.ADD_PBN);
+        if (director != null) names.addAll(List.of(TelegramCommand.ADD_PBN, TelegramCommand.TOURNAMENT_SETTINGS));
         return names.stream().sorted(Comparator.comparingInt(name -> {
             int index = COMMAND_ORDER.indexOf(name);
             return index < 0 ? COMMAND_ORDER.size() : index;

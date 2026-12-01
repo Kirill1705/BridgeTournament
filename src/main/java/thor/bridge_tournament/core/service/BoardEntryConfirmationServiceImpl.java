@@ -3,6 +3,7 @@ package thor.bridge_tournament.core.service;
 import lombok.RequiredArgsConstructor;
 import thor.bridge_tournament.core.domain.BoardEntryResults;
 import thor.bridge_tournament.core.domain.BoardEntryWorkflow;
+import thor.bridge_tournament.core.domain.TournamentScoring;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 import thor.bridge_tournament.core.domain.board.BoardEntry;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
@@ -27,6 +28,7 @@ public class BoardEntryConfirmationServiceImpl implements BoardEntryConfirmation
     private final TournamentRepository tournaments;
     private final TransactionalManager transactions;
     private final BoardEntryWorkflow workflow;
+    private final TournamentScoring scoring;
 
     @Override
     public BoardEntryConfirmationOutcome confirm(UUID userId, UUID entryId, int revision) {
@@ -72,7 +74,7 @@ public class BoardEntryConfirmationServiceImpl implements BoardEntryConfirmation
             entries.save(dto);
             List<BoardEntryDto> protocol = entries.findByTournamentId(tournament.getUuid()).stream()
                     .filter(row -> row.board().id().equals(dto.board().id())).toList();
-            PairBoardResult result = BoardEntryResults.calculate(dto, protocol, tournament.getCountType().createCalculator(),
+            PairBoardResult result = BoardEntryResults.calculate(dto, protocol, scoring.createCalculator(tournament),
                     tournament.getCountType().getFormatStandardName());
             workflow.afterApproved(result);
             return BoardEntryConfirmationOutcome.APPROVED;

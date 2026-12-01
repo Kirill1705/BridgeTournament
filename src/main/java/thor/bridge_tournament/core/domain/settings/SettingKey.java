@@ -8,7 +8,8 @@ public enum SettingKey {
     REQUEST_RESULT_CONFIRMATION,
     NOTIFY_OWN_BOARD_RESULTS,
     NOTIFY_TOURNAMENT_STATUS,
-    SHOW_OWN_PAIR_POINTS;
+    SHOW_OWN_PAIR_POINTS,
+    IMP_TRIM_FRACTION;
 
     public static SettingKey fromString(String key) {
         if (key != null) {

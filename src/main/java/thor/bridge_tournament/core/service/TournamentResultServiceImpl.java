@@ -5,6 +5,7 @@ import thor.bridge_tournament.core.domain.BoardEntryResults;
 import thor.bridge_tournament.core.domain.board.BoardEntry;
 import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
+import thor.bridge_tournament.core.domain.TournamentScoring;
 import thor.bridge_tournament.core.domain.tournament.PairWithResult;
 import thor.bridge_tournament.core.domain.tournament.MasterPointsCalculator;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
@@ -29,6 +30,7 @@ import thor.bridge_tournament.core.port.output.repository.PairRepository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -40,6 +42,7 @@ public class TournamentResultServiceImpl implements TournamentResultService {
     private final BoardEntryRepository boardEntryRepository;
     private final BoardRepository boardRepository;
     private final PairRepository pairRepository;
+    private final TournamentScoring scoring;
 
     @Override
     public List<PairTournamentResultDto> getRanks(UUID userId) {
@@ -49,29 +52,28 @@ public class TournamentResultServiceImpl implements TournamentResultService {
     @Override
     public TournamentResultsDto getResults(UUID userId) {
         Tournament tournament = getCurrentTournament(userId);
-        Map<BoardEntry, Double> results = calculate(tournament);
-        return getResults(tournament, results, results.isEmpty() ? List.of() : participants(tournament));
+        CountType countType = tournament.getCountType();
+        Map<BoardEntry, Double> results = calculate(tournament, countType);
+        return getResults(tournament, countType, results, results.isEmpty() ? List.of() : participants(tournament));
     }
 
     @Override
-    public TournamentReportDto getReport(UUID userId, boolean extended) {
+    public TournamentReportDto getReport(UUID userId, Optional<CountType> scoringOverride) {
         Tournament tournament = getCurrentTournament(userId);
-        Map<BoardEntry, Double> calculated = calculate(tournament);
-        List<PairDto> participants = calculated.isEmpty() ? List.<PairDto>of() : participants(tournament);
-        TournamentResultsDto results = getResults(tournament, calculated, participants);
+        CountType countType = scoringOverride.orElseGet(tournament::getCountType);
+        Map<BoardEntry, Double> calculated = calculate(tournament, countType);
+        List<PairDto> participants = calculated.isEmpty() ? List.of() : participants(tournament);
+        TournamentResultsDto results = getResults(tournament, countType, calculated, participants);
         Map<BoardEntryDto, Double> entries = entryDtos(calculated);
-        UUID ownPairId = participants.stream().filter(pair -> pair.firstPlayer().id().equals(userId) || pair.secondPlayer().id().equals(userId))
-                .map(PairDto::id).findFirst().orElse(null);
-        List<PairDto> selected = results.ranks().stream().map(PairTournamentResultDto::pair)
-                .filter(pair -> extended || pair.id().equals(ownPairId))
-                .toList();
+        List<PairDto> rankedPairs = results.ranks().stream().map(PairTournamentResultDto::pair).toList();
         List<BoardDto> playedBoards = entries.keySet().stream().map(BoardEntryDto::board).distinct().toList();
-        return new TournamentReportDto(results, protocols(playedBoards, entries, tournament.getCountType().getFormatStandardName()),
-                personalResults(results, entries, selected));
+        return new TournamentReportDto(results, protocols(playedBoards, entries, countType.getFormatStandardName()),
+                personalResults(results, entries, rankedPairs));
     }
 
-    private TournamentResultsDto getResults(Tournament tournament, Map<BoardEntry, Double> results, List<PairDto> participants) {
-        List<PairWithResult> tournamentResults = tournament.getCountType().createTournamentCalculator().calculate(results).stream()
+    private TournamentResultsDto getResults(Tournament tournament, CountType countType, Map<BoardEntry, Double> results,
+                                            List<PairDto> participants) {
+        List<PairWithResult> tournamentResults = countType.createTournamentCalculator().calculate(results).stream()
                 .sorted(Comparator.comparingDouble(PairWithResult::result).reversed().thenComparing(pair -> pair.pair().id())).toList();
         Map<UUID, Integer> masterPoints = Map.of();
         if (!tournamentResults.isEmpty()) {
@@ -90,19 +92,20 @@ public class TournamentResultServiceImpl implements TournamentResultService {
                     rank,
                     pair.pair(),
                     pair.result(),
-                    tournament.getCountType().getFormatStandardName(),
+                    countType.getFormatStandardName(),
                     masterPoints.getOrDefault(pair.pair().id(), 0)
             ));
             previousPoints = pair.result();
         }
-        return new TournamentResultsDto(TournamentMapper.toDto(tournament), extendedResults);
+        return new TournamentResultsDto(TournamentMapper.toDto(tournament, countType), extendedResults);
     }
 
     @Override
     public List<TournamentProtocolDto> getProtocols(UUID userId) {
         Tournament tournament = getCurrentTournament(userId);
+        CountType countType = tournament.getCountType();
         List<BoardDto> boards = boardRepository.getBoardsForTournament(tournament.getUuid());
-        return protocols(boards, entryDtos(calculate(tournament)), tournament.getCountType().getFormatStandardName());
+        return protocols(boards, entryDtos(calculate(tournament, countType)), countType.getFormatStandardName());
     }
 
     private List<TournamentProtocolDto> protocols(List<BoardDto> boards, Map<BoardEntryDto, Double> results, String countType) {
@@ -136,8 +139,9 @@ public class TournamentResultServiceImpl implements TournamentResultService {
         PairDto pair = participants.stream().filter(candidate -> candidate.firstPlayer().id().equals(playerId)
                 || candidate.secondPlayer().id().equals(playerId)).findFirst()
                 .orElseThrow(() -> new DomainValidationException("Игрок не состоит в паре выбранного турнира"));
-        Map<BoardEntry, Double> results = calculate(tournament);
-        return personalResults(getResults(tournament, results, participants), entryDtos(results), List.of(pair)).getFirst();
+        CountType countType = tournament.getCountType();
+        Map<BoardEntry, Double> results = calculate(tournament, countType);
+        return personalResults(getResults(tournament, countType, results, participants), entryDtos(results), List.of(pair)).getFirst();
     }
 
     private Map<BoardEntryDto, Double> entryDtos(Map<BoardEntry, Double> results) {
@@ -148,14 +152,14 @@ public class TournamentResultServiceImpl implements TournamentResultService {
                                                               List<PairDto> selected) {
         Map<UUID, List<PersonalTournamentResultsDto.BoardResult>> rows = new HashMap<>();
         selected.forEach(pair -> rows.put(pair.id(), new ArrayList<>()));
-        boolean matchPoints = CountType.valueOf(results.tournament().countType()) == CountType.MP;
+        CountType countType = CountType.valueOf(results.tournament().countType());
         for (Map.Entry<BoardEntryDto, Double> value : entries.entrySet()) {
             BoardEntryDto entry = value.getKey();
             if (rows.containsKey(entry.ns().id())) {
                 rows.get(entry.ns().id()).add(new PersonalTournamentResultsDto.BoardResult(entry, PairSide.NS, entry.ew(), value.getValue()));
             }
             if (rows.containsKey(entry.ew().id())) {
-                double points = matchPoints ? 100d - value.getValue() : -value.getValue();
+                double points = countType.opponentPoints(value.getValue());
                 rows.get(entry.ew().id()).add(new PersonalTournamentResultsDto.BoardResult(entry, PairSide.EW, entry.ns(), points));
             }
         }
@@ -170,9 +174,9 @@ public class TournamentResultServiceImpl implements TournamentResultService {
         return pairRepository.filterByIds(currentTournamentManager.getTournamentRepository().getAllPairs(tournament.getUuid()));
     }
 
-    private Map<BoardEntry, Double> calculate(Tournament tournament) {
+    private Map<BoardEntry, Double> calculate(Tournament tournament, CountType countType) {
         List<BoardEntry> entries = boardEntryRepository.findByTournamentId(tournament.getUuid()).stream().map(BoardEntryMapper::fromDto).toList();
-        return tournament.getCountType().createCalculator().calculate(entries);
+        return scoring.createCalculator(tournament.getUuid(), countType).calculate(entries);
     }
 
     private Tournament getCurrentTournament(UUID userId) {

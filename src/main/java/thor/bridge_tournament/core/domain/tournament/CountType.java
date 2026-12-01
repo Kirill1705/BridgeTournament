@@ -1,13 +1,17 @@
 package thor.bridge_tournament.core.domain.tournament;
 
-import org.apache.commons.lang3.NotImplementedException;
+import thor.bridge_tournament.core.domain.settings.TournamentSettings;
 
 public enum CountType {
     MEDIAN_IMPS,
     MP;
     public BoardCalculator createCalculator() {
+        return createCalculator(TournamentSettings.IMP_TRIM.defaultValue());
+    }
+
+    public BoardCalculator createCalculator(double impTrimFraction) {
         return switch (this) {
-            case MEDIAN_IMPS -> new MedianImpsCalculator(0.1, ImpTranslationScale.createDefault());
+            case MEDIAN_IMPS -> new MedianImpsCalculator(impTrimFraction, ImpTranslationScale.createDefault());
             case MP -> new MpBoardCalculator();
         };
     }
@@ -16,6 +20,13 @@ public enum CountType {
         return switch (this) {
             case MEDIAN_IMPS -> new ImpTournamentCalculator();
             case MP -> new MpTournamentCalculator();
+        };
+    }
+
+    public double opponentPoints(double points) {
+        return switch (this) {
+            case MEDIAN_IMPS -> -points;
+            case MP -> 100d - points;
         };
     }
 

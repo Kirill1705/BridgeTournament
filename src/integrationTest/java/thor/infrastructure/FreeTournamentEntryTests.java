@@ -305,7 +305,7 @@ public class FreeTournamentEntryTests {
             }
             assertEquals(1, successful);
         }
-        expectStatusMessage(recipients, "предварительные результаты", "/tournamentresults", "/extendedresults");
+        expectStatusMessage(recipients, "предварительные результаты", "/tournamentresults");
         assertThrows(IllegalStateException.class, () -> transactions.executeTransactional(() -> {
             tournaments.finishTournament(td);
             throw new IllegalStateException("rollback");

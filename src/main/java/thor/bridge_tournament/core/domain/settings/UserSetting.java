@@ -1,6 +1,6 @@
 package thor.bridge_tournament.core.domain.settings;
 
-public sealed interface UserSetting<T> permits BooleanUserSetting, EnumUserSetting {
+public sealed interface UserSetting<T> permits BooleanUserSetting, EnumUserSetting, PercentageSetting {
     SettingKey key();
 
     String title();

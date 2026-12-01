@@ -44,8 +44,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 public class TelegramCommandMenuTests {
-    private static final List<String> DIRECTOR = List.of("viewboard", "hand", "handid", "cleardeal", "minimax", "addtournamententrybytd", "tournamentresults", "extendedresults",
-            "help", "settings", "addtd", "addtournamentpair", "movementcardbytd", "finishtournament", "preliminaryresults",
+    private static final List<String> DIRECTOR = List.of("viewboard", "hand", "handid", "cleardeal", "minimax", "addtournamententrybytd", "tournamentresults",
+            "help", "settings", "tournamentsettings", "addtd", "addtournamentpair", "movementcardbytd", "finishtournament", "preliminaryresults",
             "removeplayer", "starttournament", "addpbn");
     private static final List<String> IDLE = List.of("viewboard", "hand", "handid", "cleardeal", "minimax", "help", "settings", "joinwithoutpartner", "join", "create");
     private static final long PLAYER_ID = 5_000_000_001L;
@@ -147,7 +147,7 @@ public class TelegramCommandMenuTests {
     @ParameterizedTest
     @CsvSource({"PRELIMINARY_RESULTS, true", "PRELIMINARY_RESULTS, false", "FINISHED, true", "FINISHED, false"})
     public void publishedPlayerResultsAreCombinedWithIdleCommands(TournamentStatus status, boolean movement) {
-        var expected = new ArrayList<>(List.of("viewboard", "hand", "handid", "cleardeal", "minimax", "tournamentresults", "extendedresults", "help", "settings", "joinwithoutpartner", "join", "create"));
+        var expected = new ArrayList<>(List.of("viewboard", "hand", "handid", "cleardeal", "minimax", "tournamentresults", "help", "settings", "joinwithoutpartner", "join", "create"));
         if (status == TournamentStatus.PRELIMINARY_RESULTS) {
             expected.addFirst("fix");
             expected.addFirst("addtournamententry");
@@ -176,7 +176,7 @@ public class TelegramCommandMenuTests {
     public void finishedPlayerCanJoinOrCreateAnotherTournamentRegardlessOfDirectorStatus(TournamentStatus directorStatus) {
         List<String> names = commandNames(context(tournament(TournamentStatus.FINISHED, true), tournament(directorStatus, false)));
         assertTrue(names.containsAll(IDLE));
-        assertTrue(names.containsAll(List.of("tournamentresults", "extendedresults", "addpbn")));
+        assertTrue(names.containsAll(List.of("tournamentresults", "tournamentsettings", "addpbn")));
         assertFalse(names.contains("addtournamententry"));
         assertFalse(names.contains("leave"));
         if (directorStatus != TournamentStatus.FINISHED) {
@@ -206,7 +206,7 @@ public class TelegramCommandMenuTests {
 
     @Test
     public void finishedDirectorRoleDoesNotHideAnActivePlayerRoleAndItsResults() {
-        assertEquals(List.of("addtournamententry", "fix", "viewboard", "hand", "handid", "cleardeal", "minimax", "tournamentresults", "extendedresults", "help", "settings", "leave", "addpbn"),
+        assertEquals(List.of("addtournamententry", "fix", "viewboard", "hand", "handid", "cleardeal", "minimax", "tournamentresults", "help", "settings", "tournamentsettings", "leave", "addpbn"),
                 commandNames(context(tournament(TournamentStatus.STARTED, false), tournament(TournamentStatus.FINISHED, false))));
         var expected = new ArrayList<>(DIRECTOR);
         expected.addFirst("fix");
@@ -293,7 +293,7 @@ public class TelegramCommandMenuTests {
             verify(clients.constructed().getFirst(), times(4)).execute(requests.capture());
             SetMyCommands last = requests.getAllValues().getLast();
             assertEquals("100", assertInstanceOf(BotCommandScopeChat.class, last.getScope()).getChatId());
-            assertEquals(List.of("addtournamententry", "fix", "viewboard", "hand", "handid", "cleardeal", "minimax", "tournamentresults", "extendedresults", "help", "settings", "joinwithoutpartner", "join", "create"), names(last));
+            assertEquals(List.of("addtournamententry", "fix", "viewboard", "hand", "handid", "cleardeal", "minimax", "tournamentresults", "help", "settings", "joinwithoutpartner", "join", "create"), names(last));
             verify(identities, times(1)).getTournamentContexts(argThat(requested -> requested.size() == 2));
         }
     }

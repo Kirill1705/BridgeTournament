@@ -54,7 +54,6 @@ public class TournamentStatusNotificationsTests {
             case STARTED -> assertTrue(text.getValue().contains("/addtournamententry"));
             case PRELIMINARY_RESULTS -> {
                 assertTrue(text.getValue().contains("/tournamentresults"));
-                assertTrue(text.getValue().contains("/extendedresults"));
             }
             case FINISHED -> assertTrue(text.getValue().contains("Ввод и коррекция результатов завершены"));
             default -> fail();

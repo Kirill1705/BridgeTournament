@@ -3,6 +3,7 @@ package thor.bridge_tournament.core.domain.tournament;
 import thor.bridge_tournament.core.domain.board.BoardEntry;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 
+import java.math.BigDecimal;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -12,7 +13,7 @@ public class MedianImpsCalculator implements BoardCalculator {
     private final ImpTranslationScale translationScale;
 
     public MedianImpsCalculator(double throwAway, ImpTranslationScale translationScale) {
-        if (throwAway < 0 || throwAway >= 0.5) {
+        if (!Double.isFinite(throwAway) || throwAway < 0 || throwAway >= 0.5) {
             throw new DomainValidationException("The value for ignoring unusual results should be between 0 and 0.5");
         }
         this.throwAway = throwAway;
@@ -51,7 +52,7 @@ public class MedianImpsCalculator implements BoardCalculator {
         List<BoardEntry> realEntries = entries.stream()
                 .sorted(Comparator.comparingInt(BoardEntry::getPoints))
                 .toList();
-        int throwCount = (int) (realEntries.size() * throwAway);
+        int throwCount = BigDecimal.valueOf(throwAway).multiply(BigDecimal.valueOf(realEntries.size())).intValue();
         int count = realEntries.size() - throwCount * 2;
         int sum = 0;
         for (int i = throwCount; i < realEntries.size() - throwCount; i++) {

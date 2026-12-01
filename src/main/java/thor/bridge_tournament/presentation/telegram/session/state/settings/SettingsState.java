@@ -10,8 +10,9 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.settings.BooleanUserSetting;
 import thor.bridge_tournament.core.domain.settings.EnumUserSetting;
+import thor.bridge_tournament.core.domain.settings.PercentageSetting;
 import thor.bridge_tournament.core.domain.settings.UserSetting;
-import thor.bridge_tournament.core.port.input.UserSettingsService;
+import thor.bridge_tournament.core.port.input.SettingsEditor;
 import thor.bridge_tournament.presentation.telegram.session.SessionWithState;
 import thor.bridge_tournament.presentation.telegram.session.state.SessionState;
 
@@ -22,14 +23,12 @@ import java.util.UUID;
 public class SettingsState implements SessionState<SettingsData> {
     private enum Step { SELECT, REVIEW, VALUE }
 
-    private final UserSettingsService service;
-    private final UUID userId;
+    private final SettingsEditor editor;
     private Step step = Step.SELECT;
     private String token = newToken();
 
-    public SettingsState(UserSettingsService service, UUID userId) {
-        this.service = service;
-        this.userId = userId;
+    public SettingsState(SettingsEditor editor) {
+        this.editor = editor;
     }
 
     @Override
@@ -49,6 +48,10 @@ public class SettingsState implements SessionState<SettingsData> {
                 rows.add(new InlineKeyboardRow(button("Изменить", "change"), button("Оставить", "keep")));
             }
             case VALUE -> {
+                if (data.getSelected().setting() instanceof PercentageSetting percentage) {
+                    text = "Новое значение настройки «" + percentage.title() + "».\n" + percentage.inputHint();
+                    break;
+                }
                 text = "Выберите новое значение настройки «" + data.getSelected().setting().title() + "».";
                 List<String> values = values(data);
                 for (int index = 0; index < values.size(); index++) {
@@ -59,14 +62,24 @@ public class SettingsState implements SessionState<SettingsData> {
             }
             default -> throw new IllegalStateException("Unknown settings step");
         }
-        client.execute(SendMessage.builder().chatId(chatId).text(text)
-                .replyMarkup(InlineKeyboardMarkup.builder().keyboard(rows).build()).build());
+        SendMessage message = SendMessage.builder().chatId(chatId).text(text).build();
+        if (!rows.isEmpty()) message.setReplyMarkup(InlineKeyboardMarkup.builder().keyboard(rows).build());
+        client.execute(message);
     }
 
     @Override
     public boolean handle(Update update, TelegramClient client, SessionWithState<SettingsData> session) throws TelegramApiException {
         if (!update.hasCallbackQuery()) {
-            return session.getData().isComplete();
+            SettingsData data = session.getData();
+            if (data.isComplete()) return true;
+            if (step == Step.VALUE && data.getSelected().setting() instanceof PercentageSetting percentage
+                    && update.hasMessage() && update.getMessage().hasText()) {
+                String input = update.getMessage().getText();
+                percentage.parseInput(input);
+                data.setValue(input);
+                return true;
+            }
+            return false;
         }
         client.execute(AnswerCallbackQuery.builder().callbackQueryId(update.getCallbackQuery().getId()).build());
         SettingsData data = session.getData();
@@ -83,7 +96,7 @@ public class SettingsState implements SessionState<SettingsData> {
                 int index = index(action, "select:", data.getSettings().size());
                 if (index >= 0) {
                     UserSetting<?> setting = data.getSettings().get(index);
-                    data.setSelected(service.getSetting(userId, setting.key().name()));
+                    data.setSelected(editor.getSetting(setting.key().name()));
                     step = Step.REVIEW;
                     token = newToken();
                 }
@@ -114,6 +127,7 @@ public class SettingsState implements SessionState<SettingsData> {
         return switch (data.getSelected().setting()) {
             case BooleanUserSetting ignored -> List.of("true", "false");
             case EnumUserSetting<?> setting -> setting.options().stream().map(Enum::name).toList();
+            case PercentageSetting ignored -> List.of();
         };
     }
 
@@ -121,6 +135,7 @@ public class SettingsState implements SessionState<SettingsData> {
         return switch (value) {
             case Boolean flag -> flag ? "Да" : "Нет";
             case Enum<?> option -> option.name();
+            case Double fraction -> PercentageSetting.format(fraction);
             default -> throw new IllegalArgumentException("Unsupported setting value");
         };
     }

@@ -24,4 +24,10 @@ public class UserSettingJsonCodecTests {
     public void enumStorageRequiresAStringContainingAKnownConstant(String json) {
         assertThrows(IllegalStateException.class, () -> codec.decode(mode, json));
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"0.1\"", "true", "null", "0.5", "-0.01", "1e1000"})
+    public void percentageStorageRequiresANumericFractionWithinItsRange(String json) {
+        assertThrows(IllegalStateException.class, () -> codec.decode(TournamentSettings.IMP_TRIM, json));
+    }
 }
