@@ -39,10 +39,17 @@ services:
       TELEGRAM_ADMIN_USERNAMES: ${TELEGRAM_ADMIN_USERNAMES:-thor1705}
       HAND_RECOGNITION_URL: ${HAND_RECOGNITION_URL-http://hand-recognition:8080/recognize}
       HAND_RECOGNITION_ATTENTION_THRESHOLD: "${HAND_RECOGNITION_ATTENTION_THRESHOLD:-0.85}"
+      HAND_RECOGNITION_ARCHIVE_DIR: /var/lib/bridge/hand-photos
       DOUBLE_DUMMY_DISABLED: ${DOUBLE_DUMMY_DISABLED:-false}
       DDS_TT_KIND: ${DDS_TT_KIND:-small}
       DDS_TT_DEFAULT_MB: ${DDS_TT_DEFAULT_MB:-8}
       DDS_TT_LIMIT_MB: ${DDS_TT_LIMIT_MB:-32}
+    volumes:
+      - type: bind
+        source: ./.local/hand-photo-archive
+        target: /var/lib/bridge/hand-photos
+        bind:
+          create_host_path: false
 
   hand-recognition:
     profiles: [hand-recognition]

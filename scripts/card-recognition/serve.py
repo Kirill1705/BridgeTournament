@@ -1,6 +1,7 @@
 """Serve the trained corner model over a private HTTP connection."""
 
 import argparse
+import hashlib
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from io import BytesIO
@@ -26,6 +27,7 @@ CONFIDENCE_THRESHOLD = .65
 REQUEST_ID_HEADER = 'X-Request-ID'
 RESULT_HEADER = 'X-Recognition-Result'
 CARD_COUNT_HEADER = 'X-Recognized-Card-Count'
+DIAGNOSTICS_HEADER = 'X-Recognition-Diagnostics'
 JSON_TYPE = 'application/json'
 LOGGER = logging.getLogger('hand-recognition')
 
@@ -38,7 +40,7 @@ def score_list(scored_cards):
     return ','.join(f'{card}={score:.4f}' for card, score in scored_cards) or '-'
 
 
-def recognize(detector, photo, request_id):
+def recognize(detector, photo, request_id, model_sha256=None):
     decode_started = perf_counter()
     with Image.open(BytesIO(photo)) as source:
         if source.width * source.height > MAX_IMAGE_PIXELS:
@@ -68,17 +70,30 @@ def recognize(detector, photo, request_id):
                 'above_threshold=%s selected=%s overflow=%s below_threshold=%s', request_id, ms_since(inference_started),
                 len(detections), len(scores), len(candidates), score_list(candidates[:HAND_SIZE]),
                 score_list(candidates[HAND_SIZE:]), score_list(ranked[len(candidates):]))
-    if len(candidates) < HAND_SIZE:
-        return None, 'fewer_than_thirteen', len(candidates)
     confidence = dict(candidates[:HAND_SIZE])
+    diagnostic = {}
+    if model_sha256 is not None:
+        diagnostic['diagnostics'] = {
+            'model_sha256': model_sha256,
+            'image_width': image.shape[1],
+            'image_height': image.shape[0],
+            'box_format': 'xywh',
+            'threshold': CONFIDENCE_THRESHOLD,
+            'detection_floor': MIN_DETECTION_SCORE,
+            'selected': list(confidence),
+            'detections': detections,
+        }
+    if len(candidates) < HAND_SIZE:
+        return diagnostic or None, 'fewer_than_thirteen', len(candidates)
     hand = '.'.join(''.join(rank for rank in reversed(RANKS) if rank + suit in confidence) for suit in SUITS)
-    return {'hand': hand, 'confidence': confidence}, 'recognized', None
+    return {'hand': hand, 'confidence': confidence, **diagnostic}, 'recognized', None
 
 
 class RecognitionServer(HTTPServer):
-    def __init__(self, address, detector):
+    def __init__(self, address, detector, model_sha256=None):
         super().__init__(address, RequestHandler)
         self.detector = detector
+        self.model_sha256 = model_sha256
 
     def get_request(self):
         connection, address = super().get_request()
@@ -111,7 +126,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                 LOGGER.warning('request_id=%s phase=http expected_bytes=%s received_bytes=%s', request_id, length, len(photo))
                 self.complete(request_id, started, HTTPStatus.UNPROCESSABLE_ENTITY, 'truncated_body')
                 return
-            result, reason, card_count = recognize(self.server.detector, photo, request_id)
+            wants_diagnostics = self.headers.get(DIAGNOSTICS_HEADER) == '1' and self.headers.get('Accept') == JSON_TYPE
+            model_sha256 = self.server.model_sha256 if wants_diagnostics else None
+            result, reason, card_count = recognize(self.server.detector, photo, request_id, model_sha256)
         except (Image.DecompressionBombError, OSError) as error:
             LOGGER.warning('request_id=%s phase=input error=%s', request_id, type(error).__name__)
             self.complete(request_id, started, HTTPStatus.UNPROCESSABLE_ENTITY, 'invalid_image')
@@ -120,7 +137,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             LOGGER.exception('request_id=%s phase=inference error=onnx_failed', request_id)
             self.complete(request_id, started, HTTPStatus.INTERNAL_SERVER_ERROR, 'onnx_failed')
             return
-        if result is None:
+        if card_count is not None and result is not None:
+            self.complete(request_id, started, HTTPStatus.UNPROCESSABLE_ENTITY, reason,
+                          json.dumps(result, allow_nan=False).encode('ascii'), JSON_TYPE, card_count)
+        elif result is None:
             self.complete(request_id, started, HTTPStatus.UNPROCESSABLE_ENTITY, reason, card_count=card_count)
         elif self.headers.get('Accept') == JSON_TYPE:
             self.complete(request_id, started, HTTPStatus.OK, reason,
@@ -164,8 +184,10 @@ def main():
     started = perf_counter()
     LOGGER.info('Loading ONNX model=%s bytes=%s threads=%s threshold=%.2f',
                 model.name, model.stat().st_size, args.threads, CONFIDENCE_THRESHOLD)
+    with model.open('rb') as source:
+        model_sha256 = hashlib.file_digest(source, 'sha256').hexdigest()
     detector = YoloDetector(args.model, args.threads, reuse_buffers=False)
-    with RecognitionServer((args.host, args.port), detector) as server:
+    with RecognitionServer((args.host, args.port), detector, model_sha256) as server:
         LOGGER.info('ONNX worker ready host=%s port=%s input=%sx%s elapsed_ms=%s',
                     args.host, server.server_port, detector.size, detector.size, ms_since(started))
         server.serve_forever()

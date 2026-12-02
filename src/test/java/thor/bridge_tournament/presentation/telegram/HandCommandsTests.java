@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.methods.GetFile;
@@ -26,6 +27,7 @@ import thor.bridge_tournament.core.port.dto.board.BoardHandResultDto;
 import thor.bridge_tournament.core.port.dto.board.DealDto;
 import thor.bridge_tournament.core.port.input.BoardDealService;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
+import thor.bridge_tournament.core.port.output.HandPhotoArchive;
 import thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler;
 import thor.bridge_tournament.presentation.telegram.handler.ClearDealHandler;
 import thor.bridge_tournament.presentation.telegram.handler.HandHandler;
@@ -198,9 +200,12 @@ public class HandCommandsTests {
         assertTrue(lastEdit().getText().contains("♠ A64\n♥ Q8\n♦ J9854\n♣ QJ6"));
         assertFalse(lastEdit().getText().contains("Особенно обратите внимание"));
         verify(service, never()).setHand(any(), any(), anyInt(), any(), any(), any());
+        verify(photos, never()).acceptCapture(anyString(), anyString());
         assertTrue(session.handleMessage(photoCallback(editButton("Верно")), client));
         verify(service).setHand(user, tournament, 1, Direction.N, "A64.Q8.J9854.QJ6", null);
-        verify(photos, times(1)).recognize(anyString(), eq("large"), eq(client));
+        ArgumentCaptor<String> requestId = ArgumentCaptor.forClass(String.class);
+        verify(photos).recognize(requestId.capture(), eq("large"), eq(client));
+        verify(photos).acceptCapture(requestId.getValue(), "A64.Q8.J9854.QJ6");
     }
 
     @ParameterizedTest
@@ -222,6 +227,10 @@ public class HandCommandsTests {
         } else {
             assertTrue(lastMessage().getText().contains("Ввод руки отменён"));
         }
+        ArgumentCaptor<String> requestId = ArgumentCaptor.forClass(String.class);
+        verify(photos).recognize(requestId.capture(), eq("large"), eq(client));
+        verify(photos).discardCapture(requestId.getValue());
+        verify(photos, never()).acceptCapture(anyString(), anyString());
     }
 
     @Test
@@ -233,8 +242,10 @@ public class HandCommandsTests {
         var body = new AtomicReference<byte[]>();
         var requestId = new AtomicReference<String>();
         var accept = new AtomicReference<String>();
+        var diagnostics = new AtomicReference<String>();
         var status = new AtomicInteger(200);
         var cardCount = new AtomicReference<String>();
+        var reason = new AtomicReference<String>();
         var response = new AtomicReference<>("""
                 {"hand":"AT64..J9854.KQJ6","confidence":{"AS":0.96,"TS":0.8,"6S":0.96,"4S":0.96,
                 "JD":0.96,"9D":0.96,"8D":0.96,"5D":0.96,"4D":0.85,"KC":0.84,"QC":0.96,"JC":0.96,"6C":0.96}}
@@ -244,20 +255,34 @@ public class HandCommandsTests {
             try (exchange) {
                 requestId.set(exchange.getRequestHeaders().getFirst("X-Request-ID"));
                 accept.set(exchange.getRequestHeaders().getFirst("Accept"));
+                diagnostics.set(exchange.getRequestHeaders().getFirst("X-Recognition-Diagnostics"));
                 body.set(exchange.getRequestBody().readAllBytes());
                 byte[] json = response.get();
                 if (cardCount.get() != null) exchange.getResponseHeaders().set("X-Recognized-Card-Count", cardCount.get());
+                if (reason.get() != null) exchange.getResponseHeaders().set("X-Recognition-Result", reason.get());
                 exchange.sendResponseHeaders(status.get(), json.length == 0 ? -1 : json.length);
                 if (json.length > 0) exchange.getResponseBody().write(json);
             }
         });
         server.start();
         try {
-            var adapter = new HandPhotos("http://127.0.0.1:" + server.getAddress().getPort() + "/recognize", .85);
+            HandPhotoArchive archive = mock(HandPhotoArchive.class);
+            HandPhotos adapter = new HandPhotos("http://127.0.0.1:" + server.getAddress().getPort() + "/recognize", .85, archive);
             assertEquals(recognizedPhoto(), adapter.recognize("test-photo", "large", client));
             assertArrayEquals(photo, body.get());
             assertEquals("test-photo", requestId.get());
             assertEquals("application/json", accept.get());
+            assertEquals("1", diagnostics.get());
+            String digest = "a".repeat(64);
+            String completeResponse = new String(response.get(), StandardCharsets.US_ASCII).strip();
+            completeResponse = completeResponse.substring(0, completeResponse.length() - 1) + """
+                    ,"diagnostics":{"model_sha256":"%s","selected":["AS","TS","6S","4S","JD","9D","8D","5D","4D",
+                    "KC","QC","JC","6C"],"detections":[{"card":"AS","score":0.96,"box":[1,2,3,4]}]}}
+                    """.formatted(digest);
+            response.set(completeResponse.getBytes(StandardCharsets.US_ASCII));
+            UUID completeId = UUID.randomUUID();
+            assertEquals(recognizedPhoto(), adapter.recognize(completeId.toString(), "large", client));
+            verify(archive).capture(eq(completeId), eq(photo), contains("\"box\":[1,2,3,4]"), eq(false));
             response.set("{\"hand\":\"AT64..J9854.KQJ6\",\"confidence\":{}}".getBytes(StandardCharsets.US_ASCII));
             assertThrows(HandPhotos.UnavailableException.class, () -> adapter.recognize("missing-scores", "large", client));
             response.set(new byte[0]);
@@ -268,6 +293,18 @@ public class HandCommandsTests {
             assertEquals(new HandPhotos.RejectedRecognition(OptionalInt.of(12)), adapter.recognize("partial", "large", client));
             cardCount.set(null);
             assertEquals(new HandPhotos.RejectedRecognition(OptionalInt.empty()), adapter.recognize("old-worker", "large", client));
+            reason.set("fewer_than_thirteen");
+            cardCount.set("1");
+            String incompleteResponse = """
+                    {"diagnostics":{"model_sha256":"%s","selected":["AS"],
+                    "detections":[{"card":"AS","score":0.96,"box":[1,2,3,4]}]}}
+                    """.formatted(digest);
+            response.set(incompleteResponse.getBytes(StandardCharsets.US_ASCII));
+            UUID incompleteId = UUID.randomUUID();
+            assertEquals(new HandPhotos.RejectedRecognition(OptionalInt.of(1)),
+                    adapter.recognize(incompleteId.toString(), "large", client));
+            verify(archive).capture(eq(incompleteId), eq(photo), contains("\"selected\":[\"AS\"]"), eq(true));
+            verifyNoMoreInteractions(archive);
         } finally {
             server.stop(0);
         }
@@ -287,6 +324,9 @@ public class HandCommandsTests {
         assertTrue(lastMessage().getText().contains("Распознано 9 из 13 карт."));
         verify(service, never()).setHand(any(), any(), anyInt(), any(), any(), any());
         assertTrue(session.handleMessage(message(HAND), client));
+        ArgumentCaptor<String> requestId = ArgumentCaptor.forClass(String.class);
+        verify(photos).recognize(requestId.capture(), eq("large"), eq(client));
+        verify(photos).acceptCapture(requestId.getValue(), HAND);
     }
 
     @Test
