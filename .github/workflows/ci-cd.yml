@@ -37,10 +37,26 @@ jobs:
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.version=$GITHUB_SHA" .
-      - name: Verify the recognition image loads the bundled model
+      - name: Verify the recognition image loads the bundled model and returns diagnostics
         run: |
-          docker run --rm --network none --entrypoint python "bridge-hand-recognition:$GITHUB_SHA" \
-            -c 'from corner_model import YoloDetector; YoloDetector("/models/hand.onnx", 1, reuse_buffers=False)'
+          docker run --rm -i --network none --entrypoint python "bridge-hand-recognition:$GITHUB_SHA" - <<'PY'
+          from io import BytesIO
+          from pathlib import Path
+          from PIL import Image
+          from corner_model import YoloDetector
+          from serve import recognize
+
+          detector = YoloDetector("/models/hand.onnx", 1, reuse_buffers=False)
+          image = BytesIO()
+          Image.new("RGB", (128, 128), "white").save(image, "JPEG")
+          digest = Path("/models/hand.onnx.sha256").read_text().split()[0]
+          result, reason, count = recognize(detector, image.getvalue(), "ci-diagnostics", digest)
+          diagnostics = result["diagnostics"]
+          assert reason == "fewer_than_thirteen" and count == len(diagnostics["selected"])
+          assert diagnostics["model_sha256"] == digest and diagnostics["box_format"] == "xywh"
+          assert (diagnostics["image_width"], diagnostics["image_height"]) == (128, 128)
+          assert isinstance(diagnostics["detections"], list)
+          PY
       - name: Export release images
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: docker image save "bridge-tournament:$GITHUB_SHA" "bridge-hand-recognition:$GITHUB_SHA" | gzip > image.tar.gz

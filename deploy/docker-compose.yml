@@ -76,6 +76,7 @@ services:
       TELEGRAM_ADMIN_USERNAMES: ${TELEGRAM_ADMIN_USERNAMES:-thor1705}
       HAND_RECOGNITION_URL: http://hand-recognition:8080/recognize
       HAND_RECOGNITION_ATTENTION_THRESHOLD: "${HAND_RECOGNITION_ATTENTION_THRESHOLD:-0.85}"
+      HAND_RECOGNITION_ARCHIVE_DIR: /var/lib/bridge/hand-photos
       DOUBLE_DUMMY_DISABLED: ${DOUBLE_DUMMY_DISABLED:-false}
       DDS_TIMEOUT_SECONDS: ${DDS_TIMEOUT_SECONDS:-10}
       DDS_TT_KIND: ${DDS_TT_KIND:-small}
@@ -83,6 +84,8 @@ services:
       DDS_TT_LIMIT_MB: ${DDS_TT_LIMIT_MB:-32}
       MALLOC_ARENA_MAX: "2"
       JDK_JAVA_OPTIONS: ${JDK_JAVA_OPTIONS:--Xms32m -Xmx80m -Xss512k -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=32m -XX:MaxMetaspaceSize=128m -XX:MaxDirectMemorySize=16m -XX:+ExitOnOutOfMemoryError}
+    volumes:
+      - hand-photo-archive:/var/lib/bridge/hand-photos
     healthcheck:
       test: ["CMD-SHELL", "test -f /tmp/bridge-ready"]
       interval: 10s
@@ -104,3 +107,4 @@ networks:
 volumes:
   pgdata:
     name: ${POSTGRES_VOLUME:-bridgetournament_vps_pgdata}
+  hand-photo-archive:

@@ -48,6 +48,7 @@ public class HandSession implements UserSession {
     private String previousHand;
     private String buttonToken = UUID.randomUUID() + ":";
     private String commandPhoto;
+    private String photoAttempt;
     private PhotoHandReview pendingPhoto;
     private PendingConflict pendingConflict;
     private boolean cancelled;
@@ -79,6 +80,7 @@ public class HandSession implements UserSession {
     @Override
     public synchronized void cancel() {
         cancelled = true;
+        discardPhotoAttempt();
     }
 
     @Override
@@ -110,6 +112,7 @@ public class HandSession implements UserSession {
                     if (photo == null) return update.getMessage().hasText()
                             && save(client, update.getMessage().getText().strip());
                 }
+                discardPhotoAttempt();
                 requestId = UUID.randomUUID().toString();
                 log.info("Hand photo request_id={} event=accepted source={} selection={} direction={} update_id={}",
                         requestId, update.hasCallbackQuery() ? "command_caption" : "photo_message",
@@ -144,6 +147,7 @@ public class HandSession implements UserSession {
             else sendConfirmation(client);
         } else if (step == Step.CONFIRM) {
             if (value.equals("no")) {
+                discardPhotoAttempt();
                 step = Step.DONE;
                 TournamentMessages.send(client, chatId, "Перезапись отменена.");
                 return true;
@@ -164,6 +168,7 @@ public class HandSession implements UserSession {
     private synchronized boolean finishRecognition(TelegramClient client, String requestId,
                                                     HandPhotos.RecognitionResult recognized) throws TelegramApiException {
         if (cancelled) {
+            photos.discardCapture(requestId);
             log.info("Hand photo request_id={} dialogue_outcome=cancelled", requestId);
             return true;
         }
@@ -171,6 +176,7 @@ public class HandSession implements UserSession {
         switch (recognized) {
             case HandPhotos.RejectedRecognition rejected -> {
                 OptionalInt count = rejected.recognizedCardCount();
+                if (count.isPresent()) photoAttempt = requestId;
                 String details = count.isPresent() ? " Распознано " + count.getAsInt() + " из 13 карт." : "";
                 log.info("Hand photo request_id={} dialogue_outcome=not_recognized recognized_cards={}", requestId, count.orElse(-1));
                 TournamentMessages.send(client, chatId, "Рука не распознана." + details
@@ -178,6 +184,7 @@ public class HandSession implements UserSession {
             }
             case HandPhotos.Recognition result -> {
                 double threshold = photos.getAttentionThreshold();
+                photoAttempt = requestId;
                 PhotoHandReview photo = new PhotoHandReview(requestId, result, threshold);
                 String nextToken = UUID.randomUUID() + ":";
                 client.execute(SendMessage.builder().chatId(chatId).text(photo.text()).replyMarkup(photo.keyboard(nextToken)).build());
@@ -206,6 +213,7 @@ public class HandSession implements UserSession {
         return switch (value) {
             case PhotoHandReview.CONFIRM -> saveRecognizedPhoto(client, photo);
             case PhotoHandReview.CANCEL -> {
+                discardPhotoAttempt();
                 pendingPhoto = null;
                 step = Step.DONE;
                 log.info("Hand photo request_id={} dialogue_outcome=cancelled", photo.requestId());
@@ -213,6 +221,7 @@ public class HandSession implements UserSession {
                 yield true;
             }
             case PhotoHandReview.RETRY -> {
+                discardPhotoAttempt();
                 log.info("Hand photo request_id={} dialogue_outcome=retry", photo.requestId());
                 sendHandPrompt(client);
                 yield false;
@@ -285,6 +294,10 @@ public class HandSession implements UserSession {
         }
         pendingConflict = null;
         step = Step.DONE;
+        if (photoAttempt != null) {
+            photos.acceptCapture(photoAttempt, hand);
+            photoAttempt = null;
+        }
         String restoration = restored ? "\nЧетвёртая рука автоматически восстановлена." : "";
         TournamentMessages.send(client, chatId, "Рука " + direction + " " + selected.label() + " сохранена." + restoration);
         return true;
@@ -308,6 +321,7 @@ public class HandSession implements UserSession {
 
     private boolean handleConflictButton(TelegramClient client, String value) throws TelegramApiException {
         if (CANCEL_CONFLICT.equals(value)) {
+            discardPhotoAttempt();
             pendingConflict = null;
             step = Step.DONE;
             TournamentMessages.send(client, chatId, "Ввод руки отменён.");
@@ -326,6 +340,12 @@ public class HandSession implements UserSession {
             sendHandPrompt(client);
             return false;
         }
+    }
+
+    private void discardPhotoAttempt() {
+        if (photoAttempt == null) return;
+        photos.discardCapture(photoAttempt);
+        photoAttempt = null;
     }
 
     private InlineKeyboardButton button(String text, String value) {
