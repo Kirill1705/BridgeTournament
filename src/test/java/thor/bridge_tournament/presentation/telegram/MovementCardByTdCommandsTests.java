@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.port.dto.UserDto;
@@ -41,7 +42,7 @@ public class MovementCardByTdCommandsTests {
         when(tournaments.getAllPlayers(td.id())).thenReturn(new TournamentPlayers(List.of(),
                 List.of(new PairDto(UUID.randomUUID(), player, user("partner")))));
         when(movements.getMovementCardByTd(td.id(), player.id())).thenReturn(List.of(
-                new PairMovementEntryDto(1, null, 3, List.of(1, 2))));
+                new PairMovementEntryDto(1, null, 3, List.of(1, 2), PairSide.EW)));
     }
 
     @Test
@@ -56,7 +57,7 @@ public class MovementCardByTdCommandsTests {
         verify(movements, never()).getMovementCard(any());
         String reply = replies().getLast().getText();
         assertTrue(reply.contains("Карточка движения пары игрока @player"));
-        assertTrue(reply.contains("Тур 1, стол 3"));
+        assertTrue(reply.contains("Тур 1, стол 3, ось EW"));
         assertTrue(reply.contains("Сдачи: 1, 2"));
     }
 

@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.movement.MovementBodyNode;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
+import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.core.domain.settings.SettingKey;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
@@ -214,7 +215,11 @@ public class OddPairMovementTests {
         for (PairDto pair : pairs) {
             List<PairMovementEntryDto> card = IntStream.rangeClosed(1, rounds).mapToObj(round -> games.stream()
                     .filter(game -> game.round() == round && (game.ns().equals(pair) || game.ew().equals(pair)))
-                    .map(game -> new PairMovementEntryDto(round, game.ns().equals(pair) ? game.ew() : game.ns(), game.table(), game.boards()))
+                    .map(game -> {
+                        boolean northSouth = game.ns().equals(pair);
+                        return new PairMovementEntryDto(round, northSouth ? game.ew() : game.ns(), game.table(),
+                                game.boards(), northSouth ? PairSide.NS : PairSide.EW);
+                    })
                     .findFirst().orElseGet(() -> PairMovementEntryDto.rest(round))).toList();
             cards.put(pair.firstPlayer().id(), card);
             cards.put(pair.secondPlayer().id(), card);
@@ -303,8 +308,9 @@ public class OddPairMovementTests {
                 PairMovementNextRoundInfo next = movements.getMovementNextRound(player.id());
                 assertNull(next.movementEntry());
                 assertEquals(List.of(2), next.dealsNotPlayed());
-                assertEquals(List.of(new PairMovementEntryDto(first.round(), pair.equals(first.ns()) ? first.ew() : first.ns(),
-                        first.table(), List.of(2))), next.withdrawnMeetings());
+                boolean northSouth = pair.equals(first.ns());
+                assertEquals(List.of(new PairMovementEntryDto(first.round(), northSouth ? first.ew() : first.ns(),
+                        first.table(), List.of(2), northSouth ? PairSide.NS : PairSide.EW)), next.withdrawnMeetings());
             }
         }
         List<BoardEntryDto> remainingEntries = results.getProtocols(td).stream().flatMap(protocol -> protocol.protocol().keySet().stream()).toList();

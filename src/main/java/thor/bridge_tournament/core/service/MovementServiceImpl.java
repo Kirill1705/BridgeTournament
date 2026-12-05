@@ -3,6 +3,7 @@ package thor.bridge_tournament.core.service;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
+import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.core.domain.movement.Movement;
 import thor.bridge_tournament.core.domain.tournament.*;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
@@ -63,12 +64,7 @@ public class MovementServiceImpl implements MovementService {
             return List.of();
         }
         Map<Integer, PairMovementEntryDto> meetings = nodes.stream()
-                .collect(Collectors.toMap(TournamentNode::round, node -> new PairMovementEntryDto(
-                        node.round(),
-                        getOpponents(node, userId),
-                        node.table(),
-                        node.boards()
-                )));
+                .collect(Collectors.toMap(TournamentNode::round, node -> movementEntry(node, userId, node.boards())));
         // Use the whole tournament: this pair can have a bye in the last round too.
         int roundsCount = tournamentGamesRepository.getRoundsCount(tournament.getUuid());
         return java.util.stream.IntStream.rangeClosed(1, roundsCount)
@@ -85,7 +81,7 @@ public class MovementServiceImpl implements MovementService {
             List<TournamentNode> nodes = tournamentGamesRepository.getAllMovementsForPlayer(userId, tournament.getUuid());
             Map<UUID, List<Integer>> withdrawn = tournamentGamesRepository.findWithdrawnUnplayedBoards(nodes.stream().map(TournamentNode::id).toList());
             List<PairMovementEntryDto> meetings = nodes.stream().filter(node -> withdrawn.containsKey(node.id()))
-                    .map(node -> new PairMovementEntryDto(node.round(), getOpponents(node, userId), node.table(), withdrawn.get(node.id())))
+                    .map(node -> movementEntry(node, userId, withdrawn.get(node.id())))
                     .toList();
             if (meetings.isEmpty()) {
                 throw new BoardEntryStateException(BoardEntryStateException.Reason.NO_UNRECORDED_BOARDS);
@@ -94,13 +90,8 @@ public class MovementServiceImpl implements MovementService {
                     .distinct().sorted().toList(), meetings);
         }
         TournamentNode node = scheduled.get();
-        PairDto opponents = getOpponents(node, userId);
-        return new PairMovementNextRoundInfo(new PairMovementEntryDto(
-                node.round(),
-                opponents,
-                node.table(),
-                node.boards()
-        ), tournamentGamesRepository.getDealsNotPlayed(node.id()));
+        return new PairMovementNextRoundInfo(movementEntry(node, userId, node.boards()),
+                tournamentGamesRepository.getDealsNotPlayed(node.id()));
     }
 
     @Override
@@ -157,11 +148,12 @@ public class MovementServiceImpl implements MovementService {
         });
     }
 
-    private PairDto getOpponents(TournamentNode node, UUID playerId) {
-        if (node.ns().firstPlayer().id().equals(playerId) || node.ns().secondPlayer().id().equals(playerId)) {
-            return node.ew();
-        }
-        return node.ns();
+    private PairMovementEntryDto movementEntry(TournamentNode node, UUID playerId, List<Integer> boards) {
+        boolean playsNorthSouth = node.ns().firstPlayer().id().equals(playerId)
+                || node.ns().secondPlayer().id().equals(playerId);
+        PairDto opponents = playsNorthSouth ? node.ew() : node.ns();
+        PairSide side = playsNorthSouth ? PairSide.NS : PairSide.EW;
+        return new PairMovementEntryDto(node.round(), opponents, node.table(), boards, side);
     }
 
 }
