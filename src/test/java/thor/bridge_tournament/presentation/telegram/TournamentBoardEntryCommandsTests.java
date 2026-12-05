@@ -101,6 +101,7 @@ public class TournamentBoardEntryCommandsTests {
     public void regularMovementBoardButtonsShowOnlyAvailableBoardsAndRecheckAfterTheScheduleChanges() throws Exception {
         UserSession session = startSession();
         String seven = TournamentCommandsTests.selectionButton(client, ":board:7");
+        assertTrue(lastEditorMessage().text().contains("Тур 2, стол 4."));
         assertTrue(lastEditorMessage().text().contains("Выберите сдачу кнопкой"));
         assertTrue(buttons().stream().anyMatch(value -> value.endsWith(":board:8")));
         assertFalse(session.handleMessage(callback(seven.replace(":board:7", ":board:9")), client));

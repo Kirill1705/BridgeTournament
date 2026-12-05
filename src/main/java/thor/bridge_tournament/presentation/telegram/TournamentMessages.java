@@ -186,12 +186,16 @@ public final class TournamentMessages {
         sendLines(client, chatId, lines);
     }
 
+    public static String movementTableLabel(PairMovementEntryDto meeting) {
+        return "Тур " + meeting.round() + ", стол " + (meeting.table() + 1);
+    }
+
     private static void addMovementLines(List<String> lines, PairMovementEntryDto meeting) {
         if (meeting.isRest()) {
             lines.add("\nТур " + meeting.round() + " — отдых. Встречи и сдач нет.");
             return;
         }
-        lines.add("\nТур " + meeting.round() + ", стол " + meeting.table() + ", ось " + meeting.pairSide());
+        lines.add("\n" + movementTableLabel(meeting) + ", ось " + meeting.pairSide());
         lines.add("Соперники: " + (meeting.opponents() == null ? "нет"
                 : user(meeting.opponents().firstPlayer()) + " — " + user(meeting.opponents().secondPlayer())));
         lines.add("Сдачи: " + boardNumbers(meeting.boards()));

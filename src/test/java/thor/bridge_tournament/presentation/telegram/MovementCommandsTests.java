@@ -44,7 +44,7 @@ public class MovementCommandsTests {
         UserIdentityService identities = mock(UserIdentityService.class);
         when(identities.resolve(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), null)).thenReturn(Optional.of(firstId));
         when(identities.resolve(new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000002"), null)).thenReturn(Optional.of(secondId));
-        PairMovementEntryDto meeting = new PairMovementEntryDto(2, opponents, 3, List.of(8, 7), PairSide.EW);
+        PairMovementEntryDto meeting = new PairMovementEntryDto(2, opponents, 0, List.of(8, 7), PairSide.EW);
         PairMovementEntryDto otherMeeting = new PairMovementEntryDto(1, null, 4, List.of(2, 1), PairSide.NS);
         when(movements.getMovementCard(firstId)).thenReturn(List.of(meeting));
         when(movements.getMovementCard(secondId)).thenReturn(List.of(otherMeeting));
@@ -61,10 +61,10 @@ public class MovementCommandsTests {
 
         List<SendMessage> replies = replies();
         assertEquals(2, replies.size());
-        assertTrue(replies.getFirst().getText().contains("Тур 2, стол 3, ось EW"));
+        assertTrue(replies.getFirst().getText().contains("Тур 2, стол 1, ось EW"));
         assertTrue(replies.getFirst().getText().contains("Анна Иванова (@opponent1) — @opponent2"));
         assertTrue(replies.getFirst().getText().contains("Сдачи: 7, 8"));
-        assertTrue(replies.getLast().getText().contains("Тур 1, стол 4, ось NS"));
+        assertTrue(replies.getLast().getText().contains("Тур 1, стол 5, ось NS"));
         assertTrue(replies.getLast().getText().contains("Соперники: нет"));
         assertTrue(replies.stream().allMatch(reply -> "100".equals(reply.getChatId()) && reply.getParseMode() == null));
         if (command.equals("movementcard")) {
@@ -95,8 +95,8 @@ public class MovementCommandsTests {
                 new PairMovementEntryDto(4, opponents, 1, List.of(8), PairSide.EW))));
         String text = replies().getFirst().getText();
         assertTrue(text.contains("Основное расписание пройдено"));
-        assertTrue(text.contains("Тур 1, стол 3, ось NS"));
-        assertTrue(text.contains("Тур 4, стол 1, ось EW"));
+        assertTrue(text.contains("Тур 1, стол 4, ось NS"));
+        assertTrue(text.contains("Тур 4, стол 2, ось EW"));
         assertTrue(text.contains("Сдачи: 2"));
         assertTrue(text.contains("Сдачи: 8"));
         assertTrue(text.contains("Соперники: Анна Иванова (@opponent1)"));
@@ -117,7 +117,7 @@ public class MovementCommandsTests {
     @Test
     public void longCardIsSortedAndSplitWithoutLosingMeetings() throws Exception {
         List<PairMovementEntryDto> card = IntStream.rangeClosed(1, 100).mapToObj(round ->
-                new PairMovementEntryDto(round, opponents, round, List.of(2 * round, 2 * round - 1), PairSide.NS)).toList().reversed();
+                new PairMovementEntryDto(round, opponents, round - 1, List.of(2 * round, 2 * round - 1), PairSide.NS)).toList().reversed();
         TournamentMessages.movementCard(client, 100L, card);
         List<SendMessage> replies = replies();
         assertTrue(replies.size() > 1);

@@ -57,7 +57,7 @@ public class MovementCardByTdCommandsTests {
         verify(movements, never()).getMovementCard(any());
         String reply = replies().getLast().getText();
         assertTrue(reply.contains("Карточка движения пары игрока @player"));
-        assertTrue(reply.contains("Тур 1, стол 3, ось EW"));
+        assertTrue(reply.contains("Тур 1, стол 4, ось EW"));
         assertTrue(reply.contains("Сдачи: 1, 2"));
     }
 
