@@ -2,6 +2,7 @@ package thor.bridge_tournament.core.port.input;
 
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentChoiceDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentTeamDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TeamBoardProtocolDto;
@@ -28,6 +29,8 @@ public interface TournamentTeamService {
     TournamentTeamDto dissolve(UUID directorId, UUID tournamentId, UUID teamId);
 
     UUID resultTournamentId(UUID userId);
+
+    List<TournamentChoiceDto> getTournamentChoices(UUID userId);
 
     TeamTournamentReportDto getReport(UUID userId, UUID tournamentId, Optional<CountType> scoringOverride);
 

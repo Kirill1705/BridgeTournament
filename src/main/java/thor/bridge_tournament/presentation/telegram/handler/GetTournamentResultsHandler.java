@@ -7,8 +7,10 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.input.TournamentResultService;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentChoiceDto;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 import thor.bridge_tournament.presentation.telegram.session.TournamentResultsSession;
+import thor.bridge_tournament.presentation.telegram.session.TournamentChoiceInput;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 import thor.bridge_tournament.presentation.telegram.TelegramCommand;
 
@@ -25,9 +27,12 @@ public class GetTournamentResultsHandler implements CommandHandler {
 
     @Override
     public Optional<UserSession> handle(Update update, TelegramClient client, UUID userId) throws TelegramApiException {
-        TournamentResultsSession session = new TournamentResultsSession(service, creator, userId, update);
-        session.sendScoringPrompt(client);
-        return Optional.of(session);
+        return TournamentChoiceInput.open(service.getTournamentChoices(userId), update, client, (choice, activeClient) -> {
+            UUID selectedId = choice.map(TournamentChoiceDto::id).orElse(null);
+            TournamentResultsSession session = new TournamentResultsSession(service, creator, userId, selectedId, update);
+            session.sendScoringPrompt(activeClient);
+            return session;
+        });
     }
 
     @Override

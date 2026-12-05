@@ -1,15 +1,20 @@
 package thor.bridge_tournament.core.port.input;
 
-import java.util.UUID;
 import thor.bridge_tournament.core.domain.board.Direction;
 import thor.bridge_tournament.core.port.dto.board.BoardHandConflictDto;
 import thor.bridge_tournament.core.port.dto.board.BoardHandContextDto;
 import thor.bridge_tournament.core.port.dto.board.BoardHandResultDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentChoiceDto;
+
+import java.util.List;
+import java.util.UUID;
 
 public interface BoardDealService {
     int addPbn(UUID tdId, String pbn);
 
     BoardHandContextDto getHandContext(UUID userId);
+
+    List<TournamentChoiceDto> getTournamentChoices(UUID userId);
 
     /** Возвращает существующую руку либо null; проверяет доступ до начала ввода карт. */
     String getHandForEntry(UUID userId, UUID tournamentId, int boardNumber, Direction direction);
@@ -28,6 +33,8 @@ public interface BoardDealService {
                              BoardHandConflictDto.Confirmation confirmation);
 
     void clearDealByNumber(UUID userId, int boardNumber);
+
+    void clearDealByNumber(UUID userId, UUID tournamentId, int boardNumber);
 
     void clearDealById(UUID userId, int boardId);
 

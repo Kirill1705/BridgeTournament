@@ -34,9 +34,11 @@ public class TournamentResultsSession implements UserSession {
     private final Map<String, Optional<CountType>> options = new LinkedHashMap<>();
     private boolean finished;
 
-    public TournamentResultsSession(TournamentResultService service, HtmlProtocolCreator creator, UUID userId, Update update) {
+    public TournamentResultsSession(TournamentResultService service, HtmlProtocolCreator creator, UUID userId,
+                                    UUID tournamentId, Update update) {
         this(update, "Результаты текущего турнира", "tournament-results.html", (client, chatId, selection) -> {
-            TournamentReportDto report = service.getReport(userId, selection);
+            TournamentReportDto report = tournamentId == null ? service.getReport(userId, selection)
+                    : service.getReport(userId, tournamentId, selection);
             TournamentMessages.results(client, chatId, report.results().ranks());
             return creator.create(report);
         });

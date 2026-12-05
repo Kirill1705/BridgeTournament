@@ -6,6 +6,7 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentTeamDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentChoiceDto;
 import thor.bridge_tournament.core.port.input.TournamentTeamService;
 import thor.bridge_tournament.core.port.input.TournamentTeamService.Role;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
@@ -14,6 +15,7 @@ import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 import thor.bridge_tournament.presentation.telegram.session.TeamDissolutionSession;
 import thor.bridge_tournament.presentation.telegram.session.TeamRegistrationSession;
+import thor.bridge_tournament.presentation.telegram.session.TournamentChoiceInput;
 import thor.bridge_tournament.presentation.telegram.session.TournamentResultsSession;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
@@ -51,12 +53,13 @@ public class TournamentTeamCommands {
 
     @Bean
     public CommandHandler teamResults(TournamentTeamService service, HtmlProtocolCreator creator) {
-        return new Handler(TelegramCommand.TEAM_RESULTS, "Командные результаты турнира", (update, client, userId) -> {
-            UUID tournamentId = service.resultTournamentId(userId);
-            TournamentResultsSession session = new TournamentResultsSession(service, creator, userId, tournamentId, update);
-            session.sendScoringPrompt(client);
-            return Optional.of(session);
-        });
+        return new Handler(TelegramCommand.TEAM_RESULTS, "Командные результаты турнира", (update, client, userId) ->
+                TournamentChoiceInput.open(service.getTournamentChoices(userId), update, client, (choice, activeClient) -> {
+                    UUID tournamentId = choice.map(TournamentChoiceDto::id).orElseGet(() -> service.resultTournamentId(userId));
+                    TournamentResultsSession session = new TournamentResultsSession(service, creator, userId, tournamentId, update);
+                    session.sendScoringPrompt(activeClient);
+                    return session;
+                }));
     }
 
     @FunctionalInterface

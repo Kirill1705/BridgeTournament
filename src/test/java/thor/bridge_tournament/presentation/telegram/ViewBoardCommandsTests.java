@@ -13,6 +13,7 @@ import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentChoiceDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
 import thor.bridge_tournament.core.port.input.BoardProtocolService;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
@@ -63,11 +64,32 @@ public class ViewBoardCommandsTests {
             return null;
         });
         assertTrue(session.handleMessage(message(byId ? "41" : "7"), client));
-        if (byId) verify(protocols).getById(player, 41);
+        if (byId) {
+            verify(protocols).getTournamentChoices(player, 41);
+            verify(protocols).getById(player, 41);
+        }
         else verify(protocols).getByNumber(player, 7);
         verifyNoMoreInteractions(protocols);
         verify(client).execute(any(SendDocument.class));
         verifyNoMoreInteractions(client);
+    }
+
+    @Test
+    public void aLinkedBoardByIdUsesTheTournamentSelectedAfterEnteringTheId() throws Exception {
+        UUID directorTournament = UUID.randomUUID();
+        when(protocols.getTournamentChoices(player, 41)).thenReturn(List.of(
+                new TournamentChoiceDto(UUID.randomUUID(), "Клуб", false),
+                new TournamentChoiceDto(directorTournament, "Кубок", true)));
+        when(protocols.getById(player, 41, directorTournament)).thenReturn(new TournamentProtocolDto(board, Map.of(), "MP"));
+        UserSession session = handler.handle(message("/viewboard"), client, player).orElseThrow();
+        assertFalse(session.handleMessage(callback(buttons().getKeyboard().getFirst().getFirst().getCallbackData()), client));
+        clearInvocations(client);
+        assertFalse(session.handleMessage(message("41"), client));
+        verify(client, never()).execute(any(SendDocument.class));
+        assertTrue(session.handleMessage(callback(buttons().getKeyboard().getLast().getFirst().getCallbackData()), client));
+        verify(protocols).getById(player, 41, directorTournament);
+        verify(protocols, never()).getById(player, 41);
+        verify(client).execute(any(SendDocument.class));
     }
 
     @Test

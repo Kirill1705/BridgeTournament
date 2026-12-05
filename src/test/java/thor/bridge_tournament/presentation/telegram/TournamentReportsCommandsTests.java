@@ -17,6 +17,7 @@ import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.TournamentStateException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentChoiceDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentTeamDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TeamTournamentReportDto;
@@ -72,7 +73,8 @@ public class TournamentReportsCommandsTests {
         });
         UserSession session = handler("tournamentresults").handle(message("/tournamentresults"), client, author).orElseThrow();
         assertEquals(List.of("Как в турнире", "IMP", "MP"), selectionButtons(client).stream().map(button -> button.getText()).toList());
-        verifyNoInteractions(results, creator);
+        verify(results).getTournamentChoices(author);
+        verifyNoMoreInteractions(results, creator);
         String selected = selectionButton(client, ":" + choice);
         if (failDelivery) {
             RuntimeException failure = assertThrows(RuntimeException.class, () -> session.handleMessage(callback(selected), client));
@@ -142,13 +144,37 @@ public class TournamentReportsCommandsTests {
         assertFalse(session.handleMessage(callback(stale), client));
         assertFalse(session.handleMessage(foreign, client));
         assertFalse(session.handleMessage(message("MP"), client));
-        verifyNoInteractions(results, creator);
+        verify(results, times(2)).getTournamentChoices(author);
+        verifyNoMoreInteractions(results, creator);
 
         DomainValidationException denied = new DomainValidationException("Результаты ещё недоступны");
         when(results.getReport(author, Optional.of(CountType.MP))).thenThrow(denied);
         assertSame(denied, assertThrows(DomainValidationException.class, () -> session.handleMessage(callback(selected), client)));
         verify(client, never()).execute(any(SendDocument.class));
         verifyNoInteractions(creator);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    public void selectedTournamentErrorsAreReportedWithoutSwitchingToTheOtherBinding(boolean teamReport) throws Exception {
+        TournamentTeamService teams = mock(TournamentTeamService.class);
+        UUID playerId = UUID.randomUUID();
+        List<TournamentChoiceDto> choices = List.of(new TournamentChoiceDto(playerId, "Клуб", false),
+                new TournamentChoiceDto(UUID.randomUUID(), "Кубок", true));
+        DomainValidationException denied = new DomainValidationException("Результаты ещё недоступны");
+        when(results.getTournamentChoices(author)).thenReturn(choices);
+        when(teams.getTournamentChoices(author)).thenReturn(choices);
+        when(results.getReport(author, playerId, Optional.of(CountType.MP))).thenThrow(denied);
+        when(teams.getReport(author, playerId, Optional.of(CountType.MP))).thenThrow(denied);
+        CommandHandler handler = teamReport ? new TournamentTeamCommands().teamResults(teams, creator) : handler("tournamentresults");
+        UserSession session = handler.handle(message(teamReport ? "/teamresults" : "/tournamentresults"), client, author).orElseThrow();
+        assertEquals(List.of("Игрок — Клуб", "Судья — Кубок"), selectionButtons(client).stream().map(button -> button.getText()).toList());
+        assertFalse(session.handleMessage(callback(selectionButton(client, ":0")), client));
+        assertSame(denied, assertThrows(DomainValidationException.class,
+                () -> session.handleMessage(callback(selectionButton(client, ":MP")), client)));
+        verify(teams, never()).resultTournamentId(author);
+        verify(results, never()).getReport(eq(author), any());
+        verify(client, never()).execute(any(SendDocument.class));
     }
 
     @Test

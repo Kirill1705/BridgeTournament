@@ -20,6 +20,7 @@ import thor.bridge_tournament.core.port.dto.tournament_result.TournamentResultsD
 import thor.bridge_tournament.core.port.dto.tournament_result.PersonalTournamentResultsDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentReportDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentChoiceDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.input.TournamentResultService;
@@ -59,7 +60,22 @@ public class TournamentResultServiceImpl implements TournamentResultService {
 
     @Override
     public TournamentReportDto getReport(UUID userId, Optional<CountType> scoringOverride) {
-        Tournament tournament = getCurrentTournament(userId);
+        return createReport(getCurrentTournament(userId), scoringOverride);
+    }
+
+    @Override
+    public TournamentReportDto getReport(UUID userId, UUID tournamentId, Optional<CountType> scoringOverride) {
+        Tournament tournament = currentTournamentManager.getSelected(userId, tournamentId, false);
+        tournament.checkResultsAvailable(userId);
+        return createReport(tournament, scoringOverride);
+    }
+
+    @Override
+    public List<TournamentChoiceDto> getTournamentChoices(UUID userId) {
+        return currentTournamentManager.getChoices(userId);
+    }
+
+    private TournamentReportDto createReport(Tournament tournament, Optional<CountType> scoringOverride) {
         CountType countType = scoringOverride.orElseGet(tournament::getCountType);
         Map<BoardEntry, Double> calculated = calculate(tournament, countType);
         List<PairDto> participants = calculated.isEmpty() ? List.of() : participants(tournament);

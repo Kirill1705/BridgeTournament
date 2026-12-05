@@ -27,6 +27,7 @@ import thor.bridge_tournament.core.port.dto.board.BoardHandContextDto;
 import thor.bridge_tournament.core.port.dto.board.BoardHandResultDto;
 import thor.bridge_tournament.core.port.dto.board.DealDto;
 import thor.bridge_tournament.core.port.dto.board.DoubleDummyDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentChoiceDto;
 import thor.bridge_tournament.core.port.output.PbnReader;
 import thor.bridge_tournament.core.port.output.BoardAnalysisCalculator;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
@@ -56,6 +57,11 @@ public class BoardDealServiceImpl implements BoardDealService {
     @Override
     public BoardHandContextDto getHandContext(UUID userId) {
         return access.getContext(userId);
+    }
+
+    @Override
+    public List<TournamentChoiceDto> getTournamentChoices(UUID userId) {
+        return current.getChoices(userId);
     }
 
     @Override
@@ -177,6 +183,12 @@ public class BoardDealServiceImpl implements BoardDealService {
     @Override
     public void clearDealById(UUID userId, int boardId) {
         transactions.executeTransactional(() -> clearDeal(access.getById(userId, boardId, true)));
+    }
+
+    @Override
+    public void clearDealByNumber(UUID userId, UUID tournamentId, int boardNumber) {
+        new Board(boardNumber);
+        transactions.executeTransactional(() -> clearDeal(existingTarget(userId, tournamentId, boardNumber)));
     }
 
     private BoardAccess.Target existingTarget(UUID userId, UUID tournamentId, int boardNumber) {

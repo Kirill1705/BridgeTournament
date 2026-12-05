@@ -9,6 +9,7 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.input.BoardDealService;
 import thor.bridge_tournament.core.port.input.BoardMinimaxService;
 import thor.bridge_tournament.presentation.telegram.TelegramCommand;
+import thor.bridge_tournament.presentation.telegram.session.BoardSelectionInput;
 import thor.bridge_tournament.presentation.telegram.session.MinimaxSession;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
@@ -29,8 +30,10 @@ public class MinimaxHandler implements CommandHandler {
 
     @Override
     public Optional<UserSession> handle(Update update, TelegramClient client, UUID userId) throws TelegramApiException {
-        var session = new MinimaxSession(calculations, userId, deals.getHandContext(userId), update);
-        session.sendBoardPrompt(client);
-        return Optional.of(session);
+        return BoardSelectionInput.openForCurrentTournament(deals, userId, update, client, (context, activeClient) -> {
+            MinimaxSession session = new MinimaxSession(calculations, userId, context, update);
+            session.sendBoardPrompt(activeClient);
+            return session;
+        });
     }
 }

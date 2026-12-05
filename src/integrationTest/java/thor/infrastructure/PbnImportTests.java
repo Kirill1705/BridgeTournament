@@ -36,6 +36,7 @@ import thor.bridge_tournament.core.port.dto.board.BoardEntryConfirmationOutcome;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.DealDto;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentChoiceDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
 import thor.bridge_tournament.core.port.input.*;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
@@ -46,6 +47,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.IntStream;
@@ -86,6 +88,9 @@ public class PbnImportTests {
     @Test
     public void manualHandsUsePlayerTournamentFirstAndPersistIndependentlyWithSafeOverwrite() {
         tournaments.createTournament(north, null, "IMP", "Другой турнир судьи", null, false);
+        UUID directorTournament = current.getTournamentIdByTd(north).orElseThrow();
+        assertEquals(List.of(new TournamentChoiceDto(tournament, "PBN import", false),
+                new TournamentChoiceDto(directorTournament, "Другой турнир судьи", true)), deals.getTournamentChoices(north));
         BoardHandContextDto context = deals.getHandContext(north);
         assertEquals(tournament, context.tournamentId());
         assertFalse(context.directorFallback());
@@ -93,6 +98,17 @@ public class PbnImportTests {
         assertTrue(tdContext.directorFallback());
         assertEquals("PBN import", tdContext.tournamentName());
         assertNull(deals.getHandContext(user()).tournamentId());
+        assertTrue(deals.getTournamentChoices(td).isEmpty());
+
+        assertThrows(TournamentAccessException.class, () -> results.getReport(north, tournament, Optional.empty()));
+        assertEquals(directorTournament, results.getReport(north, directorTournament, Optional.empty()).results().tournament().id());
+        deals.setHand(north, directorTournament, 1, Direction.N, SPADES, null);
+        assertEquals(Map.of("N", SPADES), repository.findByTournament(directorTournament, 1).orElseThrow().deal().hands());
+        assertNull(repository.getById(ids.get(1)).orElseThrow().deal());
+        deals.clearDealByNumber(north, directorTournament, 1);
+        assertNull(repository.findByTournament(directorTournament, 1).orElseThrow().deal());
+        tournaments.createTournament(north, null, "MP", "Новый турнир судьи", null, false);
+        assertThrows(TournamentSelectionChangedException.class, () -> deals.clearDealByNumber(north, directorTournament, 1));
 
         deals.setHand(north, tournament, 1, Direction.N, SPADES, null);
         deals.setHand(east, tournament, 1, Direction.E, HEARTS, null);

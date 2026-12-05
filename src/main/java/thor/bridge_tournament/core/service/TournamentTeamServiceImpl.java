@@ -20,6 +20,7 @@ import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentChoiceDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentTeamDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TeamBoardProtocolDto;
@@ -148,9 +149,15 @@ public class TournamentTeamServiceImpl implements TournamentTeamService {
     }
 
     @Override
+    public List<TournamentChoiceDto> getTournamentChoices(UUID userId) {
+        return current.getChoices(userId);
+    }
+
+    @Override
     public TeamTournamentReportDto getReport(UUID userId, UUID tournamentId, Optional<CountType> scoringOverride) {
-        Tournament tournament = tournamentForResults(userId);
-        checkSelection(tournamentId, tournament.getUuid());
+        Tournament tournament = current.getSelected(userId, tournamentId, false);
+        checkSupportsTeams(tournament);
+        tournament.checkResultsAvailable(userId);
         CountType countType = scoringOverride.orElseGet(tournament::getCountType);
         List<TournamentTeamDto> selectedTeams = tournamentTeams(tournamentId);
         Map<BoardEntryDto, Double> protocol = BoardEntryResults.calculateProtocol(entries.findByTournamentId(tournamentId),
