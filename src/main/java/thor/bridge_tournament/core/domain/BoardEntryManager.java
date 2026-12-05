@@ -9,6 +9,7 @@ import thor.bridge_tournament.core.domain.tournament.BoardCalculator;
 import thor.bridge_tournament.core.exception.BoardNotFoundException;
 import thor.bridge_tournament.core.mapping.BoardEntryMapper;
 import thor.bridge_tournament.core.mapping.BoardMapper;
+import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
@@ -83,7 +84,7 @@ public class BoardEntryManager {
                 : boardEntryRepository.findByTournamentId(tournament.getUuid()).stream()
                         .filter(record -> record.board().id().equals(result.entry().board().id())).toList();
         PairBoardResult calculated = BoardEntryResults.calculate(result.entry(), entries, calculator, result.countType());
-        workflow.afterSaved(calculated);
+        workflow.afterSaved(calculated, TournamentMapper.toDto(tournament));
         return calculated;
     }
 }

@@ -18,8 +18,11 @@ import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryConfirmationOutcome;
+import thor.bridge_tournament.core.exception.BoardEntryStateException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.TournamentEntryConflictException;
+import thor.bridge_tournament.core.exception.TournamentParticipationException;
+import thor.bridge_tournament.core.exception.TournamentStateException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
@@ -124,12 +127,12 @@ public class FreeTournamentEntryTests {
         tournaments.joinTournament(tournamentId, phoneOwner, partnerId);
         FreeTournamentEntryTests.Fixture other = fixture("IMP");
         assertTrue(users.findBySurname(partner.surname(), other.id()).stream().noneMatch(player -> player.id().equals(partnerId)));
-        assertThrows(DomainValidationException.class, () -> tournaments.joinTournament(other.id(), phoneOwner, partnerId));
-        assertThrows(DomainValidationException.class, () -> tournaments.addPair(other.td(), phoneOwner, partnerId));
-        assertThrows(DomainValidationException.class, () -> tournaments.addPlayer(other.td(), partnerId));
-        assertThrows(DomainValidationException.class, () -> tournaments.changePlayer(other.td(), other.player(0), partnerId));
-        assertThrows(DomainValidationException.class, () -> tournaments.addTournamentDirector(other.td(), partnerId));
-        assertThrows(DomainValidationException.class, () -> tournaments.createTournament(partnerId, null, "IMP", "Чужой", null, false));
+        assertThrows(TournamentParticipationException.class, () -> tournaments.joinTournament(other.id(), phoneOwner, partnerId));
+        assertThrows(TournamentParticipationException.class, () -> tournaments.addPair(other.td(), phoneOwner, partnerId));
+        assertThrows(TournamentParticipationException.class, () -> tournaments.addPlayer(other.td(), partnerId));
+        assertThrows(TournamentParticipationException.class, () -> tournaments.changePlayer(other.td(), other.player(0), partnerId));
+        assertThrows(TournamentParticipationException.class, () -> tournaments.addTournamentDirector(other.td(), partnerId));
+        assertThrows(TournamentParticipationException.class, () -> tournaments.createTournament(partnerId, null, "IMP", "Чужой", null, false));
         assertEquals(tournamentId, current.getByPlayerId(partnerId).getUuid());
         if (!moving) {
             if (!started) tournaments.startTournament(td);
@@ -148,13 +151,13 @@ public class FreeTournamentEntryTests {
         FreeTournamentEntryTests.Fixture fixture = fixture("IMP");
         var profile = new UserDto(null, null, "Иван", "Несозданный", 2d);
         int usersBefore = jdbc.queryForObject("SELECT count(*) FROM users", Integer.class);
-        assertThrows(DomainValidationException.class,
+        assertThrows(TournamentParticipationException.class,
                 () -> tournaments.registerPartnerAndJoin(fixture.id(), fixture.player(0), profile));
         assertEquals(usersBefore, jdbc.queryForObject("SELECT count(*) FROM users", Integer.class));
         assertTrue(users.findBySurname(profile.surname(), fixture.id()).isEmpty());
         tournaments.setPreliminaryResultsStatus(fixture.td());
         tournaments.finishTournament(fixture.td());
-        assertThrows(DomainValidationException.class,
+        assertThrows(TournamentStateException.class,
                 () -> tournaments.registerPartnerAndJoin(fixture.id(), fixture.player(0), profile));
         assertEquals(usersBefore, jdbc.queryForObject("SELECT count(*) FROM users", Integer.class));
     }
@@ -190,7 +193,7 @@ public class FreeTournamentEntryTests {
         verify(sender).sendMessage(second, "В турнире «Поиск партнёра» найден партнёр: Иванов Иван.");
         assertEquals(tournamentId, current.getByPlayerId(first).getUuid());
         assertEquals(tournamentId, current.getByPlayerId(second).getUuid());
-        assertThrows(DomainValidationException.class, () -> tournaments.addPlayer(td, first));
+        assertThrows(TournamentParticipationException.class, () -> tournaments.addPlayer(td, first));
         assertEquals(1, tournaments.getAllPlayers(td).pairs().size());
     }
 
@@ -283,7 +286,7 @@ public class FreeTournamentEntryTests {
         clearInvocations(sender);
         tournaments.startTournament(td);
         expectStatusMessage(recipients, "начался", "/addtournamententry");
-        assertThrows(DomainValidationException.class, () -> tournaments.startTournament(td));
+        assertThrows(TournamentStateException.class, () -> tournaments.startTournament(td));
         verifyNoInteractions(sender);
         var start = new CountDownLatch(1);
         try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
@@ -292,7 +295,7 @@ public class FreeTournamentEntryTests {
                 try {
                     tournaments.setPreliminaryResultsStatus(td);
                     return true;
-                } catch (DomainValidationException expected) {
+                } catch (TournamentStateException expected) {
                     return false;
                 }
             })).toList();
@@ -314,7 +317,7 @@ public class FreeTournamentEntryTests {
         verifyNoInteractions(sender);
         tournaments.finishTournament(td);
         expectStatusMessage(recipients, "Ввод и коррекция результатов завершены");
-        assertThrows(DomainValidationException.class, () -> tournaments.finishTournament(td));
+        assertThrows(TournamentStateException.class, () -> tournaments.finishTournament(td));
         verifyNoInteractions(sender);
     }
 
@@ -336,7 +339,7 @@ public class FreeTournamentEntryTests {
         if (conflictCount == 2) {
             entries.addTournamentBoardEntryForPlayer(fixture.player(4), 1, raw, fixture.player(6), PairSide.NS);
         }
-        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(
+        assertThrows(BoardEntryStateException.class, () -> entries.addTournamentBoardEntryForPlayer(
                 fixture.player(0), 1, raw, fixture.player(4), PairSide.NS));
         TournamentEntryConflictException conflict = assertThrows(TournamentEntryConflictException.class, () -> entries.addTournamentBoardEntryByTd(
                 fixture.td(), 1, raw, fixture.player(0), fixture.player(4)));
@@ -345,9 +348,7 @@ public class FreeTournamentEntryTests {
         assertEquals(fixture.player(0), conflict.getConflicts().getFirst().entry().writer().id());
         assertEquals(fixture.opponents().id(), conflict.getConflicts().getFirst().ns().id());
         assertEquals(fixture.own().id(), conflict.getConflicts().getFirst().ew().id());
-        assertTrue(conflict.getMessage().contains("NS: "));
-        assertTrue(conflict.getMessage().contains("EW: "));
-        assertTrue(conflict.getMessage().contains("Автор: "));
+        assertEquals(1, conflict.getBoardNumber());
         assertEquals(conflictCount, records.findByTournamentId(fixture.id()).size());
         PairBoardResult replacement = entries.addTournamentBoardEntryByTd(fixture.td(), 1, raw,
                 fixture.player(0), fixture.player(4), conflict.getConflicts());
@@ -385,7 +386,7 @@ public class FreeTournamentEntryTests {
         assertTrue(records.findLastSubmission(fixture.td()).isEmpty());
         tournaments.setPreliminaryResultsStatus(fixture.td());
         tournaments.finishTournament(fixture.td());
-        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryByTd(
+        assertThrows(TournamentStateException.class, () -> entries.addTournamentBoardEntryByTd(
                 fixture.td(), 1, raw, fixture.player(0), fixture.player(4), fresh.getConflicts()));
         assertEquals(original.entryId(), records.findByTournamentId(fixture.id()).getFirst().id());
     }
@@ -453,10 +454,10 @@ public class FreeTournamentEntryTests {
         assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(fixture.player(0), 7, raw, null, PairSide.NS));
         assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(fixture.player(0), 7, raw, fixture.player(2)));
         assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(fixture.player(0), 7, raw, fixture.player(1), PairSide.NS));
-        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(fixture.player(0), 7, raw, user(), PairSide.NS));
-        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(fixture.player(0), 7, raw, waiting, PairSide.NS));
-        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(waiting, 7, raw, fixture.player(2), PairSide.NS));
-        assertThrows(DomainValidationException.class, () -> tournaments.getBoardEntryContext(waiting));
+        assertThrows(TournamentParticipationException.class, () -> entries.addTournamentBoardEntryForPlayer(fixture.player(0), 7, raw, user(), PairSide.NS));
+        assertThrows(TournamentParticipationException.class, () -> entries.addTournamentBoardEntryForPlayer(fixture.player(0), 7, raw, waiting, PairSide.NS));
+        assertThrows(TournamentParticipationException.class, () -> entries.addTournamentBoardEntryForPlayer(waiting, 7, raw, fixture.player(2), PairSide.NS));
+        assertThrows(TournamentParticipationException.class, () -> tournaments.getBoardEntryContext(waiting));
         assertTrue(boards.getBoardsForTournament(fixture.id()).isEmpty());
         assertEquals(0, meetingCount(fixture.id()));
     }
@@ -465,11 +466,11 @@ public class FreeTournamentEntryTests {
     public void rejectsChangingSidesOrOpponentAndProtectsAuthorsResult() {
         FreeTournamentEntryTests.Fixture fixture = fixture("MP");
         PairBoardResult original = entries.addTournamentBoardEntryForPlayer(fixture.player(0), 1, raw, fixture.player(2), PairSide.EW);
-        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(fixture.player(0), 1, raw, fixture.player(2), PairSide.NS));
-        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(fixture.player(0), 1, raw, fixture.player(4), PairSide.EW));
-        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(fixture.player(2), 1, raw, fixture.player(0), PairSide.NS));
-        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(fixture.player(1), 1, raw, fixture.player(3), PairSide.EW));
-        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(fixture.player(4), 1, raw, fixture.player(2), PairSide.NS));
+        assertThrows(BoardEntryStateException.class, () -> entries.addTournamentBoardEntryForPlayer(fixture.player(0), 1, raw, fixture.player(2), PairSide.NS));
+        assertThrows(BoardEntryStateException.class, () -> entries.addTournamentBoardEntryForPlayer(fixture.player(0), 1, raw, fixture.player(4), PairSide.EW));
+        assertThrows(BoardEntryStateException.class, () -> entries.addTournamentBoardEntryForPlayer(fixture.player(2), 1, raw, fixture.player(0), PairSide.NS));
+        assertThrows(BoardEntryStateException.class, () -> entries.addTournamentBoardEntryForPlayer(fixture.player(1), 1, raw, fixture.player(3), PairSide.EW));
+        assertThrows(BoardEntryStateException.class, () -> entries.addTournamentBoardEntryForPlayer(fixture.player(4), 1, raw, fixture.player(2), PairSide.NS));
         assertEquals(original.entryId(), records.findByTournamentId(fixture.id()).getFirst().id());
         assertEquals(1, meetingCount(fixture.id()));
         assertEquals(1, records.findByTournamentId(fixture.id()).size());
@@ -484,8 +485,8 @@ public class FreeTournamentEntryTests {
         assertEquals(0, meetingCount(fixture.id()));
         tournaments.setPreliminaryResultsStatus(fixture.td());
         tournaments.finishTournament(fixture.td());
-        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(fixture.player(0), 7, raw, fixture.player(2), PairSide.NS));
-        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryByTd(fixture.td(), 7, raw, fixture.player(0), fixture.player(2)));
+        assertThrows(TournamentStateException.class, () -> entries.addTournamentBoardEntryForPlayer(fixture.player(0), 7, raw, fixture.player(2), PairSide.NS));
+        assertThrows(TournamentStateException.class, () -> entries.addTournamentBoardEntryByTd(fixture.td(), 7, raw, fixture.player(0), fixture.player(2)));
         assertTrue(boards.getBoardsForTournament(fixture.id()).isEmpty());
         assertEquals(0, meetingCount(fixture.id()));
     }

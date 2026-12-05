@@ -2,7 +2,7 @@ package thor.bridge_tournament.core.exception;
 
 import lombok.Getter;
 
-public class PairTableUniqueException extends RuntimeException {
+public class PairTableUniqueException extends DomainValidationException {
     @Getter
     private final int pair;
     @Getter

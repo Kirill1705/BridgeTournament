@@ -2,6 +2,7 @@ package thor.bridge_tournament.core.domain.player;
 
 import lombok.Setter;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.TournamentParticipationException;
 
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -74,7 +75,7 @@ public final class User {
 
     public void checkAvailableForTournament(UUID tournamentId) {
         if (!externallyAvailable && !scopeTournamentId.equals(tournamentId)) {
-            throw new DomainValidationException("Этот игрок доступен только в турнире, в котором его зарегистрировали.");
+            throw new TournamentParticipationException(tournamentId, TournamentParticipationException.Reason.TOURNAMENT_SCOPED_PLAYER);
         }
     }
 }

@@ -3,7 +3,7 @@ package thor.bridge_tournament.core.exception;
 import lombok.Getter;
 
 @Getter
-public class BoardNotFoundException extends RuntimeException {
+public class BoardNotFoundException extends ResourceNotFoundException {
     private final int boardNumber;
 
     public BoardNotFoundException(int boardNumber) {

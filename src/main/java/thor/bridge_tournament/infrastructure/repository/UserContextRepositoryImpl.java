@@ -6,6 +6,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
+import thor.bridge_tournament.core.domain.settings.SettingKey;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentContextDto;
@@ -33,7 +34,7 @@ public class UserContextRepositoryImpl implements UserContextRepository {
             return Map.of();
         }
         var conditions = new ArrayList<String>();
-        var parameters = new MapSqlParameterSource();
+        var parameters = new MapSqlParameterSource("teamsKey", SettingKey.TEAMS_ENABLED.name());
         for (IdentityProvider provider : IdentityProvider.values()) {
             List<String> ids = requested.stream().filter(identity -> identity.provider() == provider).map(ExternalIdentity::externalId).toList();
             if (!ids.isEmpty()) {
@@ -45,16 +46,24 @@ public class UserContextRepositoryImpl implements UserContextRepository {
         String query = """
                 SELECT ea.provider, ea.external_id, u.id AS user_id, u.name, u.surname,
                        player.id AS player_id, player.status AS player_status, player.with_movement AS player_movement,
-                       director.id AS director_id, director.status AS director_status, director.with_movement AS director_movement
+                       player_team.value = 'true'::jsonb AS player_teams, paired.has_pair AS player_paired,
+                       director.id AS director_id, director.status AS director_status, director.with_movement AS director_movement,
+                       director_team.value = 'true'::jsonb AS director_teams, false AS director_paired
                 FROM external_accounts ea
                 JOIN users u ON u.id = ea.user_id AND u.removed = false
                 LEFT JOIN users_current uc ON uc.user_id = u.id
+                LEFT JOIN LATERAL (
+                    SELECT true AS has_pair FROM tournament_pairs tp JOIN pairs p ON p.id = tp.pair_id
+                    WHERE tp.tournament_id = uc.player AND (p.first_player_id = u.id OR p.second_player_id = u.id)
+                    LIMIT 1
+                ) paired ON true
                 LEFT JOIN tournaments player ON player.id = uc.player AND player.removed = false
                     AND (EXISTS (SELECT 1 FROM tournament_players tp WHERE tp.tournament_id = player.id AND tp.player_id = u.id)
-                        OR EXISTS (SELECT 1 FROM tournament_pairs tp JOIN pairs p ON p.id = tp.pair_id
-                            WHERE tp.tournament_id = player.id AND (p.first_player_id = u.id OR p.second_player_id = u.id)))
+                        OR paired.has_pair)
                 LEFT JOIN tournaments director ON director.id = uc.td AND director.removed = false
                     AND EXISTS (SELECT 1 FROM tournament_tds td WHERE td.tournament_id = director.id AND td.td_id = u.id)
+                LEFT JOIN tournament_settings player_team ON player_team.tournament_id = player.id AND player_team.setting_key = :teamsKey
+                LEFT JOIN tournament_settings director_team ON director_team.tournament_id = director.id AND director_team.setting_key = :teamsKey
                 WHERE
                 """ + String.join(" OR ", conditions);
         return jdbc.query(query, parameters, rows -> {
@@ -76,6 +85,6 @@ public class UserContextRepositoryImpl implements UserContextRepository {
     private TournamentContextDto tournament(ResultSet row, String prefix) throws SQLException {
         UUID id = row.getObject(prefix + "_id", UUID.class);
         return id == null ? null : new TournamentContextDto(id, TournamentStatus.valueOf(row.getString(prefix + "_status")),
-                row.getBoolean(prefix + "_movement"));
+                row.getBoolean(prefix + "_movement"), row.getBoolean(prefix + "_teams"), row.getBoolean(prefix + "_paired"));
     }
 }

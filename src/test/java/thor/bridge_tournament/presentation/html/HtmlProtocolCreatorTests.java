@@ -10,6 +10,7 @@ import org.jsoup.select.Elements;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import thor.bridge_tournament.core.domain.tournament.CountType;
+import thor.bridge_tournament.core.domain.tournament.TeamTournamentCalculator;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
@@ -17,11 +18,13 @@ import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.DoubleDummyDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentTeamDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.PairTournamentResultDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentResultsDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.PersonalTournamentResultsDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentReportDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.TeamTournamentReportDto;
 import thor.bridge_tournament.core.domain.board.PairSide;
 
 import java.io.File;
@@ -103,6 +106,52 @@ public class HtmlProtocolCreatorTests {
         assertEquals(2, document.select("[data-report-page]").size());
         assertTrue(document.select("#results").text().contains("Результаты ещё не введены"));
         assertTrue(document.select("#protocols").text().contains("пока нет утверждённых результатов"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"IMP", "MP"})
+    public void teamReportComparesOppositeTablesAndLinksEveryLevel(String unit) throws Exception {
+        CountType countType = CountType.fromStandardName(unit);
+        TournamentDto tournament = new TournamentDto(UUID.randomUUID(), named.id(), List.of(named.id()), countType.name(),
+                null, null, "Командник", TournamentStatus.FINISHED, false);
+        TournamentTeamDto home = new TournamentTeamDto(new UUID(0, 1), "А <script>", pair,
+                new PairDto(UUID.randomUUID(), named, username));
+        TournamentTeamDto away = new TournamentTeamDto(new UUID(0, 2), "Б",
+                new PairDto(UUID.randomUUID(), named, username), new PairDto(UUID.randomUUID(), username, named));
+        BoardDto first = new BoardDto(107, 7, "N", "-");
+        BoardDto second = new BoardDto(108, 8, "W", "NS");
+        BoardDto third = new BoardDto(109, 9, "E", "EW");
+        BoardDto incomplete = new BoardDto(110, 10, "S", "ALL");
+        TeamTournamentReportDto report = new TeamTournamentCalculator().calculate(tournament, List.of(home, away), List.of(
+                teamProtocol(first, home, away, 420, 0, unit), teamProtocol(second, home, away, 50, 140, unit),
+                teamProtocol(third, home, away, 0, 0, unit),
+                new TournamentProtocolDto(incomplete, Map.of(teamEntry(incomplete, home.firstPair(), away.firstPair(), 1520), 30d), unit)));
+        boolean mp = countType == CountType.MP;
+        assertEquals(mp ? List.of(3, 3) : List.of(6, -6), report.standings().stream().map(TeamTournamentReportDto.Standing::points).toList());
+        assertEquals(mp ? List.of(1, 1) : List.of(1, 2), report.standings().stream().map(TeamTournamentReportDto.Standing::rank).toList());
+        Document document = read(creator.create(report));
+        assertEquals("А <script>", document.selectFirst("#results tbody a").text());
+        assertEquals(List.of("Место", "Команда", mp ? "MP" : "IMPs"), document.select("#results th").eachText());
+        assertEquals(2, document.select("#results .team-roster").size());
+        Element team = document.getElementById("team-" + home.id());
+        assertTrue(team.select("th").eachText().containsAll(List.of("Opponent", "You", "Opp")));
+        assertEquals(mp ? List.of("3", "3") : List.of("9", "3"), team.select("td a[href^=#match-]").eachText());
+        assertEquals(List.of("7", "8", "9", "10"), document.select(".match-table a[href^=#board-]").eachText());
+        assertEquals(List.of("—", "—"), document.select(".match-table tbody tr").getLast().select(".match-score").eachText());
+        assertEquals(1, document.select("script").size());
+        for (Element link : document.select("a[href]")) {
+            assertNotNull(document.getElementById(link.attr("href").substring(1)));
+        }
+    }
+
+    private TournamentProtocolDto teamProtocol(BoardDto board, TournamentTeamDto home, TournamentTeamDto away,
+                                                int first, int second, String unit) {
+        return new TournamentProtocolDto(board, Map.of(teamEntry(board, home.firstPair(), away.firstPair(), first), 5d,
+                teamEntry(board, away.secondPair(), home.secondPair(), second), -5d), unit);
+    }
+
+    private BoardEntryDto teamEntry(BoardDto board, PairDto ns, PairDto ew, int points) {
+        return new BoardEntryDto(UUID.randomUUID(), board, ns, ew, ns.firstPlayer(), "4S", "N", "hK", 0, points);
     }
 
     @ParameterizedTest

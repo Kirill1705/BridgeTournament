@@ -11,6 +11,7 @@ import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.port.dto.tournament_result.PairTournamentResultDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.TeamTournamentReportDto;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -131,6 +132,19 @@ public final class TournamentMessages {
                 lines.add(String.format(Locale.ROOT, "%.2f %s; МБ: %d", result.points(), result.countType().equals("MP") ? "%" : "IMP", result.masterPoints()));
             }
             lines.add("\nПока ввод продолжается, очки и места могут меняться.");
+        }
+        sendLines(client, chatId, lines);
+    }
+
+    public static void teamResults(TelegramClient client, long chatId, TeamTournamentReportDto report) throws TelegramApiException {
+        List<String> lines = new ArrayList<>();
+        lines.add("Командные результаты турнира");
+        String unit = CountType.valueOf(report.tournament().countType()).getFormatStandardName();
+        if (report.standings().isEmpty()) {
+            lines.add("Пока нет сдач с результатами обоих столов.");
+        }
+        for (TeamTournamentReportDto.Standing result : report.standings()) {
+            lines.add(result.rank() + ". " + result.team().name() + " — " + result.points() + " " + unit);
         }
         sendLines(client, chatId, lines);
     }

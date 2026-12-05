@@ -39,7 +39,8 @@ public class TelegramCommandMenu {
     private static final List<TelegramCommand> COMMAND_ORDER = List.of(TelegramCommand.ADD_TOURNAMENT_ENTRY, TelegramCommand.FIX, TelegramCommand.VIEW_BOARD, TelegramCommand.HAND,
             TelegramCommand.HAND_ID, TelegramCommand.CLEAR_DEAL, TelegramCommand.MINIMAX, TelegramCommand.NEXT_ROUND, TelegramCommand.MOVEMENT_CARD,
             TelegramCommand.ADD_TOURNAMENT_ENTRY_BY_TD, TelegramCommand.TOURNAMENT_RESULTS, TelegramCommand.HELP,
-            TelegramCommand.SETTINGS, TelegramCommand.TOURNAMENT_SETTINGS);
+            TelegramCommand.SETTINGS, TelegramCommand.TOURNAMENT_SETTINGS, TelegramCommand.TEAM_RESULTS,
+            TelegramCommand.ADD_TEAM, TelegramCommand.LEAVE_TEAM, TelegramCommand.ADD_TEAM_BY_TD, TelegramCommand.REMOVE_TEAM_BY_TD);
     private static final List<TelegramCommand> DIRECTOR_COMMANDS = List.of(TelegramCommand.ADD_TD, TelegramCommand.ADD_TOURNAMENT_ENTRY_BY_TD, TelegramCommand.ADD_TOURNAMENT_PAIR,
             TelegramCommand.MOVEMENT_CARD_BY_TD, TelegramCommand.FINISH_TOURNAMENT, TelegramCommand.PRELIMINARY_RESULTS, TelegramCommand.REMOVE_PLAYER, TelegramCommand.START_TOURNAMENT,
             TelegramCommand.TOURNAMENT_RESULTS);
@@ -159,6 +160,20 @@ public class TelegramCommandMenu {
             names.add(TelegramCommand.REMOVE_ENTRY);
         }
         if (director != null) names.addAll(List.of(TelegramCommand.ADD_PBN, TelegramCommand.TOURNAMENT_SETTINGS));
+        if (player != null && player.supportsTeams()) {
+            if (player.hasPair() && player.status() != TournamentStatus.FINISHED) {
+                names.addAll(List.of(TelegramCommand.ADD_TEAM, TelegramCommand.LEAVE_TEAM));
+            }
+            if (resultsAvailable(player)) {
+                names.add(TelegramCommand.TEAM_RESULTS);
+            }
+        }
+        if (director != null && director.supportsTeams()) {
+            names.addAll(List.of(TelegramCommand.ADD_TEAM_BY_TD, TelegramCommand.TEAM_RESULTS));
+            if (directing) {
+                names.add(TelegramCommand.REMOVE_TEAM_BY_TD);
+            }
+        }
         return names.stream().sorted(Comparator.comparingInt(name -> {
             int index = COMMAND_ORDER.indexOf(name);
             return index < 0 ? COMMAND_ORDER.size() : index;

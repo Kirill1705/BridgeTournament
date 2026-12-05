@@ -3,6 +3,7 @@ package thor.bridge_tournament.presentation.telegram;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,9 +18,12 @@ import thor.bridge_tournament.core.domain.card.Card;
 import thor.bridge_tournament.core.domain.card.CardNominal;
 import thor.bridge_tournament.core.domain.card.Hand;
 import thor.bridge_tournament.core.port.output.HandPhotoArchive;
+import thor.bridge_tournament.core.port.output.HandPhotoArchive.Outcome;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.SequenceInputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -78,36 +82,44 @@ public class HandPhotos {
 
     public RecognitionResult recognize(String requestId, String fileId, TelegramClient client) {
         long started = System.nanoTime();
-        if (endpoint == null) {
-            log.warn("Hand photo request_id={} outcome=unavailable reason=worker_url_missing", requestId);
-            throw new UnavailableException();
-        }
+        UUID archiveId = UUID.fromString(requestId);
         String phase = "telegram_get_file";
+        String failureReason = "recognition_failed";
+        boolean captured = false;
+        boolean interrupted = false;
+        Outcome outcome = Outcome.FAILED;
+        JsonNode archivePrediction = null;
         try {
             log.info("Hand photo request_id={} phase={} event=start", requestId, phase);
             File file = client.execute(GetFile.builder().fileId(fileId).build());
             log.info("Hand photo request_id={} phase={} event=done declared_bytes={} elapsed_ms={}",
                     requestId, phase, file.getFileSize(), elapsed(started));
-            if (file.getFileSize() != null && file.getFileSize() > MAX_IMAGE_BYTES) {
-                log.warn("Hand photo request_id={} outcome=rejected reason=telegram_file_too_large declared_bytes={}",
-                        requestId, file.getFileSize());
-                return new RejectedRecognition(OptionalInt.empty());
-            }
             phase = "telegram_download";
             long downloadStarted = System.nanoTime();
             log.info("Hand photo request_id={} phase={} event=start", requestId, phase);
             byte[] image;
             try (InputStream source = client.downloadFileAsStream(file)) {
                 image = source.readNBytes(MAX_IMAGE_BYTES + 1);
+                if (image.length > 0) {
+                    InputStream prefix = new ByteArrayInputStream(image);
+                    archive.capture(archiveId, image.length > MAX_IMAGE_BYTES ? new SequenceInputStream(prefix, source) : prefix);
+                    captured = true;
+                }
             }
             log.info("Hand photo request_id={} phase={} event=done bytes={} elapsed_ms={}",
                     requestId, phase, image.length, elapsed(downloadStarted));
             if (image.length == 0 || image.length > MAX_IMAGE_BYTES) {
+                failureReason = image.length == 0 ? "empty_download" : "download_too_large";
                 log.warn("Hand photo request_id={} outcome=rejected reason={} bytes={}",
-                        requestId, image.length == 0 ? "empty_download" : "download_too_large", image.length);
+                        requestId, failureReason, image.length);
                 return new RejectedRecognition(OptionalInt.empty());
             }
             phase = "worker_http";
+            if (endpoint == null) {
+                failureReason = "worker_url_missing";
+                log.warn("Hand photo request_id={} outcome=unavailable reason={}", requestId, failureReason);
+                throw new UnavailableException();
+            }
             HttpRequest request = HttpRequest.newBuilder(endpoint).timeout(RECOGNITION_TIMEOUT)
                     .header("Content-Type", "application/octet-stream")
                     .header("Accept", "application/json")
@@ -128,12 +140,19 @@ public class HandPhotos {
                         .map(value -> OptionalInt.of(Integer.parseInt(value))).orElseGet(OptionalInt::empty);
                 log.info("Hand photo request_id={} outcome=rejected reason={} recognized_cards={} total_ms={}",
                         requestId, reason, cardCount.orElse(-1), elapsed(started));
+                ObjectNode rejection = mapper.createObjectNode().put("reason", reason).put("http_status", response.statusCode());
+                cardCount.ifPresent(count -> rejection.put("recognized_card_count", count));
+                outcome = cardCount.isPresent() ? Outcome.INCOMPLETE : Outcome.FAILED;
+                archivePrediction = rejection;
                 if (response.statusCode() == 422 && reason.equals("fewer_than_thirteen") && cardCount.isPresent()) {
-                    archiveIncomplete(requestId, image, response.body(), cardCount.getAsInt());
+                    JsonNode incomplete = readIncompleteDiagnostics(requestId, response.body(), cardCount.getAsInt());
+                    if (incomplete != null) rejection.set("diagnostics", incomplete);
                 }
                 return new RejectedRecognition(cardCount);
             }
             if (response.statusCode() != 200 || response.body().length > MAX_RESPONSE_BYTES) {
+                archivePrediction = mapper.createObjectNode().put("reason", "unexpected_worker_response")
+                        .put("http_status", response.statusCode());
                 log.warn("Hand photo request_id={} outcome=unavailable reason=unexpected_worker_response status={}",
                         requestId, response.statusCode());
                 throw new UnavailableException();
@@ -141,12 +160,20 @@ public class HandPhotos {
             phase = "worker_response_validation";
             JsonNode prediction = mapper.readTree(response.body());
             Recognition result = parseRecognition(mapper.treeToValue(prediction, WorkerResponse.class));
-            capture(requestId, image, prediction, result.hand().cards().size(), false);
+            if (validDiagnostics(prediction, result.hand().cards().size(), false)) {
+                archivePrediction = prediction;
+            } else {
+                ObjectNode recognized = mapper.createObjectNode().put("hand", result.hand().toPbn());
+                recognized.set("confidence", prediction.path("confidence"));
+                archivePrediction = recognized;
+            }
+            outcome = Outcome.RECOGNIZED;
             log.info("Hand photo request_id={} outcome=recognized cards={} total_ms={}",
                     requestId, result.hand().cards().size(), elapsed(started));
             return result;
         } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
+            interrupted = true;
+            failureReason = "interrupted";
             log.warn("Hand photo request_id={} phase={} outcome=unavailable reason=interrupted total_ms={}",
                     requestId, phase, elapsed(started));
         } catch (UnavailableException error) {
@@ -154,6 +181,17 @@ public class HandPhotos {
         } catch (IOException | TelegramApiException | RuntimeException error) {
             log.warn("Hand photo request_id={} phase={} outcome=unavailable worker={} errors={} total_ms={}",
                     requestId, phase, workerAddress, errorTypes(error), elapsed(started));
+        } finally {
+            try {
+                if (captured) {
+                    JsonNode details = archivePrediction == null
+                            ? mapper.createObjectNode().put("reason", failureReason).put("phase", phase)
+                            : archivePrediction;
+                    archive.recordRecognition(archiveId, outcome, details.toString());
+                }
+            } finally {
+                if (interrupted) Thread.currentThread().interrupt();
+            }
         }
         throw new UnavailableException();
     }
@@ -168,27 +206,28 @@ public class HandPhotos {
         archive.discard(UUID.fromString(requestId));
     }
 
-    private void archiveIncomplete(String requestId, byte[] image, byte[] body, int recognizedCount) {
-        if (body.length == 0 || body.length > MAX_RESPONSE_BYTES) return;
+    private JsonNode readIncompleteDiagnostics(String requestId, byte[] body, int recognizedCount) {
+        if (body.length == 0 || body.length > MAX_RESPONSE_BYTES) return null;
         try {
-            capture(requestId, image, mapper.readTree(body), recognizedCount, true);
+            JsonNode prediction = mapper.readTree(body);
+            if (validDiagnostics(prediction, recognizedCount, true)) return prediction.path("diagnostics");
         } catch (IOException error) {
             log.warn("Hand photo archive request_id={} outcome=invalid_worker_diagnostics", requestId);
         }
+        return null;
     }
 
-    private void capture(String requestId, byte[] image, JsonNode prediction, int recognizedCount, boolean incomplete) {
-        if (prediction == null) return;
+    private boolean validDiagnostics(JsonNode prediction, int recognizedCount, boolean incomplete) {
+        if (prediction == null) return false;
         JsonNode diagnostics = prediction.path("diagnostics");
         JsonNode selected = diagnostics.path("selected");
         if (!selected.isArray() || selected.size() != recognizedCount || !diagnostics.path("detections").isArray()
-                || !diagnostics.path("model_sha256").asText().matches("[0-9a-f]{64}")) return;
+                || !diagnostics.path("model_sha256").asText().matches("[0-9a-f]{64}")) return false;
         Set<String> cards = new HashSet<>();
         for (JsonNode card : selected) {
-            if (!card.isTextual() || !card.textValue().matches("[2-9TJQKA][SHDC]") || !cards.add(card.textValue())) return;
+            if (!card.isTextual() || !card.textValue().matches("[2-9TJQKA][SHDC]") || !cards.add(card.textValue())) return false;
         }
-        if (!incomplete && cards.stream().anyMatch(card -> !prediction.path("confidence").has(card))) return;
-        archive.capture(UUID.fromString(requestId), image, prediction.toString(), incomplete);
+        return incomplete || cards.stream().allMatch(card -> prediction.path("confidence").has(card));
     }
 
     private Recognition parseRecognition(WorkerResponse response) {

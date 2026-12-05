@@ -4,6 +4,7 @@ import lombok.Getter;
 import thor.bridge_tournament.core.domain.tournament.MovementType;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.TournamentParticipationException;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 
 import java.util.ArrayList;
@@ -31,10 +32,10 @@ public class Movement {
 
     public List<TournamentNode> scheduleTournament(BoardSelector selector, List<PairDto> pairs, UUID tournamentId) {
         if (pairs.size() < 2) {
-            throw new DomainValidationException("Для начала турнира с движением нужны хотя бы две пары");
+            throw new TournamentParticipationException(tournamentId, TournamentParticipationException.Reason.NOT_ENOUGH_PAIRS);
         }
         if (pairs.size() != pairsCount && !(pairsCount % 2 == 0 && pairs.size() == pairsCount - 1)) {
-            throw new DomainValidationException("Pairs count does not match the movement");
+            throw new DomainValidationException("Число пар не подходит для выбранного движения.");
         }
         if (selector.rounds() != roundsCount) {
             throw new DomainValidationException("Количество наборов сдач не соответствует движению");

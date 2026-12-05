@@ -12,8 +12,8 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import org.mockito.ArgumentCaptor;
-import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.exception.TournamentEntryConflictException;
+import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
@@ -173,7 +173,8 @@ public class TournamentDirectorEntryCommandsTests {
         UserSession session = conflictingSession(conflict);
         ArgumentCaptor<EditMessageText> edited = org.mockito.ArgumentCaptor.forClass(EditMessageText.class);
         verify(client, atLeastOnce()).execute(edited.capture());
-        assertTrue(edited.getValue().getText().contains(conflict.getMessage()));
+        assertTrue(edited.getValue().getText().contains("На сдаче 1 выбранные пары уже участвуют в других встречах"));
+        assertTrue(edited.getValue().getText().contains("Автор: "));
         assertTrue(edited.getValue().getText().contains("Автор: Петров Пётр"));
         assertEquals(List.of("Да", "Нет"), edited.getValue().getReplyMarkup().getKeyboard().stream().flatMap(List::stream)
                 .map(button -> button.getText()).toList());

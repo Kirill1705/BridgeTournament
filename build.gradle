@@ -55,6 +55,14 @@ dependencies {
 }
 
 sourceSets {
+    localApi {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+    localApiTest {
+        compileClasspath += sourceSets.main.output + sourceSets.localApi.output
+        runtimeClasspath += sourceSets.main.output + sourceSets.localApi.output
+    }
     integrationTest {
         java.srcDir file('src/integrationTest/java')
         resources.srcDir file('src/integrationTest/resources')
@@ -64,8 +72,34 @@ sourceSets {
 }
 
 configurations {
+    localApiImplementation.extendsFrom implementation
+    localApiRuntimeOnly.extendsFrom runtimeOnly
+    localApiTestImplementation.extendsFrom localApiImplementation, testImplementation
+    localApiTestRuntimeOnly.extendsFrom localApiRuntimeOnly, testRuntimeOnly
     integrationTestImplementation.extendsFrom testImplementation
     integrationTestRuntimeOnly.extendsFrom testRuntimeOnly
+}
+
+dependencies {
+    localApiImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    localApiImplementation 'org.springframework.boot:spring-boot-starter-security'
+    localApiImplementation 'org.springframework.boot:spring-boot-starter-validation'
+}
+
+tasks.register('bootRunLocalApi', JavaExec) {
+    group = 'application'
+    description = 'Runs the local-only HTTP API.'
+    classpath = sourceSets.localApi.runtimeClasspath
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    mainClass = 'thor.bridge_tournament.localapi.LocalApiApplication'
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
+}
+
+tasks.register('localApiTest', Test) {
+    group = 'verification'
+    description = 'Tests the local-only HTTP API against PostgreSQL.'
+    testClassesDirs = sourceSets.localApiTest.output.classesDirs
+    classpath = sourceSets.localApiTest.runtimeClasspath
 }
 
 idea {

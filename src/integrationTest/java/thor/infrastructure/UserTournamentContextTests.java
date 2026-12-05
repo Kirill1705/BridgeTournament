@@ -13,12 +13,14 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
+import thor.bridge_tournament.core.domain.settings.TournamentSettings;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
-import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
 import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
 import thor.bridge_tournament.core.port.input.TournamentService;
+import thor.bridge_tournament.core.port.input.TournamentSettingsService;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.core.port.output.repository.CurrentTournamentRepository;
@@ -37,6 +39,7 @@ public class UserTournamentContextTests {
     @Autowired private UserIdentityService identities;
     @Autowired private UserService users;
     @Autowired private TournamentService tournaments;
+    @Autowired private TournamentSettingsService settings;
     @Autowired private CurrentTournamentManager current;
     @Autowired private CurrentTournamentRepository pointers;
     @Autowired private EntityManager entityManager;
@@ -124,10 +127,13 @@ public class UserTournamentContextTests {
         tournaments.createTournament(td, null, "IMP", "Paired player", null, false);
         UUID tournamentId = current.getByTd(td).getUuid();
         tournaments.addPair(td, actor, partner);
+        settings.editSettings(td).setSetting(TournamentSettings.TEAMS_ENABLED.key().name(), "true");
         entityManager.flush();
 
         UserTournamentContextDto context = identities.getTournamentContexts(List.of(player)).get(player);
         assertEquals(tournamentId, context.playerTournament().id());
+        assertTrue(context.playerTournament().hasPair());
+        assertTrue(context.playerTournament().supportsTeams());
         assertNull(context.directorTournament());
 
         tournaments.addTournamentDirector(td, actor);
@@ -161,7 +167,7 @@ public class UserTournamentContextTests {
             case PRELIMINARY_RESULTS -> () -> tournaments.finishTournament(stranger);
             default -> throw new IllegalArgumentException("No next status");
         };
-        assertThrows(DomainValidationException.class, transition::run);
+        assertThrows(TournamentAccessException.class, transition::run);
         assertEquals(status.name(), jdbc.queryForObject("SELECT status FROM tournaments WHERE id = ?", String.class, tournamentId));
     }
 

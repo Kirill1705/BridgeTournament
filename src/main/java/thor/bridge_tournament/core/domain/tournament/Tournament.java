@@ -4,6 +4,10 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import thor.bridge_tournament.core.domain.board.Board;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
+import thor.bridge_tournament.core.exception.TournamentModeException;
+import thor.bridge_tournament.core.exception.TournamentStateException.Operation;
+import thor.bridge_tournament.core.exception.TournamentStateException;
 
 import java.util.*;
 
@@ -37,7 +41,7 @@ public class Tournament {
         if (withMovement && boards == null)
             throw new DomainValidationException("Для турнира с движением необходимо количество сдач");
         if (boards != null && boards <= 0)
-            throw new DomainValidationException("boards quantity must be greater then zero");
+            throw new DomainValidationException("Количество сдач должно быть положительным.");
         if (rounds != null && rounds <= 0)
             throw new DomainValidationException("Количество туров должно быть положительным");
         this.ownerId = ownerId;
@@ -49,18 +53,18 @@ public class Tournament {
     }
 
     public void start() {
-        changeStatus(TournamentStatus.STARTED);
+        changeStatus(TournamentStatus.STARTED, Operation.START);
     }
 
     public void setPreliminaryResultsStatus() {
-        changeStatus(TournamentStatus.PRELIMINARY_RESULTS);
+        changeStatus(TournamentStatus.PRELIMINARY_RESULTS, Operation.PUBLISH_RESULTS);
     }
 
     public void finish() {
-        changeStatus(TournamentStatus.FINISHED);
+        changeStatus(TournamentStatus.FINISHED, Operation.FINISH);
     }
 
-    private void changeStatus(TournamentStatus target) {
+    private void changeStatus(TournamentStatus target, Operation operation) {
         boolean allowed = switch (status) {
             case CREATED -> target == TournamentStatus.STARTED;
             case STARTED -> target == TournamentStatus.PRELIMINARY_RESULTS;
@@ -68,8 +72,7 @@ public class Tournament {
             case FINISHED -> false;
         };
         if (!allowed) {
-            throw new DomainValidationException("Нельзя изменить состояние турнира с " + status + " на " + target
-                    + ". Допустим только следующий этап: CREATED → STARTED → PRELIMINARY_RESULTS → FINISHED.");
+            throw invalidState(operation);
         }
         status = target;
     }
@@ -81,44 +84,44 @@ public class Tournament {
 
     public void checkCreated() {
         if (status != TournamentStatus.CREATED) {
-            throw new DomainValidationException("Изменять участников и параметры турнира можно только в состоянии CREATED. Сейчас: " + status);
+            throw invalidState(Operation.CHANGE_SETUP);
         }
     }
 
     public void checkHasStarted() {
         if (status == TournamentStatus.CREATED) {
-            throw new DomainValidationException("Турнир ещё не начался");
+            throw invalidState(Operation.REQUIRE_STARTED);
         }
     }
 
     public void checkPlayersCanBeAdded() {
         if (status != TournamentStatus.CREATED && !(status == TournamentStatus.STARTED && !withMovement)) {
-            throw new DomainValidationException("Записаться в турнир можно в CREATED, а без движения — также в STARTED. Сейчас: " + status);
+            throw invalidState(Operation.REGISTER);
         }
     }
 
     public void checkPlayerCanLeave() {
         if (status != TournamentStatus.CREATED && !(!withMovement
                 && (status == TournamentStatus.STARTED || status == TournamentStatus.PRELIMINARY_RESULTS))) {
-            throw new DomainValidationException("Покинуть турнир можно в CREATED, а турнир без движения — также в STARTED и PRELIMINARY_RESULTS. Сейчас: " + status);
+            throw invalidState(Operation.LEAVE);
         }
     }
 
     public void checkParticipantsCanBeChanged() {
         if (status == TournamentStatus.FINISHED) {
-            throw new DomainValidationException("Турнир завершён. Менять состав участников и судей больше нельзя.");
+            throw invalidState(Operation.CHANGE_PARTICIPANTS);
         }
     }
 
     public void checkPersonalResultsAvailable() {
         if (status != TournamentStatus.PRELIMINARY_RESULTS && status != TournamentStatus.FINISHED) {
-            throw new DomainValidationException("Персональные результаты игроку доступны после публикации предварительных результатов: PRELIMINARY_RESULTS или FINISHED. Сейчас: " + status);
+            throw new TournamentAccessException(uuid, TournamentAccessException.Reason.PERSONAL_RESULTS_NOT_PUBLISHED);
         }
     }
 
     public void checkWithMovement() {
         if (!withMovement) {
-            throw new DomainValidationException("Этот турнир проводится без движения. Расписание, карточка движения и следующий тур недоступны.");
+            throw new TournamentModeException(uuid, TournamentModeException.Requirement.MOVEMENT);
         }
     }
 
@@ -128,40 +131,48 @@ public class Tournament {
 
     public void checkHandCanBeEntered(UUID userId) {
         if (status == TournamentStatus.FINISHED && !tds.contains(userId)) {
-            throw new DomainValidationException("Турнир завершён. Заполнять отсутствующие руки может только судья.");
+            throw new TournamentAccessException(uuid, TournamentAccessException.Reason.FINISHED_HANDS_DIRECTOR_ONLY);
         }
     }
 
     public void checkPlayerCanBeReplaced() {
         if (status == TournamentStatus.FINISHED) {
-            throw new DomainValidationException("Турнир завершён. Заменять игроков больше нельзя.");
+            throw invalidState(Operation.REPLACE_PLAYER);
         }
     }
 
     public void checkEntryAllowed() {
         checkHasStarted();
         if (status == TournamentStatus.FINISHED) {
-            throw new DomainValidationException("Турнир завершён. Вводить или изменять результаты больше нельзя, в том числе судье.");
+            throw invalidState(Operation.ENTER_RESULT);
         }
     }
 
     public void checkBoardCanBeWithdrawn() {
         checkWithMovement();
         if (status != TournamentStatus.STARTED && status != TournamentStatus.PRELIMINARY_RESULTS) {
-            throw new DomainValidationException("Снимать сдачи можно только в турнире с движением в STARTED или PRELIMINARY_RESULTS. Сейчас: " + status);
+            throw invalidState(Operation.WITHDRAW_BOARD);
         }
     }
 
     public void checkResultsAvailable(UUID userId) {
-        if (!tds.contains(userId) && (status == TournamentStatus.CREATED || status == TournamentStatus.STARTED)) {
-            throw new DomainValidationException("Результаты и протоколы будут доступны игрокам после публикации предварительных результатов.");
+        if (!resultsAvailable(userId)) {
+            throw new TournamentAccessException(uuid, TournamentAccessException.Reason.RESULTS_NOT_PUBLISHED);
         }
+    }
+
+    public boolean resultsAvailable(UUID userId) {
+        return tds.contains(userId) || status == TournamentStatus.PRELIMINARY_RESULTS || status == TournamentStatus.FINISHED;
     }
 
     public void checkDirector(UUID userId) {
         if (!tds.contains(userId)) {
-            throw new DomainValidationException("Изменять состояние турнира может только его создатель или судья.");
+            throw new TournamentAccessException(uuid, TournamentAccessException.Reason.DIRECTOR_REQUIRED);
         }
+    }
+
+    private TournamentStateException invalidState(Operation operation) {
+        return new TournamentStateException(uuid, status, operation);
     }
 
     public List<Integer> getPossibleRoundsQuantity() {

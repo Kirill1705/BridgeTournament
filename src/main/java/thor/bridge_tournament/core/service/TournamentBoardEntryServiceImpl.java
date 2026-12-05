@@ -8,9 +8,14 @@ import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.domain.tournament.BoardCalculator;
+import thor.bridge_tournament.core.exception.BoardEntryStateException;
 import thor.bridge_tournament.core.exception.BoardNotFoundException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.InvalidBoardNumberException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.exception.TournamentEntryConflictException;
+import thor.bridge_tournament.core.exception.TournamentModeException;
+import thor.bridge_tournament.core.exception.TournamentParticipationException;
 import thor.bridge_tournament.core.mapping.BoardMapper;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
@@ -60,7 +65,7 @@ public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryServ
                 board = boardEntryManager.getBoardRepository().findByTournament(tournament.getUuid(), boardNumber)
                         .orElseThrow(() -> new BoardNotFoundException(boardNumber));
                 node = tournamentNodeRepository.findNode(userId, tournament.getUuid(), boardNumber)
-                        .orElseThrow(() -> new DomainValidationException("Этой сдачи нет в расписании вашей пары"));
+                        .orElseThrow(() -> new BoardEntryStateException(BoardEntryStateException.Reason.NO_MEETING_IN_SCHEDULE));
             } else {
                 if (opponentId == null || pairSide == null) {
                     throw new DomainValidationException("Для турнира без движения необходимо выбрать соперника и сторону своей пары NS/EW");
@@ -74,7 +79,7 @@ public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryServ
             tournamentNodeRepository.lock(node.id());
             Optional<BoardEntryDto> written = boardEntryManager.getBoardEntryRepository().findByMeeting(node.id(), board.id());
             if (written.isPresent() && !written.get().writer().id().equals(userId)) {
-                throw new DomainValidationException("Результат этой сдачи уже записан другим игроком или судьёй");
+                throw new BoardEntryStateException(BoardEntryStateException.Reason.ALREADY_WRITTEN);
             }
             return saveTournamentEntry(tournament, node, board, userId, written.map(record -> record.id()).orElse(null), entry, true);
         });
@@ -94,27 +99,27 @@ public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryServ
         return transactionalManager.executeTransactional(() -> {
             Tournament tournament = currentTournamentManager.getByTd(tdId);
             if (!tournament.getTds().contains(tdId)) {
-                throw new DomainValidationException("Вводить результаты за другие пары может только судья турнира");
+                throw new TournamentAccessException(tournament.getUuid(), TournamentAccessException.Reason.DIRECTOR_REQUIRED);
             }
             tournament.checkEntryAllowed();
             checkBoardNumber(boardNumber);
             tournament = lockTournament(tournament);
             if (!tournament.getTds().contains(tdId)) {
-                throw new DomainValidationException("Вводить результаты за другие пары может только судья турнира");
+                throw new TournamentAccessException(tournament.getUuid(), TournamentAccessException.Reason.DIRECTOR_REQUIRED);
             }
             BoardDto board;
             TournamentNode node;
             if (tournament.isWithMovement()) {
                 if (!confirmed.isEmpty()) {
-                    throw new DomainValidationException("Заменять встречи турнира с движением нельзя");
+                    throw new TournamentModeException(tournament.getUuid(), TournamentModeException.Requirement.FREE_MOVEMENT);
                 }
                 board = boardEntryManager.getBoardRepository().findByTournament(tournament.getUuid(), boardNumber)
                         .orElseThrow(() -> new BoardNotFoundException(boardNumber));
                 node = tournamentNodeRepository.findNode(firstPairPlayerId, tournament.getUuid(), boardNumber)
-                        .orElseThrow(() -> new DomainValidationException("Указанной встречи нет в расписании турнира"));
+                        .orElseThrow(() -> new BoardEntryStateException(BoardEntryStateException.Reason.NO_MEETING_IN_SCHEDULE));
             } else {
                 if (!tournament.getTds().contains(tdId)) {
-                    throw new DomainValidationException("Вводить результаты за другие пары может только судья турнира");
+                    throw new TournamentAccessException(tournament.getUuid(), TournamentAccessException.Reason.DIRECTOR_REQUIRED);
                 }
                 // The first selected pair is NS only for a newly created free meeting.
                 node = planDirectorMeeting(tournament, boardNumber, firstPairPlayerId, secondPairPlayerId, confirmed);
@@ -125,7 +130,7 @@ public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryServ
             }
             if (!(contains(node.ns(), firstPairPlayerId) && contains(node.ew(), secondPairPlayerId)
                     || contains(node.ew(), firstPairPlayerId) && contains(node.ns(), secondPairPlayerId))) {
-                throw new DomainValidationException("Указанные игроки должны представлять две пары одной встречи на этой сдаче");
+                throw new BoardEntryStateException(BoardEntryStateException.Reason.OTHER_PARTICIPANTS_IN_MEETING);
             }
             tournamentNodeRepository.lock(node.id());
             Optional<BoardEntryDto> written = boardEntryManager.getBoardEntryRepository().findByMeeting(node.id(), board.id());
@@ -136,8 +141,8 @@ public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryServ
     private TournamentNode planDirectorMeeting(Tournament tournament, int boardNumber, UUID firstPlayerId,
                                                UUID secondPlayerId, List<TournamentEntryConflictDto> confirmed) {
         List<PairDto> pairs = pairRepository.filterByIds(currentTournamentManager.getTournamentRepository().getAllPairs(tournament.getUuid()));
-        PairDto firstPair = findPair(pairs, firstPlayerId);
-        PairDto secondPair = findPair(pairs, secondPlayerId);
+        PairDto firstPair = findPair(tournament.getUuid(), pairs, firstPlayerId);
+        PairDto secondPair = findPair(tournament.getUuid(), pairs, secondPlayerId);
         if (firstPair.id().equals(secondPair.id())) {
             throw new DomainValidationException("Соперник должен представлять другую пару этого турнира");
         }
@@ -159,7 +164,7 @@ public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryServ
                 tournamentNodeRepository.removeBoard(conflict.meetingId(), boardNumber);
             }
         } else if (!confirmed.isEmpty()) {
-            throw new DomainValidationException("Состав встреч изменился. Начните судейский ввод заново: прежнее подтверждение больше не действует.");
+            throw new BoardEntryStateException(BoardEntryStateException.Reason.MEETING_CHANGED);
         }
         return meetings.stream().filter(node -> samePairs(node, firstPair, secondPair)).findFirst()
                 .orElseGet(() -> new TournamentNode(null, tournament.getUuid(), 0, 0, List.of(boardNumber), firstPair, secondPair));
@@ -176,7 +181,7 @@ public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryServ
 
     private void checkBoardNumber(int number) {
         if (number <= 0) {
-            throw new DomainValidationException("Номер сдачи должен быть положительным");
+            throw new InvalidBoardNumberException(number);
         }
     }
 
@@ -190,8 +195,8 @@ public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryServ
     private TournamentNode planMeeting(Tournament tournament, int boardNumber, UUID firstPlayerId,
                                        UUID opponentId, PairSide side) {
         List<PairDto> pairs = pairRepository.filterByIds(currentTournamentManager.getTournamentRepository().getAllPairs(tournament.getUuid()));
-        PairDto ownPair = findPair(pairs, firstPlayerId);
-        PairDto opponents = findPair(pairs, opponentId);
+        PairDto ownPair = findPair(tournament.getUuid(), pairs, firstPlayerId);
+        PairDto opponents = findPair(tournament.getUuid(), pairs, opponentId);
         if (ownPair.id().equals(opponents.id())) {
             throw new DomainValidationException("Соперник должен представлять другую пару этого турнира");
         }
@@ -199,24 +204,24 @@ public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryServ
         if (existing.isPresent()) {
             TournamentNode node = existing.get();
             if (!contains(node.ns(), opponentId) && !contains(node.ew(), opponentId)) {
-                throw new DomainValidationException("На этой сдаче ваша пара уже играет с другими соперниками");
+                throw new BoardEntryStateException(BoardEntryStateException.Reason.PAIR_IN_ANOTHER_MEETING);
             }
             if (side != null && (side == PairSide.NS) != contains(node.ns(), firstPlayerId)) {
-                throw new DomainValidationException("Стороны уже записанной встречи менять нельзя. Выберите прежнюю сторону пары.");
+                throw new BoardEntryStateException(BoardEntryStateException.Reason.SIDE_ALREADY_ASSIGNED);
             }
             return node;
         }
         if (tournamentNodeRepository.findNode(opponentId, tournament.getUuid(), boardNumber).isPresent()) {
-            throw new DomainValidationException("Пара соперников уже играет эту сдачу в другой встрече");
+            throw new BoardEntryStateException(BoardEntryStateException.Reason.OPPONENTS_IN_ANOTHER_MEETING);
         }
         // A free meeting has no scheduled round or table; zero marks both as unspecified.
         return new TournamentNode(null, tournament.getUuid(), 0, 0, List.of(boardNumber),
                 side == PairSide.EW ? opponents : ownPair, side == PairSide.EW ? ownPair : opponents);
     }
 
-    private PairDto findPair(List<PairDto> pairs, UUID playerId) {
+    private PairDto findPair(UUID tournamentId, List<PairDto> pairs, UUID playerId) {
         return pairs.stream().filter(pair -> contains(pair, playerId)).findFirst()
-                .orElseThrow(() -> new DomainValidationException("Оба игрока должны состоять в разных парах текущего турнира"));
+                .orElseThrow(() -> new TournamentParticipationException(tournamentId, TournamentParticipationException.Reason.OPPONENTS_NOT_PAIRED));
     }
 
     private BoardDto findOrCreateBoard(Tournament tournament, int boardNumber) {

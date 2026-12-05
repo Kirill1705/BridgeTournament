@@ -8,14 +8,17 @@ import thor.bridge_tournament.core.domain.tournament.BoardCalculator;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.BoardNotFoundException;
-import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.ResourceNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.LastBoardEntryDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.TeamBoardProtocolDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
 import thor.bridge_tournament.core.port.input.BoardProtocolService;
+import thor.bridge_tournament.core.port.input.TournamentTeamService;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
@@ -23,6 +26,7 @@ import thor.bridge_tournament.core.port.output.repository.TournamentNodeReposito
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @RequiredArgsConstructor
@@ -33,16 +37,17 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
     private final TournamentNodeRepository nodes;
     private final TransactionalManager transactions;
     private final TournamentScoring scoring;
+    private final TournamentTeamService teams;
 
     @Override
     public TournamentProtocolDto getById(UUID userId, int boardId) {
         return transactions.executeTransactional(() -> {
             BoardDto board = boards.getById(boardId).orElseThrow(() ->
-                    new DomainValidationException("Сдача с внутренним ID " + boardId + " не найдена."));
+                    new ResourceNotFoundException("Сдача с внутренним ID " + boardId + " не найдена."));
             List<TournamentDto> tournaments = linkedTournaments(board);
             checkAccess(userId, board, tournaments);
             if (tournaments.isEmpty()) return standaloneProtocol(userId, board);
-            return tournamentProtocol(board, preferredTournament(userId, tournaments));
+            return tournamentProtocol(userId, board, preferredTournament(userId, tournaments));
         });
     }
 
@@ -56,7 +61,7 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
             checkAccess(userId, board, tournaments);
             TournamentDto tournament = tournaments.stream().filter(linked -> linked.id().equals(tournamentId))
                     .findFirst().orElseThrow(() -> new BoardNotFoundException(boardNumber));
-            return tournamentProtocol(board, tournament);
+            return tournamentProtocol(userId, board, tournament);
         });
     }
 
@@ -76,7 +81,7 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
             boolean played = nodes.findNode(userId, tournament.id(), board.number())
                     .flatMap(node -> entries.findByMeeting(node.id(), board.id())).isPresent();
             if (!played) {
-                throw new DomainValidationException("Вы ещё не играли эту сдачу. Протокол будет доступен после игры или завершения турнира.");
+                throw new TournamentAccessException(tournament.id(), TournamentAccessException.Reason.BOARD_NOT_PLAYED);
             }
         }
     }
@@ -92,12 +97,19 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
                 });
     }
 
-    private TournamentProtocolDto tournamentProtocol(BoardDto board, TournamentDto tournament) {
+    private TournamentProtocolDto tournamentProtocol(UUID userId, BoardDto board, TournamentDto tournament) {
         CountType countType = CountType.valueOf(tournament.countType());
         List<BoardEntryDto> rows = entries.findByTournamentId(tournament.id()).stream()
                 .filter(row -> row.board().id().equals(board.id())).toList();
-        return new TournamentProtocolDto(board, BoardEntryResults.calculateProtocol(rows, scoring.createCalculator(tournament.id(), countType)),
+        TournamentProtocolDto protocol = new TournamentProtocolDto(board,
+                BoardEntryResults.calculateProtocol(rows, scoring.createCalculator(tournament.id(), countType)),
                 countType.getFormatStandardName());
+        if (userId == null) {
+            return protocol;
+        }
+        TeamBoardProtocolDto teamProtocol = teams.boardProtocols(tournament, protocol, Set.of(userId)).get(userId);
+        return teamProtocol == null ? protocol
+                : new TournamentProtocolDto(board, protocol.protocol(), protocol.countType(), teamProtocol);
     }
 
     private TournamentProtocolDto standaloneProtocol(UUID userId, BoardDto board) {

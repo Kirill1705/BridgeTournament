@@ -4,7 +4,7 @@ import lombok.Getter;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 
 @Getter
-public class BoardWithdrawalConfirmationRequiredException extends DomainValidationException {
+public class BoardWithdrawalConfirmationRequiredException extends DomainConflictException {
     private final BoardEntryDto entry;
 
     public BoardWithdrawalConfirmationRequiredException(BoardEntryDto entry) {

@@ -8,7 +8,7 @@ import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
-import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
@@ -18,6 +18,7 @@ import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocol
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
+import thor.bridge_tournament.core.port.input.TournamentTeamService;
 import thor.bridge_tournament.core.port.output.repository.CurrentTournamentRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentNodeRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentRepository;
@@ -46,7 +47,8 @@ public class BoardProtocolServiceTests {
     private final BoardProtocolServiceImpl service = new BoardProtocolServiceImpl(new CurrentTournamentManager(null, bindings, tournaments),
             boards, entries, nodes, transactions,
             new thor.bridge_tournament.core.domain.TournamentScoring(
-                    mock(thor.bridge_tournament.core.port.output.repository.TournamentSettingsRepository.class)));
+                    mock(thor.bridge_tournament.core.port.output.repository.TournamentSettingsRepository.class)),
+            mock(TournamentTeamService.class));
 
     @BeforeEach
     public void fixtures() {
@@ -63,8 +65,8 @@ public class BoardProtocolServiceTests {
     @EnumSource(value = TournamentStatus.class, names = "FINISHED", mode = EnumSource.Mode.EXCLUDE)
     public void unfinishedTournamentPreventsBothLookupModesUntilPlayerHasPlayed(TournamentStatus status) {
         when(tournaments.getById(tournament)).thenReturn(tournament(tournament, status));
-        assertThrows(DomainValidationException.class, () -> service.getById(player, board.id()));
-        assertThrows(DomainValidationException.class, () -> service.getByNumber(player, board.number()));
+        assertThrows(TournamentAccessException.class, () -> service.getById(player, board.id()));
+        assertThrows(TournamentAccessException.class, () -> service.getByNumber(player, board.number()));
         verifyNoInteractions(entries);
     }
 
@@ -110,8 +112,8 @@ public class BoardProtocolServiceTests {
         when(tournaments.getById(tournament)).thenReturn(tournament(tournament, TournamentStatus.FINISHED));
         when(tournaments.getById(otherTournament)).thenReturn(tournament(otherTournament, TournamentStatus.STARTED));
         when(tournaments.getAllPlayerIds(otherTournament)).thenReturn(List.of(player));
-        assertThrows(DomainValidationException.class, () -> service.getById(player, board.id()));
-        assertThrows(DomainValidationException.class, () -> service.getByNumber(player, board.number()));
+        assertThrows(TournamentAccessException.class, () -> service.getById(player, board.id()));
+        assertThrows(TournamentAccessException.class, () -> service.getByNumber(player, board.number()));
         verifyNoInteractions(entries);
     }
 

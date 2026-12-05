@@ -14,8 +14,12 @@ import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.core.domain.settings.SettingKey;
-import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.BoardEntryStateException;
+import thor.bridge_tournament.core.exception.LastBoardEntryNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.exception.TournamentEntryConflictException;
+import thor.bridge_tournament.core.exception.TournamentParticipationException;
+import thor.bridge_tournament.core.exception.TournamentStateException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.*;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryConfirmationOutcome;
@@ -117,9 +121,9 @@ public class BoardEntryApprovalTests {
         assertEquals(draft.entry().ns().id(), inherited.ns().id());
         assertEquals(draft.entry().ew().id(), inherited.ew().id());
         assertEquals(writer, transactions.executeTransactional(() -> entryRepository.findByIdForUpdate(approved.entryId()).orElseThrow()).writer().id());
-        assertThrows(DomainValidationException.class, () -> confirmations.confirm(replaceWriter ? writer : confirmer, draft.entryId(), draft.revision()));
+        assertThrows(TournamentAccessException.class, () -> confirmations.confirm(replaceWriter ? writer : confirmer, draft.entryId(), draft.revision()));
         if (replaceWriter) {
-            assertThrows(DomainValidationException.class, () -> edits.getLastEntry(writer));
+            assertThrows(TournamentParticipationException.class, () -> edits.getLastEntry(writer));
             verify(sender, never()).requestConfirmation(any(), any());
         } else {
             verify(sender).requestConfirmation(eq(replacement), argThat(result -> result.entryId().equals(draft.entryId())));
@@ -177,8 +181,8 @@ public class BoardEntryApprovalTests {
         assertEquals(BoardEntryStatus.DRAFT, fixed.status());
         verify(sender).requestConfirmation(eq(east), argThat(result -> result.revision() == fixed.revision()));
         verify(sender, never()).sendProtocol(any(), any(), anyBoolean());
-        assertThrows(DomainValidationException.class, () -> confirmations.confirm(east, original.entryId(), original.revision()));
-        assertThrows(DomainValidationException.class, () -> edits.updateLastEntry(north, original.entryId(), original.revision(), raw));
+        assertThrows(BoardEntryStateException.class, () -> confirmations.confirm(east, original.entryId(), original.revision()));
+        assertThrows(BoardEntryStateException.class, () -> edits.updateLastEntry(north, original.entryId(), original.revision(), raw));
         assertEquals(BoardEntryConfirmationOutcome.APPROVED, confirmations.confirm(east, fixed.entryId(), fixed.revision()));
         verify(sender).sendProtocol(eq(north), argThat(result -> result.entryId().equals(original.entryId())), eq(false));
         verify(sender).sendFullResult(eq(west), any(), eq(false));
@@ -202,7 +206,7 @@ public class BoardEntryApprovalTests {
         assertEquals(simple.entryId(), latest.entry().id());
         assertEquals("IMP", latest.countType());
         assertFalse(latest.tournamentEntry());
-        assertThrows(DomainValidationException.class, () -> edits.updateLastEntry(north,
+        assertThrows(BoardEntryStateException.class, () -> edits.updateLastEntry(north,
                 oldDialog.entry().id(), oldDialog.entry().revision(), raw));
         PairBoardResult fixed = edits.updateLastEntry(north, latest.entry().id(), latest.entry().revision(), new RawBoardEntry("pass", null, null, 0));
         assertEquals(simple.entryId(), fixed.entryId());
@@ -216,7 +220,7 @@ public class BoardEntryApprovalTests {
         setting(east, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
         PairBoardResult byDirector = entries.addTournamentBoardEntryByTd(td, 1, raw, north, east);
         assertEquals(original.entryId(), byDirector.entryId());
-        assertThrows(DomainValidationException.class, () -> edits.getLastEntry(north));
+        assertThrows(BoardEntryStateException.class, () -> edits.getLastEntry(north));
         BoardEntryEditDto latest = edits.getLastEntry(td);
         assertTrue(latest.directorEntry());
         clearInvocations(sender);
@@ -226,7 +230,7 @@ public class BoardEntryApprovalTests {
         verify(sender, never()).requestConfirmation(any(), any());
         verify(sender).sendProtocol(eq(td), any(), eq(false));
         assertEquals(1, entryRepository.findByTournamentId(tournamentId).size());
-        assertThrows(DomainValidationException.class, () -> edits.updateLastEntry(south, latest.entry().id(), latest.entry().revision(), raw));
+        assertThrows(LastBoardEntryNotFoundException.class, () -> edits.updateLastEntry(south, latest.entry().id(), latest.entry().revision(), raw));
     }
 
     @Test
@@ -235,12 +239,12 @@ public class BoardEntryApprovalTests {
         setting(east, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
         PairBoardResult draft = write();
         confirmations.reject(east, draft.entryId(), draft.revision());
-        assertThrows(DomainValidationException.class, () -> edits.getLastEntry(north));
+        assertThrows(LastBoardEntryNotFoundException.class, () -> edits.getLastEntry(north));
         PairBoardResult replacement = write();
         tournaments.setPreliminaryResultsStatus(td);
         tournaments.finishTournament(td);
-        assertThrows(DomainValidationException.class, () -> edits.getLastEntry(north));
-        assertThrows(DomainValidationException.class, () -> edits.updateLastEntry(north, replacement.entryId(), replacement.revision(), raw));
+        assertThrows(TournamentStateException.class, () -> edits.getLastEntry(north));
+        assertThrows(TournamentStateException.class, () -> edits.updateLastEntry(north, replacement.entryId(), replacement.revision(), raw));
         assertEquals("DRAFT", status(replacement.entryId()));
     }
 
@@ -308,16 +312,16 @@ public class BoardEntryApprovalTests {
         setting(east, SettingKey.REQUEST_RESULT_CONFIRMATION, true);
         PairBoardResult first = write();
         for (UUID unauthorized : List.of(north, south, td)) {
-            assertThrows(DomainValidationException.class, () -> confirmations.confirm(unauthorized, first.entryId(), first.revision()));
-            assertThrows(DomainValidationException.class, () -> confirmations.reject(unauthorized, first.entryId(), first.revision()));
+            assertThrows(TournamentAccessException.class, () -> confirmations.confirm(unauthorized, first.entryId(), first.revision()));
+            assertThrows(TournamentAccessException.class, () -> confirmations.reject(unauthorized, first.entryId(), first.revision()));
         }
         PairBoardResult updated = entries.addTournamentBoardEntryForPlayer(north, 1,
                 new RawBoardEntry("3NT", "N", "cK", 0), east, PairSide.NS);
         assertEquals(first.entryId(), updated.entryId());
         assertTrue(updated.revision() > first.revision());
         clearInvocations(sender);
-        assertThrows(DomainValidationException.class, () -> confirmations.confirm(east, first.entryId(), first.revision()));
-        assertThrows(DomainValidationException.class, () -> confirmations.reject(east, first.entryId(), first.revision()));
+        assertThrows(BoardEntryStateException.class, () -> confirmations.confirm(east, first.entryId(), first.revision()));
+        assertThrows(BoardEntryStateException.class, () -> confirmations.reject(east, first.entryId(), first.revision()));
         assertEquals("DRAFT", status(first.entryId()));
         verifyNoInteractions(sender);
         assertEquals(BoardEntryConfirmationOutcome.APPROVED, confirmations.confirm(west, updated.entryId(), updated.revision()));
@@ -377,8 +381,8 @@ public class BoardEntryApprovalTests {
         tournaments.setPreliminaryResultsStatus(td);
         tournaments.finishTournament(td);
         clearInvocations(sender);
-        assertThrows(DomainValidationException.class, () -> confirmations.confirm(east, draft.entryId(), draft.revision()));
-        assertThrows(DomainValidationException.class, () -> confirmations.reject(east, draft.entryId(), draft.revision()));
+        assertThrows(TournamentStateException.class, () -> confirmations.confirm(east, draft.entryId(), draft.revision()));
+        assertThrows(TournamentStateException.class, () -> confirmations.reject(east, draft.entryId(), draft.revision()));
         assertEquals("DRAFT", status(draft.entryId()));
         verifyNoInteractions(sender);
     }

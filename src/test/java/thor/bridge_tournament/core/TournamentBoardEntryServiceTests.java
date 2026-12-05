@@ -11,8 +11,10 @@ import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
+import thor.bridge_tournament.core.exception.BoardEntryStateException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentStateException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
@@ -113,7 +115,7 @@ public class TournamentBoardEntryServiceTests {
     @Test
     public void cannotEnterABoardOutsideInitiatorsPairSchedule() {
         when(nodes.findNode(player.id(), tournamentId, 7)).thenReturn(Optional.empty());
-        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, null));
+        assertThrows(BoardEntryStateException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, null));
         verify(entries, never()).save(any());
         verify(nodes, never()).addEntry(any(), any());
     }
@@ -122,7 +124,7 @@ public class TournamentBoardEntryServiceTests {
     public void standaloneEntryWithSameAuthorAndBoardDoesNotAuthorizeEditingOthersTournamentResult() {
         when(entries.getEntryId(player.id(), board.id())).thenReturn(Optional.of(entryId));
         when(entries.findByMeeting(node.id(), board.id())).thenReturn(Optional.of(otherPlayersEntry()));
-        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, null));
+        assertThrows(BoardEntryStateException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, null));
         verify(entries, never()).save(any());
     }
 
@@ -142,7 +144,7 @@ public class TournamentBoardEntryServiceTests {
         when(current.getByPlayerId(player.id())).thenReturn(opened);
         when(current.getTournamentRepository()).thenReturn(repository);
         when(repository.getByIdForUpdate(tournamentId)).thenReturn(thor.bridge_tournament.core.mapping.TournamentMapper.toDto(closed));
-        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw,
+        assertThrows(TournamentStateException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw,
                 ns.firstPlayer().id(), thor.bridge_tournament.core.domain.board.PairSide.NS));
         verifyNoInteractions(nodes, boards, entries);
     }

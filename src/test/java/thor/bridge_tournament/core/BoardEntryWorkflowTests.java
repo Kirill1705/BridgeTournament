@@ -12,6 +12,7 @@ import thor.bridge_tournament.core.port.dto.board.*;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.output.BoardResultSender;
+import thor.bridge_tournament.core.port.input.TournamentTeamService;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.UserSettingsRepository;
 
@@ -35,7 +36,7 @@ public class BoardEntryWorkflowTests {
     private final BoardResultSender sender = mock(BoardResultSender.class);
     private final QueuedTransactions transactions = new QueuedTransactions();
     private final BoardEntryWorkflow workflow = new BoardEntryWorkflow(settings,
-            new UserSettingsRegistry(List.of(confirm, notify, ownPairPoints)), sender, transactions);
+            new UserSettingsRegistry(List.of(confirm, notify, ownPairPoints)), sender, transactions, mock(TournamentTeamService.class));
 
     @Test
     public void onlyOpponentsPreferencesRequireConfirmationAndStandaloneAndDirectorEntriesDoNot() {
@@ -56,7 +57,7 @@ public class BoardEntryWorkflowTests {
                 .thenReturn(personalCaption ? Map.of(north.id(), true) : Map.of());
         doThrow(new BoardResultDeliveryException(north.id(), "simulated failure")).when(sender)
                 .sendProtocol(north.id(), result, personalCaption);
-        workflow.afterApproved(result);
+        workflow.afterSaved(result);
         verifyNoInteractions(sender);
         verify(settings).findForUsers(Set.of(north.id(), east.id()), ownPairPoints);
         verify(settings, never()).find(any(), any());

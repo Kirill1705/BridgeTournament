@@ -45,8 +45,8 @@ public class ServiceConfig {
     @Bean
     public BoardEntryWorkflow boardEntryWorkflow(UserSettingsRepository settings,
                                                 UserSettingsRegistry registry, @Lazy BoardResultSender sender,
-                                                TransactionalManager transactions) {
-        return new BoardEntryWorkflow(settings, registry, sender, transactions);
+                                                TransactionalManager transactions, TournamentTeamService teams) {
+        return new BoardEntryWorkflow(settings, registry, sender, transactions, teams);
     }
 
     @Bean
@@ -88,6 +88,13 @@ public class ServiceConfig {
     }
 
     @Bean
+    public TournamentTeamService tournamentTeamService(CurrentTournamentManager current, TournamentSettingsRepository settings,
+            TournamentTeamRepository teams, PairRepository pairs, BoardEntryRepository entries, TournamentScoring scoring,
+            TransactionalManager transactions) {
+        return new TournamentTeamServiceImpl(current, settings, teams, pairs, entries, scoring, transactions);
+    }
+
+    @Bean
     public CurrentTournamentManager currentTournamentManager(UserRepository userRepository, CurrentTournamentRepository currentTournamentRepository, TournamentRepository tournamentRepository) {
         return new CurrentTournamentManager(userRepository, currentTournamentRepository, tournamentRepository);
     }
@@ -104,8 +111,9 @@ public class ServiceConfig {
 
     @Bean
     public BoardProtocolService boardProtocolService(CurrentTournamentManager current, BoardRepository boards,
-            BoardEntryRepository entries, TournamentNodeRepository nodes, TransactionalManager transactions, TournamentScoring scoring) {
-        return new BoardProtocolServiceImpl(current, boards, entries, nodes, transactions, scoring);
+            BoardEntryRepository entries, TournamentNodeRepository nodes, TransactionalManager transactions,
+            TournamentScoring scoring, TournamentTeamService teams) {
+        return new BoardProtocolServiceImpl(current, boards, entries, nodes, transactions, scoring, teams);
     }
 
     @Bean

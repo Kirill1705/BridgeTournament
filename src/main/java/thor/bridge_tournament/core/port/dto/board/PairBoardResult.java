@@ -3,9 +3,16 @@ package thor.bridge_tournament.core.port.dto.board;
 import java.util.Map;
 import java.util.UUID;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
+import thor.bridge_tournament.core.port.dto.tournament_result.TeamBoardProtocolDto;
 
 public record PairBoardResult(UUID entryId, String countType, int points, double duplicatePoints,
-                              Map<BoardEntryDto, Double> protocol, BoardEntryDto entry, String warning) {
+                              Map<BoardEntryDto, Double> protocol, BoardEntryDto entry, String warning,
+                              TeamBoardProtocolDto teamProtocol) {
+    public PairBoardResult(UUID entryId, String countType, int points, double duplicatePoints,
+                           Map<BoardEntryDto, Double> protocol, BoardEntryDto entry, String warning) {
+        this(entryId, countType, points, duplicatePoints, protocol, entry, warning, null);
+    }
+
     public PairBoardResult(UUID entryId, String countType, int points, double duplicatePoints,
                            Map<BoardEntryDto, Double> protocol, BoardEntryDto entry) {
         this(entryId, countType, points, duplicatePoints, protocol, entry, null);
@@ -21,5 +28,9 @@ public record PairBoardResult(UUID entryId, String countType, int points, double
 
     public int revision() {
         return entry == null ? 0 : entry.revision();
+    }
+
+    public PairBoardResult withTeamProtocol(TeamBoardProtocolDto team) {
+        return new PairBoardResult(entryId, countType, points, duplicatePoints, protocol, entry, warning, team);
     }
 }

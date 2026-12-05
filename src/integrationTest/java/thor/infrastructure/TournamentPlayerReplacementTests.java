@@ -12,6 +12,10 @@ import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.domain.settings.SettingKey;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.ResourceNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
+import thor.bridge_tournament.core.exception.TournamentParticipationException;
+import thor.bridge_tournament.core.exception.TournamentStateException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
@@ -75,7 +79,7 @@ public class TournamentPlayerReplacementTests {
         assertEquals(saved.entry().ns().id(), record.ns().id());
         assertEquals(saved.entry().ew().id(), record.ew().id());
         assertTrue(List.of(record.ns().firstPlayer().id(), record.ns().secondPlayer().id(), record.ew().firstPlayer().id(), record.ew().secondPlayer().id()).contains(replacement));
-        assertThrows(DomainValidationException.class, () -> edits.getLastEntry(original));
+        assertThrows(TournamentParticipationException.class, () -> edits.getLastEntry(original));
         if (moving) {
             List<PairMovementEntryDto> inherited = movements.getMovementCard(replacement);
             assertEquals(card.size(), inherited.size());
@@ -98,7 +102,7 @@ public class TournamentPlayerReplacementTests {
         if (status == TournamentStatus.PRELIMINARY_RESULTS || status == TournamentStatus.FINISHED) tournaments.setPreliminaryResultsStatus(td);
         if (status == TournamentStatus.FINISHED) {
             tournaments.finishTournament(td);
-            assertThrows(DomainValidationException.class, () -> tournaments.changePlayer(td, td, replacement));
+            assertThrows(TournamentStateException.class, () -> tournaments.changePlayer(td, td, replacement));
             assertEquals(td, tournaments.getAllPlayers(td).playersWithOutPair().getFirst().id());
         } else {
             tournaments.changePlayer(td, td, replacement);
@@ -119,12 +123,12 @@ public class TournamentPlayerReplacementTests {
         tournaments.addPair(td, player, partner);
         tournaments.addPlayer(td, outsider);
         assertThrows(DomainValidationException.class, () -> tournaments.changePlayer(td, player, player));
-        assertThrows(DomainValidationException.class, () -> tournaments.changePlayer(td, player, partner));
-        assertThrows(DomainValidationException.class, () -> tournaments.changePlayer(td, player, outsider));
-        assertThrows(DomainValidationException.class, () -> tournaments.changePlayer(td, td, user()));
-        assertThrows(DomainValidationException.class, () -> tournaments.changePlayer(td, player, UUID.randomUUID()));
+        assertThrows(TournamentParticipationException.class, () -> tournaments.changePlayer(td, player, partner));
+        assertThrows(TournamentParticipationException.class, () -> tournaments.changePlayer(td, player, outsider));
+        assertThrows(TournamentParticipationException.class, () -> tournaments.changePlayer(td, td, user()));
+        assertThrows(ResourceNotFoundException.class, () -> tournaments.changePlayer(td, player, UUID.randomUUID()));
         currentRepository.switchTd(current.getByTd(td).getUuid(), outsider);
-        assertThrows(DomainValidationException.class, () -> tournaments.changePlayer(outsider, player, user()));
+        assertThrows(TournamentAccessException.class, () -> tournaments.changePlayer(outsider, player, user()));
         assertEquals(player, tournaments.getAllPlayers(td).pairs().getFirst().firstPlayer().id());
     }
 

@@ -14,6 +14,8 @@ import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.HandPhotoArchive;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.DirectoryStream;
@@ -34,7 +36,7 @@ import java.util.function.Consumer;
 @Slf4j
 @Repository
 public class HandPhotoArchiveImpl implements HandPhotoArchive {
-    private static final Duration PENDING_LIFETIME = Duration.ofDays(1);
+    private static final Duration PARTIAL_FILE_LIFETIME = Duration.ofDays(1);
     private static final Duration RETENTION = Duration.ofDays(30);
     private final JdbcTemplate jdbc;
     private final TransactionalManager transactions;
@@ -52,17 +54,15 @@ public class HandPhotoArchiveImpl implements HandPhotoArchive {
     }
 
     @Override
-    public void capture(UUID requestId, byte[] photo, String prediction, boolean incomplete) {
+    public void capture(UUID requestId, InputStream photo) {
         Instant capturedAt = Instant.now();
-        Status status = incomplete ? Status.INCOMPLETE : Status.PENDING;
-        Duration lifetime = incomplete ? RETENTION : PENDING_LIFETIME;
         try {
             int inserted = jdbc.update("""
                     INSERT INTO hand_photo_diagnostics (request_id, captured_at, expires_at, status, photo_path, prediction)
-                    VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb))
+                    VALUES (?, ?, ?, 'PENDING', ?, '{}'::jsonb)
                     ON CONFLICT (request_id) DO NOTHING
-                    """, requestId, Timestamp.from(capturedAt), Timestamp.from(capturedAt.plus(lifetime)),
-                    status.name(), photoPath(requestId).getFileName().toString(), prediction);
+                    """, requestId, Timestamp.from(capturedAt), Timestamp.from(capturedAt.plus(RETENTION)),
+                    photoPath(requestId).getFileName().toString());
             if (inserted == 0) return;
             try {
                 writePhoto(requestId, photo);
@@ -76,31 +76,50 @@ public class HandPhotoArchiveImpl implements HandPhotoArchive {
     }
 
     @Override
+    public void recordRecognition(UUID requestId, Outcome outcome, String prediction) {
+        Status status = switch (outcome) {
+            case RECOGNIZED -> Status.PENDING;
+            case INCOMPLETE -> Status.INCOMPLETE;
+            case FAILED -> Status.FAILED;
+        };
+        try {
+            jdbc.update("""
+                    UPDATE hand_photo_diagnostics SET status = ?, prediction = CAST(? AS jsonb)
+                    WHERE request_id = ? AND status = 'PENDING' AND prediction = '{}'::jsonb
+                    """, status.name(), prediction, requestId);
+        } catch (DataAccessException e) {
+            logFailure(requestId, "record_recognition", e);
+        }
+    }
+
+    @Override
     public void accept(UUID requestId, String confirmedHand, List<String> confirmedCards) {
         change(requestId, "accept", capture -> {
-            if (capture.confirmed() || !capture.expiresAt().isAfter(Instant.now())) return;
-            List<String> selected = selectedCards(capture.selectedJson());
+            if (capture.confirmed() || capture.status() == Status.DISCARDED || !capture.expiresAt().isAfter(Instant.now())) return;
+            List<String> selected = selectedCards(capture.prediction());
             List<String> removed = selected.stream().filter(card -> !confirmedCards.contains(card)).sorted().toList();
             List<String> added = confirmedCards.stream().filter(card -> !selected.contains(card)).sorted().toList();
-            if (capture.status() == Status.PENDING && removed.isEmpty() && added.isEmpty()) {
-                delete(requestId);
-                return;
+            Status status = capture.status();
+            if (status == Status.PENDING) {
+                status = removed.isEmpty() && added.isEmpty() ? Status.CONFIRMED : Status.CORRECTED;
             }
-            Status status = capture.status() == Status.PENDING ? Status.CORRECTED : capture.status();
-            Instant expiry = status == Status.CORRECTED ? capture.capturedAt().plus(RETENTION) : capture.expiresAt();
             jdbc.update("""
-                    UPDATE hand_photo_diagnostics SET status = ?, expires_at = ?, confirmed_hand = ?, corrections = CAST(? AS jsonb)
+                    UPDATE hand_photo_diagnostics SET status = ?, confirmed_hand = ?, corrections = CAST(? AS jsonb)
                     WHERE request_id = ?
-                    """, status.name(), Timestamp.from(expiry), confirmedHand,
+                    """, status.name(), confirmedHand,
                     json.valueToTree(Map.of("removed", removed, "added", added)).toString(), requestId);
         });
     }
 
     @Override
     public void discard(UUID requestId) {
-        change(requestId, "discard", capture -> {
-            if (capture.status() == Status.PENDING) delete(requestId);
-        });
+        try {
+            jdbc.update("""
+                    UPDATE hand_photo_diagnostics SET status = 'DISCARDED' WHERE request_id = ? AND status = 'PENDING'
+                    """, requestId);
+        } catch (DataAccessException e) {
+            logFailure(requestId, "discard", e);
+        }
     }
 
     @Scheduled(initialDelay = 60_000, fixedDelay = 900_000)
@@ -124,7 +143,7 @@ public class HandPhotoArchiveImpl implements HandPhotoArchive {
         if (!Files.isDirectory(directory)) return;
         try (DirectoryStream<Path> files = Files.newDirectoryStream(directory, "*.part")) {
             for (Path file : files) {
-                if (Files.getLastModifiedTime(file).toInstant().isBefore(now.minus(PENDING_LIFETIME))) {
+                if (Files.getLastModifiedTime(file).toInstant().isBefore(now.minus(PARTIAL_FILE_LIFETIME))) {
                     Files.deleteIfExists(file);
                 }
             }
@@ -137,12 +156,11 @@ public class HandPhotoArchiveImpl implements HandPhotoArchive {
         try {
             transactions.executeTransactional(() -> {
                 Optional<Capture> capture = jdbc.query("""
-                        SELECT status, captured_at, expires_at, confirmed_hand IS NOT NULL AS confirmed,
-                            prediction #> '{diagnostics,selected}' AS selected
+                        SELECT status, expires_at, confirmed_hand IS NOT NULL AS confirmed, prediction
                         FROM hand_photo_diagnostics WHERE request_id = ? FOR UPDATE
                         """, (row, index) -> new Capture(Status.valueOf(row.getString("status")),
-                                row.getTimestamp("captured_at").toInstant(), row.getTimestamp("expires_at").toInstant(),
-                                row.getBoolean("confirmed"), row.getString("selected")), requestId).stream().findFirst();
+                                row.getTimestamp("expires_at").toInstant(), row.getBoolean("confirmed"),
+                                row.getString("prediction")), requestId).stream().findFirst();
                 capture.ifPresent(operation);
             });
         } catch (DataAccessException | TransactionException | UncheckedIOException | SecurityException e) {
@@ -150,10 +168,16 @@ public class HandPhotoArchiveImpl implements HandPhotoArchive {
         }
     }
 
-    private List<String> selectedCards(String selectedJson) {
+    private List<String> selectedCards(String predictionJson) {
         List<String> cards = new ArrayList<>();
         try {
-            for (JsonNode code : json.readTree(selectedJson)) cards.add(code.textValue());
+            JsonNode prediction = json.readTree(predictionJson);
+            JsonNode selected = prediction.path("diagnostics").path("selected");
+            if (selected.isArray()) {
+                for (JsonNode code : selected) cards.add(code.textValue());
+            } else {
+                prediction.path("confidence").fieldNames().forEachRemaining(cards::add);
+            }
         } catch (JsonProcessingException e) {
             throw new UncheckedIOException(e);
         }
@@ -164,7 +188,7 @@ public class HandPhotoArchiveImpl implements HandPhotoArchive {
         return directory.resolve(requestId + ".jpg");
     }
 
-    private void writePhoto(UUID requestId, byte[] photo) throws IOException {
+    private void writePhoto(UUID requestId, InputStream photo) throws IOException {
         Files.createDirectories(directory);
         boolean posix = Files.getFileStore(directory).supportsFileAttributeView("posix");
         if (posix) Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("rwx------"));
@@ -173,7 +197,9 @@ public class HandPhotoArchiveImpl implements HandPhotoArchive {
                         PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-r--r--")))
                 : Files.createTempFile(directory, requestId + "-", ".part");
         try {
-            Files.write(pending, photo);
+            try (OutputStream destination = Files.newOutputStream(pending)) {
+                photo.transferTo(destination);
+            }
             try {
                 Files.move(pending, photoPath(requestId), StandardCopyOption.ATOMIC_MOVE);
             } catch (AtomicMoveNotSupportedException e) {
@@ -198,8 +224,8 @@ public class HandPhotoArchiveImpl implements HandPhotoArchive {
                 requestId, action, error.getClass().getSimpleName());
     }
 
-    private record Capture(Status status, Instant capturedAt, Instant expiresAt, boolean confirmed, String selectedJson) {
+    private record Capture(Status status, Instant expiresAt, boolean confirmed, String prediction) {
     }
 
-    private enum Status { PENDING, INCOMPLETE, CORRECTED }
+    private enum Status { PENDING, INCOMPLETE, CONFIRMED, CORRECTED, FAILED, DISCARDED }
 }

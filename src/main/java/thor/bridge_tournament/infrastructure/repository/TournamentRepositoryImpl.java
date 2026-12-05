@@ -5,6 +5,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+import thor.bridge_tournament.core.exception.ResourceNotFoundException;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentSummaryDto;
 
@@ -32,7 +33,7 @@ public class TournamentRepositoryImpl implements TournamentRepository {
 
     @Override
     public TournamentDto getById(UUID uuid) {
-        return mapper.toDto(repository.findById(uuid).get());
+        return mapper.toDto(findTournament(uuid));
     }
 
     @Override
@@ -43,11 +44,15 @@ public class TournamentRepositoryImpl implements TournamentRepository {
     @Override
     @Transactional
     public TournamentDto getByIdForUpdate(UUID uuid) {
-        TournamentEntity tournament = repository.findById(uuid).orElseThrow();
+        TournamentEntity tournament = findTournament(uuid);
         // Refresh must not discard state changes already made in this transaction, such as start().
         entityManager.flush();
         entityManager.refresh(tournament, LockModeType.PESSIMISTIC_WRITE);
         return mapper.toDto(tournament);
+    }
+
+    private TournamentEntity findTournament(UUID uuid) {
+        return repository.findById(uuid).orElseThrow(() -> new ResourceNotFoundException("Турнир с указанным ID не найден."));
     }
 
     @Override

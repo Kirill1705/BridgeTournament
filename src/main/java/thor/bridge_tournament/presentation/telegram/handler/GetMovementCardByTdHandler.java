@@ -6,7 +6,7 @@ import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
-import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.port.input.MovementService;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.presentation.telegram.session.GetMovementCardByTdSession;
@@ -27,7 +27,7 @@ public class GetMovementCardByTdHandler implements CommandHandler {
     @Override
     public Optional<UserSession> handle(Update update, TelegramClient client, UUID userId) throws TelegramApiException {
         if (tournaments.getTds(userId).stream().noneMatch(td -> td.id().equals(userId))) {
-            throw new DomainValidationException("Эта команда доступна только судье текущего турнира");
+            throw new TournamentAccessException(null, TournamentAccessException.Reason.DIRECTOR_REQUIRED);
         }
         var session = new GetMovementCardByTdSession(movements, tournaments, userId, update);
         session.sendInfo(client);

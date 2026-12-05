@@ -2,8 +2,12 @@ package thor.bridge_tournament.core.domain;
 
 import lombok.RequiredArgsConstructor;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
+import thor.bridge_tournament.core.exception.BoardDealStateException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.ResourceNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentSelectionChangedException;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardHandContextDto;
@@ -33,7 +37,7 @@ public class BoardAccess {
                 .or(() -> current.getCurrentTournamentRepository().getTournamentIdByTd(userId))
                 .orElseThrow(() -> new TournamentNotFoundException(userId));
         if (!selected.equals(tournamentId)) {
-            throw new DomainValidationException("Текущий турнир изменился. Повторите команду.");
+            throw new TournamentSelectionChangedException(tournamentId, selected);
         }
         Tournament tournament = TournamentMapper.fromDto(forUpdate
                 ? current.getTournamentRepository().getByIdForUpdate(tournamentId)
@@ -54,9 +58,9 @@ public class BoardAccess {
             tournaments.add(tournament);
         }
         BoardDto board = (forUpdate ? boards.getByIdForUpdate(boardId) : boards.getById(boardId))
-                .orElseThrow(() -> new DomainValidationException("Сдача с внутренним ID " + boardId + " не найдена."));
+                .orElseThrow(() -> new ResourceNotFoundException("Сдача с внутренним ID " + boardId + " не найдена."));
         if (forUpdate && !tournamentIds.equals(boards.getTournamentIds(boardId))) {
-            throw new DomainValidationException("Привязка сдачи к турнирам изменилась. Повторите команду.");
+            throw new BoardDealStateException(boardId, BoardDealStateException.Reason.TOURNAMENT_LINKS_CHANGED);
         }
         return new Target(board, List.copyOf(tournaments));
     }
@@ -64,7 +68,7 @@ public class BoardAccess {
     private void checkParticipant(UUID userId, Tournament tournament) {
         if (!tournament.getTds().contains(userId)
                 && !current.getTournamentRepository().getAllPlayerIds(tournament.getUuid()).contains(userId)) {
-            throw new DomainValidationException("Эта сдача относится к турниру, в котором вы не участвуете и не являетесь судьёй.");
+            throw new TournamentAccessException(tournament.getUuid(), TournamentAccessException.Reason.PARTICIPANT_REQUIRED);
         }
     }
 

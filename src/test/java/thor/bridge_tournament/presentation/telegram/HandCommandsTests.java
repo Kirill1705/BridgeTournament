@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.methods.GetFile;
@@ -28,6 +29,7 @@ import thor.bridge_tournament.core.port.dto.board.DealDto;
 import thor.bridge_tournament.core.port.input.BoardDealService;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.core.port.output.HandPhotoArchive;
+import thor.bridge_tournament.core.port.output.HandPhotoArchive.Outcome;
 import thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler;
 import thor.bridge_tournament.presentation.telegram.handler.ClearDealHandler;
 import thor.bridge_tournament.presentation.telegram.handler.HandHandler;
@@ -37,6 +39,7 @@ import thor.bridge_tournament.presentation.telegram.handler.RestoreHandHandler;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -267,12 +270,21 @@ public class HandCommandsTests {
         server.start();
         try {
             HandPhotoArchive archive = mock(HandPhotoArchive.class);
+            doAnswer(invocation -> {
+                InputStream source = invocation.getArgument(1);
+                assertArrayEquals(photo, source.readAllBytes());
+                return null;
+            }).when(archive).capture(any(UUID.class), any(InputStream.class));
             HandPhotos adapter = new HandPhotos("http://127.0.0.1:" + server.getAddress().getPort() + "/recognize", .85, archive);
-            assertEquals(recognizedPhoto(), adapter.recognize("test-photo", "large", client));
+            UUID oldWorkerSuccess = UUID.randomUUID();
+            assertEquals(recognizedPhoto(), adapter.recognize(oldWorkerSuccess.toString(), "large", client));
             assertArrayEquals(photo, body.get());
-            assertEquals("test-photo", requestId.get());
+            assertEquals(oldWorkerSuccess.toString(), requestId.get());
             assertEquals("application/json", accept.get());
             assertEquals("1", diagnostics.get());
+            InOrder archiveOrder = inOrder(archive);
+            archiveOrder.verify(archive).capture(eq(oldWorkerSuccess), any(InputStream.class));
+            archiveOrder.verify(archive).recordRecognition(eq(oldWorkerSuccess), eq(Outcome.RECOGNIZED), contains("\"TS\":0.8"));
             String digest = "a".repeat(64);
             String completeResponse = new String(response.get(), StandardCharsets.US_ASCII).strip();
             completeResponse = completeResponse.substring(0, completeResponse.length() - 1) + """
@@ -282,17 +294,30 @@ public class HandCommandsTests {
             response.set(completeResponse.getBytes(StandardCharsets.US_ASCII));
             UUID completeId = UUID.randomUUID();
             assertEquals(recognizedPhoto(), adapter.recognize(completeId.toString(), "large", client));
-            verify(archive).capture(eq(completeId), eq(photo), contains("\"box\":[1,2,3,4]"), eq(false));
+            archiveOrder.verify(archive).capture(eq(completeId), any(InputStream.class));
+            archiveOrder.verify(archive).recordRecognition(eq(completeId), eq(Outcome.RECOGNIZED), contains("\"box\":[1,2,3,4]"));
             response.set("{\"hand\":\"AT64..J9854.KQJ6\",\"confidence\":{}}".getBytes(StandardCharsets.US_ASCII));
-            assertThrows(HandPhotos.UnavailableException.class, () -> adapter.recognize("missing-scores", "large", client));
+            UUID invalidId = UUID.randomUUID();
+            assertThrows(HandPhotos.UnavailableException.class, () -> adapter.recognize(invalidId.toString(), "large", client));
+            archiveOrder.verify(archive).capture(eq(invalidId), any(InputStream.class));
+            archiveOrder.verify(archive).recordRecognition(eq(invalidId), eq(Outcome.FAILED), contains("worker_response_validation"));
             response.set(new byte[0]);
             status.set(422);
             cardCount.set("0");
-            assertEquals(new HandPhotos.RejectedRecognition(OptionalInt.of(0)), adapter.recognize("zero", "large", client));
+            UUID zeroId = UUID.randomUUID();
+            assertEquals(new HandPhotos.RejectedRecognition(OptionalInt.of(0)), adapter.recognize(zeroId.toString(), "large", client));
+            archiveOrder.verify(archive).capture(eq(zeroId), any(InputStream.class));
+            archiveOrder.verify(archive).recordRecognition(eq(zeroId), eq(Outcome.INCOMPLETE), contains("\"recognized_card_count\":0"));
             cardCount.set("12");
-            assertEquals(new HandPhotos.RejectedRecognition(OptionalInt.of(12)), adapter.recognize("partial", "large", client));
+            UUID partialId = UUID.randomUUID();
+            assertEquals(new HandPhotos.RejectedRecognition(OptionalInt.of(12)), adapter.recognize(partialId.toString(), "large", client));
+            archiveOrder.verify(archive).capture(eq(partialId), any(InputStream.class));
+            archiveOrder.verify(archive).recordRecognition(eq(partialId), eq(Outcome.INCOMPLETE), contains("\"recognized_card_count\":12"));
             cardCount.set(null);
-            assertEquals(new HandPhotos.RejectedRecognition(OptionalInt.empty()), adapter.recognize("old-worker", "large", client));
+            UUID rejectedId = UUID.randomUUID();
+            assertEquals(new HandPhotos.RejectedRecognition(OptionalInt.empty()), adapter.recognize(rejectedId.toString(), "large", client));
+            archiveOrder.verify(archive).capture(eq(rejectedId), any(InputStream.class));
+            archiveOrder.verify(archive).recordRecognition(eq(rejectedId), eq(Outcome.FAILED), contains("\"http_status\":422"));
             reason.set("fewer_than_thirteen");
             cardCount.set("1");
             String incompleteResponse = """
@@ -303,11 +328,42 @@ public class HandCommandsTests {
             UUID incompleteId = UUID.randomUUID();
             assertEquals(new HandPhotos.RejectedRecognition(OptionalInt.of(1)),
                     adapter.recognize(incompleteId.toString(), "large", client));
-            verify(archive).capture(eq(incompleteId), eq(photo), contains("\"selected\":[\"AS\"]"), eq(true));
+            archiveOrder.verify(archive).capture(eq(incompleteId), any(InputStream.class));
+            archiveOrder.verify(archive).recordRecognition(eq(incompleteId), eq(Outcome.INCOMPLETE), contains("\"selected\":[\"AS\"]"));
             verifyNoMoreInteractions(archive);
         } finally {
             server.stop(0);
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {3, 4 * 1024 * 1024 + 128})
+    public void recognitionAdapterArchivesTheWholePhotoWhenItCannotCallTheWorker(int size) throws Exception {
+        byte[] photo = new byte[size];
+        photo[size - 1] = 9;
+        File file = new File("large", "unique", (long) size, "photos/hand.jpg");
+        when(client.execute(GetFile.builder().fileId("large").build())).thenReturn(file);
+        when(client.downloadFileAsStream(file)).thenReturn(new ByteArrayInputStream(photo));
+        HandPhotoArchive archive = mock(HandPhotoArchive.class);
+        UUID requestId = UUID.randomUUID();
+        doAnswer(invocation -> {
+            InputStream source = invocation.getArgument(1);
+            assertArrayEquals(photo, source.readAllBytes());
+            return null;
+        }).when(archive).capture(eq(requestId), any(InputStream.class));
+        HandPhotos adapter = new HandPhotos("", .85, archive);
+
+        String reason;
+        if (size == 3) {
+            assertThrows(HandPhotos.UnavailableException.class, () -> adapter.recognize(requestId.toString(), "large", client));
+            reason = "worker_url_missing";
+        } else {
+            assertEquals(new HandPhotos.RejectedRecognition(OptionalInt.empty()), adapter.recognize(requestId.toString(), "large", client));
+            reason = "download_too_large";
+        }
+        InOrder archiveOrder = inOrder(archive);
+        archiveOrder.verify(archive).capture(eq(requestId), any(InputStream.class));
+        archiveOrder.verify(archive).recordRecognition(eq(requestId), eq(Outcome.FAILED), contains(reason));
     }
 
     @Test
@@ -341,6 +397,9 @@ public class HandCommandsTests {
         assertFalse(lastMessage().getText().contains("Рука не распознана"));
         verify(service, never()).setHand(any(), any(), anyInt(), any(), any(), any());
         assertTrue(session.handleMessage(message(HAND), client));
+        ArgumentCaptor<String> requestId = ArgumentCaptor.forClass(String.class);
+        verify(photos).recognize(requestId.capture(), eq("large"), eq(client));
+        verify(photos).acceptCapture(requestId.getValue(), HAND);
     }
 
     @Test

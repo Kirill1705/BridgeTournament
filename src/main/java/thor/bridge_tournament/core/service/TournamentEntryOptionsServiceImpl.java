@@ -4,7 +4,9 @@ import lombok.RequiredArgsConstructor;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
-import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.InvalidBoardNumberException;
+import thor.bridge_tournament.core.exception.TournamentModeException;
+import thor.bridge_tournament.core.exception.TournamentParticipationException;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.input.TournamentEntryOptionsService;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
@@ -44,27 +46,30 @@ public class TournamentEntryOptionsServiceImpl implements TournamentEntryOptions
             if (firstPairPlayerId == null) {
                 return participants;
             }
-            PairDto first = findPair(participants, firstPairPlayerId);
+            PairDto first = findPair(tournament, participants, firstPairPlayerId);
             return participants.stream().filter(pair -> !pair.id().equals(first.id())).toList();
         });
     }
 
     private List<PairDto> participants(Tournament tournament, int boardNumber) {
         tournament.checkEntryAllowed();
-        if (tournament.isWithMovement() || boardNumber <= 0) {
-            throw new DomainValidationException("Выбор свободных пар доступен только для положительного номера сдачи в турнире без движения");
+        if (tournament.isWithMovement()) {
+            throw new TournamentModeException(tournament.getUuid(), TournamentModeException.Requirement.FREE_MOVEMENT);
+        }
+        if (boardNumber <= 0) {
+            throw new InvalidBoardNumberException(boardNumber);
         }
         return pairs.filterByIds(current.getTournamentRepository().getAllPairs(tournament.getUuid()));
     }
 
-    private PairDto findPair(List<PairDto> participants, UUID playerId) {
+    private PairDto findPair(Tournament tournament, List<PairDto> participants, UUID playerId) {
         return participants.stream().filter(pair -> contains(pair, playerId)).findFirst()
-                .orElseThrow(() -> new DomainValidationException("Для ввода результата необходимо состоять в паре турнира"));
+                .orElseThrow(() -> new TournamentParticipationException(tournament.getUuid(), TournamentParticipationException.Reason.PAIR_REQUIRED));
     }
 
     private List<PairDto> available(Tournament tournament, int boardNumber, UUID firstPlayerId) {
         List<PairDto> participants = participants(tournament, boardNumber);
-        PairDto own = findPair(participants, firstPlayerId);
+        PairDto own = findPair(tournament, participants, firstPlayerId);
         Set<UUID> occupied = nodes.findPlayedPairIds(tournament.getUuid(), boardNumber);
         if (occupied.contains(own.id())) {
             return List.of();

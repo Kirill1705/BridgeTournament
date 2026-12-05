@@ -12,6 +12,7 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.exception.TournamentEntryConflictException;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryConflictDto;
+import thor.bridge_tournament.presentation.DomainErrorMessages;
 import thor.bridge_tournament.presentation.telegram.session.SessionWithState;
 import thor.bridge_tournament.presentation.telegram.session.state.SessionState;
 import thor.bridge_tournament.presentation.telegram.session.state.entry.data.AddEntryData;
@@ -35,7 +36,7 @@ public class ConfirmTournamentEntryConflictState implements SessionState<AddEntr
         client.execute(EditMessageText.builder().chatId(chatId).messageId(data.getMessageId())
                 .text(data.toFormattedString()
                         + (changed ? "\n\nКонфликтующие встречи изменились. Проверьте актуальные данные и подтвердите заново." : "")
-                        + "\n\n" + conflict.getMessage()
+                        + "\n\n" + DomainErrorMessages.describe(conflict)
                         + "\n\nПродолжить? Результаты перечисленных конфликтующих встреч будут удалены,"
                         + " а ваш результат сохранён для выбранных пар.\nОтмена: /cancel.")
                 .replyMarkup(keyboard).build());

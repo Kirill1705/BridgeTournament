@@ -20,6 +20,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.TournamentParticipationException;
+import thor.bridge_tournament.core.exception.TournamentStateException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
@@ -285,12 +287,12 @@ public class DetachedTournamentReadTests {
 
         tournaments.joinTournament(first, player, null);
         assertEquals(List.of(player), tournaments.getRegistrationPlayers(first).playersWithOutPair().stream().map(UserDto::id).toList());
-        assertThrows(DomainValidationException.class, () -> tournaments.joinTournament(first, player, null));
+        assertThrows(TournamentParticipationException.class, () -> tournaments.joinTournament(first, player, null));
         assertThrows(DomainValidationException.class, () -> tournaments.joinTournament(first, player, player));
         tournaments.joinTournament(first, player, partner);
         assertTrue(tournaments.getRegistrationPlayers(first).playersWithOutPair().isEmpty());
         assertEquals(1, tournaments.getRegistrationPlayers(first).pairs().size());
-        assertThrows(DomainValidationException.class, () -> tournaments.joinTournament(first, latePlayer, partner));
+        assertThrows(TournamentParticipationException.class, () -> tournaments.joinTournament(first, latePlayer, partner));
         for (UUID member : List.of(player, partner)) assertEquals(first, current.getByPlayerId(member).getUuid());
         assertEquals(second, current.getByTd(td).getUuid());
         assertTrue(tournaments.getRegistrationPlayers(second).pairs().isEmpty());
@@ -298,17 +300,17 @@ public class DetachedTournamentReadTests {
         jdbc.update("UPDATE tournaments SET status = 'STARTED' WHERE id = ?", first);
         tournaments.joinTournament(first, latePlayer, null);
         jdbc.update("UPDATE tournaments SET status = 'PRELIMINARY_RESULTS' WHERE id = ?", first);
-        assertThrows(DomainValidationException.class, () -> tournaments.getRegistrationPlayers(first));
-        assertThrows(DomainValidationException.class, () -> tournaments.joinTournament(first, user(), null));
+        assertThrows(TournamentStateException.class, () -> tournaments.getRegistrationPlayers(first));
+        assertThrows(TournamentStateException.class, () -> tournaments.joinTournament(first, user(), null));
 
         tournaments.createTournament(td, 4, "MP", "С движением", 2, true);
         UUID moving = current.getByTd(td).getUuid();
         tournaments.joinTournament(moving, player, null);
         jdbc.update("UPDATE tournaments SET status = 'STARTED' WHERE id = ?", moving);
-        assertThrows(DomainValidationException.class, () -> tournaments.getRegistrationPlayers(moving));
-        assertThrows(DomainValidationException.class, () -> tournaments.joinTournament(moving, user(), null));
+        assertThrows(TournamentStateException.class, () -> tournaments.getRegistrationPlayers(moving));
+        assertThrows(TournamentStateException.class, () -> tournaments.joinTournament(moving, user(), null));
         jdbc.update("UPDATE tournaments SET status = 'FINISHED' WHERE id = ?", moving);
-        assertThrows(DomainValidationException.class, () -> tournaments.joinTournament(moving, player, partner));
+        assertThrows(TournamentStateException.class, () -> tournaments.joinTournament(moving, player, partner));
     }
 
     private UUID user() { return users.register(new UserDto(null, null, "Иван", "Иванов", 5d)); }

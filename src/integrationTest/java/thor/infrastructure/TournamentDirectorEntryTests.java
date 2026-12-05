@@ -7,7 +7,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
-import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.BoardEntryStateException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
+import thor.bridge_tournament.core.exception.TournamentStateException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
@@ -59,7 +61,7 @@ public class TournamentDirectorEntryTests {
                 new TournamentNode(null, tournamentId, 1, 0, List.of(1), ns, ew),
                 new TournamentNode(null, tournamentId, 1, 1, List.of(1), otherNs, otherEw)));
         int boardId = boards.findByTournament(tournamentId, 1).orElseThrow().id();
-        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryByTd(td, 1,
+        assertThrows(TournamentStateException.class, () -> service.addTournamentBoardEntryByTd(td, 1,
                 new RawBoardEntry("pass", null, null, 0), ns.firstPlayer().id(), ew.firstPlayer().id()));
         TournamentDto tournament = tournamentRepository.getById(tournamentId);
         tournamentRepository.save(new TournamentDto(tournamentId, td, tournament.tds(), tournament.countType(), 2, 1, tournament.name(), TournamentStatus.STARTED, true));
@@ -86,13 +88,13 @@ public class TournamentDirectorEntryTests {
         assertEquals(ns, stored.ns());
         assertEquals(ew, stored.ew());
         assertTrue(nodes.getDealsNotPlayed(node.id()).isEmpty());
-        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(ns.firstPlayer().id(), 1, original, null));
-        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryByTd(td, 1, original,
+        assertThrows(BoardEntryStateException.class, () -> service.addTournamentBoardEntryForPlayer(ns.firstPlayer().id(), 1, original, null));
+        assertThrows(BoardEntryStateException.class, () -> service.addTournamentBoardEntryByTd(td, 1, original,
                 ns.firstPlayer().id(), otherEw.firstPlayer().id()));
-        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryByTd(td, 1, original,
+        assertThrows(BoardEntryStateException.class, () -> service.addTournamentBoardEntryByTd(td, 1, original,
                 ns.firstPlayer().id(), ns.secondPlayer().id()));
         current.getCurrentTournamentRepository().switchTd(tournamentId, ns.firstPlayer().id());
-        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryByTd(ns.firstPlayer().id(), 1, original,
+        assertThrows(TournamentAccessException.class, () -> service.addTournamentBoardEntryByTd(ns.firstPlayer().id(), 1, original,
                 ns.firstPlayer().id(), ew.firstPlayer().id()));
     }
 }

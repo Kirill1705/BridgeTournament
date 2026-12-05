@@ -11,6 +11,10 @@ import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.TeamBoardProtocolDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
+import thor.bridge_tournament.core.port.input.TournamentTeamService;
 import thor.bridge_tournament.core.port.output.BoardResultSender;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.UserSettingsRepository;
@@ -31,6 +35,7 @@ public class BoardEntryWorkflow {
     private final UserSettingsRegistry registry;
     private final BoardResultSender sender;
     private final TransactionalManager transactions;
+    private final TournamentTeamService teams;
 
     public Set<UUID> requiredConfirmers(UUID writer, PairDto ns, PairDto ew) {
         Set<UUID> northSouth = players(ns);
@@ -42,8 +47,12 @@ public class BoardEntryWorkflow {
     }
 
     public void afterSaved(PairBoardResult result) {
+        afterSaved(result, null);
+    }
+
+    public void afterSaved(PairBoardResult result, TournamentDto tournament) {
         if (result.status() == BoardEntryStatus.APPROVED) {
-            afterApproved(result);
+            afterApproved(result, tournament);
         }
     }
 
@@ -73,7 +82,7 @@ public class BoardEntryWorkflow {
         }
     }
 
-    public void afterApproved(PairBoardResult result) {
+    private void afterApproved(PairBoardResult result, TournamentDto tournament) {
         BoardEntryDto entry = result.entry();
         Set<UUID> others = new HashSet<>(players(entry.ns()));
         others.addAll(players(entry.ew()));
@@ -82,11 +91,20 @@ public class BoardEntryWorkflow {
         Set<UUID> protocolRecipients = new HashSet<>(recipients);
         protocolRecipients.add(entry.writer().id());
         Set<UUID> ownPairPoints = enabled(protocolRecipients, SettingKey.SHOW_OWN_PAIR_POINTS);
+        Map<UUID, TeamBoardProtocolDto> teamProtocols = tournament == null ? Map.of()
+                : teams.boardProtocols(tournament, new TournamentProtocolDto(entry.board(), result.protocol(), result.countType()),
+                        protocolRecipients);
         transactions.afterCommit(() -> {
-            safely(entry.writer().id(), () -> sender.sendProtocol(entry.writer().id(), result,
+            safely(entry.writer().id(), () -> sender.sendProtocol(entry.writer().id(),
+                    resultFor(result, teamProtocols.get(entry.writer().id())),
                     ownPairPoints.contains(entry.writer().id())));
-            recipients.forEach(user -> safely(user, () -> sender.sendFullResult(user, result, ownPairPoints.contains(user))));
+            recipients.forEach(user -> safely(user, () -> sender.sendFullResult(user,
+                    resultFor(result, teamProtocols.get(user)), ownPairPoints.contains(user))));
         });
+    }
+
+    private PairBoardResult resultFor(PairBoardResult result, TeamBoardProtocolDto teamProtocol) {
+        return teamProtocol == null ? result : result.withTeamProtocol(teamProtocol);
     }
 
     public void afterRejected(BoardEntryDto entry) {

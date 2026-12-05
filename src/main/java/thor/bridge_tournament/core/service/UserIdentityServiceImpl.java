@@ -3,6 +3,7 @@ package thor.bridge_tournament.core.service;
 import lombok.AllArgsConstructor;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
+import thor.bridge_tournament.core.exception.AccountLinkException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.domain.player.User;
 import thor.bridge_tournament.core.mapping.UserMapper;
@@ -90,13 +91,13 @@ public class UserIdentityServiceImpl implements UserIdentityService {
             Optional<UUID> pending = externalAccountRepository.findPendingUserIdForUpdate(provider, normalized);
             Optional<UUID> linked = externalAccountRepository.findUserIdByUsername(provider, normalized);
             if (pending.filter(id -> !id.equals(userId)).isPresent() || linked.filter(id -> !id.equals(userId)).isPresent()) {
-                throw new DomainValidationException("Этот username уже связан с другим профилем. Автоматическое объединение профилей не выполняется.");
+                throw new AccountLinkException(AccountLinkException.Reason.USERNAME_LINKED);
             }
             if (linked.filter(userId::equals).isPresent()) {
                 return;
             }
             if (externalAccountRepository.hasAccount(userId, provider)) {
-                throw new DomainValidationException("У выбранного игрока уже есть привязка к этому провайдеру.");
+                throw new AccountLinkException(AccountLinkException.Reason.PROVIDER_ALREADY_LINKED);
             }
             externalAccountRepository.reserveUsername(userId, provider, normalized);
         });
@@ -114,11 +115,11 @@ public class UserIdentityServiceImpl implements UserIdentityService {
         UUID userId = pending.get();
         if (existing.filter(id -> !id.equals(userId)).isPresent()
                 || externalAccountRepository.findUserIdByUsername(identity.provider(), username).filter(id -> !id.equals(userId)).isPresent()) {
-            throw new DomainValidationException("Этот аккаунт уже связан с другим профилем. Обратитесь к администратору бота.");
+            throw new AccountLinkException(AccountLinkException.Reason.ACCOUNT_LINKED);
         }
         if (existing.isEmpty()) {
             if (externalAccountRepository.hasAccount(userId, identity.provider())) {
-                throw new DomainValidationException("У выбранного игрока уже есть привязанный аккаунт. Обратитесь к администратору бота.");
+                throw new AccountLinkException(AccountLinkException.Reason.PROVIDER_ALREADY_LINKED);
             }
             UserDto user = userRepository.getById(userId);
             userRepository.releaseUsername(identity.provider(), username, userId);

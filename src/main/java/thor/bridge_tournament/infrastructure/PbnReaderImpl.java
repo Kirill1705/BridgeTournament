@@ -5,6 +5,7 @@ import thor.bridge_tournament.core.domain.board.Deal;
 import thor.bridge_tournament.core.domain.board.Direction;
 import thor.bridge_tournament.core.domain.card.Hand;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.PbnBoardFormatException;
 import thor.bridge_tournament.core.mapping.DealMapper;
 import thor.bridge_tournament.core.port.dto.board.DealDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDetailsDto;
@@ -57,7 +58,7 @@ public class PbnReaderImpl implements PbnReader {
                         record.analysis.read(tag, value, text.substring(tagMatch.end(), end));
                     }
                 } catch (DomainValidationException error) {
-                    throw new DomainValidationException("Сдача " + board + ": " + error.getMessage());
+                    throw new PbnBoardFormatException(board, error);
                 }
             }
         }

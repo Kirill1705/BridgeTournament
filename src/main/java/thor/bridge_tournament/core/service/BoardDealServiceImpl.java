@@ -8,11 +8,13 @@ import thor.bridge_tournament.core.domain.board.Deal;
 import thor.bridge_tournament.core.domain.board.Direction;
 import thor.bridge_tournament.core.domain.card.Hand;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
+import thor.bridge_tournament.core.exception.BoardDealStateException;
 import thor.bridge_tournament.core.exception.BoardNotFoundException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.HandConflictConfirmationRequiredException;
 import thor.bridge_tournament.core.exception.HandOverwriteConfirmationRequiredException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentStateException;
 import thor.bridge_tournament.core.mapping.BoardMapper;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.mapping.DealMapper;
@@ -147,7 +149,7 @@ public class BoardDealServiceImpl implements BoardDealService {
                 throw new HandConflictConfirmationRequiredException(currentConflict);
             }
         } else if (confirmation != null) {
-            throw new DomainValidationException("Расклад изменился. Введите руку снова.");
+            throw new BoardDealStateException(board.id(), BoardDealStateException.Reason.DEAL_CHANGED);
         }
         Map<Direction, Hand> updated = new EnumMap<>(Direction.class);
         if (previous != null && (confirmation == null || confirmation.resolution() != BoardHandConflictDto.Resolution.CLEAR_ALL)) {
@@ -197,9 +199,9 @@ public class BoardDealServiceImpl implements BoardDealService {
     }
 
     private void checkDealClearAllowed(List<Tournament> tournaments) {
-        if (tournaments.stream().anyMatch(tournament -> !tournament.canSetDeal(true))) {
-            throw new DomainValidationException("Сдача относится к завершённому турниру. Удаление рук и минимакса запрещено.");
-        }
+        tournaments.stream().filter(tournament -> !tournament.canSetDeal(true)).findFirst().ifPresent(tournament -> {
+            throw new TournamentStateException(tournament.getUuid(), tournament.getStatus(), TournamentStateException.Operation.CLEAR_DEAL);
+        });
     }
 
     @Override
@@ -225,10 +227,10 @@ public class BoardDealServiceImpl implements BoardDealService {
         tournaments.forEach(tournament -> tournament.checkHandCanBeEntered(userId));
         Deal previous = DealMapper.fromDto(board.deal());
         if (previous != null && previous.hands().size() == Direction.values().length) {
-            throw new DomainValidationException("В этой сдаче уже записаны все четыре руки.");
+            throw new BoardDealStateException(board.id(), BoardDealStateException.Reason.ALL_HANDS_PRESENT);
         }
         if (previous == null || previous.hands().size() != 3) {
-            throw new DomainValidationException("Для восстановления четвёртой руки запишите три другие руки этой сдачи.");
+            throw new BoardDealStateException(board.id(), BoardDealStateException.Reason.THREE_HANDS_REQUIRED);
         }
         Deal completed = previous.completeMissingHand();
         Direction restored = completed.hands().keySet().stream()
@@ -256,7 +258,7 @@ public class BoardDealServiceImpl implements BoardDealService {
 
     private void checkHandOverwriteAllowed(Tournament tournament, boolean hasHand) {
         if (!tournament.canSetDeal(hasHand)) {
-            throw new DomainValidationException("Турнир завершён. Можно только заполнять отсутствующие руки, перезапись запрещена.");
+            throw new TournamentStateException(tournament.getUuid(), tournament.getStatus(), TournamentStateException.Operation.OVERWRITE_HAND);
         }
     }
 
