@@ -21,7 +21,8 @@ import java.util.UUID;
 
 @RequiredArgsConstructor
 public class TournamentSettingsServiceImpl implements TournamentSettingsService {
-    private final UserSettingsRegistry registry = new UserSettingsRegistry(List.of(TournamentSettings.IMP_TRIM));
+    private final UserSettingsRegistry registry = new UserSettingsRegistry(List.of(
+            TournamentSettings.IMP_TRIM, TournamentSettings.TEAMS_ENABLED));
     private final CurrentTournamentManager current;
     private final TournamentSettingsRepository repository;
     private final TransactionalManager transactions;

@@ -49,7 +49,7 @@ public class TournamentSettingsTests {
         UUID otherTournament = createMpTournament(otherOwner);
         current.getCurrentTournamentRepository().switchPlayer(otherTournament, judge);
         SettingsEditor edit = settings.editSettings(judge);
-        assertEquals(List.of(TournamentSettings.IMP_TRIM), edit.settings());
+        assertEquals(List.of(TournamentSettings.IMP_TRIM, TournamentSettings.TEAMS_ENABLED), edit.settings());
         assertEquals(0.1, edit.getSetting(TRIM).value());
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM tournament_settings WHERE tournament_id = ?", Integer.class, tournament));
 

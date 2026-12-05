@@ -31,7 +31,7 @@ public class UserEntity extends BaseEntity {
     private String registrationProvider;
 
     @Column(name = "sport_category", columnDefinition = "numeric")
-    private double sportCategory;
+    private Double sportCategory;
 
     @Column(name = "externally_available", nullable = false)
     private boolean externallyAvailable = true;

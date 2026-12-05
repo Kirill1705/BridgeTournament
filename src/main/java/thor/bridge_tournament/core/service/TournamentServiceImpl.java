@@ -15,6 +15,8 @@ import thor.bridge_tournament.core.domain.player.User;
 import thor.bridge_tournament.core.domain.player.SportCategory;
 import thor.bridge_tournament.core.exception.MovementNotFoundException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.DomainAccessDeniedException;
+import thor.bridge_tournament.core.exception.ResourceNotFoundException;
 import thor.bridge_tournament.core.mapping.BoardMapper;
 import thor.bridge_tournament.core.mapping.MovementMapper;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
@@ -41,7 +43,6 @@ import thor.bridge_tournament.core.port.output.repository.TournamentRepository;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -96,7 +97,7 @@ public class TournamentServiceImpl implements TournamentService {
         transactionalManager.executeTransactional(() -> {
             Tournament tournament = lockTournament(currentTournamentManager.getByTd(ownerId));
             if (!tournament.getTds().contains(ownerId)) {
-                throw new DomainValidationException("Добавлять игроков может только судья турнира");
+                throw new DomainAccessDeniedException("Добавлять игроков может только судья турнира");
             }
             tournament.checkParticipantsCanBeChanged();
             addPlayer(tournament, playerId);
@@ -108,7 +109,7 @@ public class TournamentServiceImpl implements TournamentService {
         transactionalManager.executeTransactional(() -> {
             Tournament tournament = lockTournament(currentTournamentManager.getByTd(ownerId));
             if (!tournament.getTds().contains(ownerId)) {
-                throw new DomainValidationException("Добавлять пары может только судья турнира");
+                throw new DomainAccessDeniedException("Добавлять пары может только судья турнира");
             }
             tournament.checkParticipantsCanBeChanged();
             addPair(tournament, initiatorId, partnerId);
@@ -214,7 +215,7 @@ public class TournamentServiceImpl implements TournamentService {
         return transactionalManager.executeTransactional(() -> {
             Tournament tournament = lockTournament(currentTournamentManager.getByTd(tdId));
             if (!tournament.getTds().contains(tdId)) {
-                throw new DomainValidationException("Удалять участников может только судья турнира");
+                throw new DomainAccessDeniedException("Удалять участников может только судья турнира");
             }
             tournament.checkParticipantsCanBeChanged();
             return removePlayer(tournament, playerId);
@@ -337,7 +338,7 @@ public class TournamentServiceImpl implements TournamentService {
         try {
             return cache.computeIfAbsent(tournamentId, id -> new CurrentTournamentsDto.TournamentDetails(
                     currentTournamentManager.getTournamentRepository().getById(id), getPlayers(id)));
-        } catch (NoSuchElementException _) {
+        } catch (ResourceNotFoundException _) {
             return null;
         }
     }

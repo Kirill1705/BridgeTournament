@@ -18,6 +18,7 @@ import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocol
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
+import thor.bridge_tournament.core.port.input.TournamentTeamService;
 import thor.bridge_tournament.core.port.output.repository.CurrentTournamentRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentNodeRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentRepository;
@@ -46,7 +47,8 @@ public class BoardProtocolServiceTests {
     private final BoardProtocolServiceImpl service = new BoardProtocolServiceImpl(new CurrentTournamentManager(null, bindings, tournaments),
             boards, entries, nodes, transactions,
             new thor.bridge_tournament.core.domain.TournamentScoring(
-                    mock(thor.bridge_tournament.core.port.output.repository.TournamentSettingsRepository.class)));
+                    mock(thor.bridge_tournament.core.port.output.repository.TournamentSettingsRepository.class)),
+            mock(TournamentTeamService.class));
 
     @BeforeEach
     public void fixtures() {

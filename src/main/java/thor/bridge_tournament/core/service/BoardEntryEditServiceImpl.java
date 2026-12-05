@@ -7,6 +7,8 @@ import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.BoardCalculator;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.DomainConflictException;
+import thor.bridge_tournament.core.exception.ResourceNotFoundException;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryEditDto;
@@ -68,7 +70,7 @@ public class BoardEntryEditServiceImpl implements BoardEntryEditService {
 
     private LastBoardEntryDto lastSubmission(UUID userId) {
         return manager.getBoardEntryRepository().findLastSubmission(userId)
-                .orElseThrow(() -> new DomainValidationException("Нет последнего ввода для исправления. Сохраните результат сдачи после обновления бота."));
+                .orElseThrow(() -> new ResourceNotFoundException("Нет последнего ввода для исправления. Сохраните результат сдачи после обновления бота."));
     }
 
     private Tournament lockTournament(UUID entryId) {
@@ -99,7 +101,7 @@ public class BoardEntryEditServiceImpl implements BoardEntryEditService {
         return entry;
     }
 
-    private DomainValidationException changed() {
-        return new DomainValidationException("Последний результат уже изменён. Вызовите /fix заново.");
+    private DomainConflictException changed() {
+        return new DomainConflictException("Последний результат уже изменён. Вызовите /fix заново.");
     }
 }

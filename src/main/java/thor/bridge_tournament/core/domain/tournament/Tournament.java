@@ -3,6 +3,7 @@ package thor.bridge_tournament.core.domain.tournament;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import thor.bridge_tournament.core.domain.board.Board;
+import thor.bridge_tournament.core.exception.DomainAccessDeniedException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 
 import java.util.*;
@@ -112,7 +113,7 @@ public class Tournament {
 
     public void checkPersonalResultsAvailable() {
         if (status != TournamentStatus.PRELIMINARY_RESULTS && status != TournamentStatus.FINISHED) {
-            throw new DomainValidationException("Персональные результаты игроку доступны после публикации предварительных результатов: PRELIMINARY_RESULTS или FINISHED. Сейчас: " + status);
+            throw new DomainAccessDeniedException("Персональные результаты игроку доступны после публикации предварительных результатов: PRELIMINARY_RESULTS или FINISHED. Сейчас: " + status);
         }
     }
 
@@ -153,14 +154,18 @@ public class Tournament {
     }
 
     public void checkResultsAvailable(UUID userId) {
-        if (!tds.contains(userId) && (status == TournamentStatus.CREATED || status == TournamentStatus.STARTED)) {
-            throw new DomainValidationException("Результаты и протоколы будут доступны игрокам после публикации предварительных результатов.");
+        if (!resultsAvailable(userId)) {
+            throw new DomainAccessDeniedException("Результаты и протоколы будут доступны игрокам после публикации предварительных результатов.");
         }
+    }
+
+    public boolean resultsAvailable(UUID userId) {
+        return tds.contains(userId) || status == TournamentStatus.PRELIMINARY_RESULTS || status == TournamentStatus.FINISHED;
     }
 
     public void checkDirector(UUID userId) {
         if (!tds.contains(userId)) {
-            throw new DomainValidationException("Изменять состояние турнира может только его создатель или судья.");
+            throw new DomainAccessDeniedException("Изменять состояние турнира может только его создатель или судья.");
         }
     }
 

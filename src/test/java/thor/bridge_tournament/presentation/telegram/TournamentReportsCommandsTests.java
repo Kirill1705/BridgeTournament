@@ -14,11 +14,17 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.port.dto.UserDto;
+import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentTeamDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.TeamTournamentReportDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentReportDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentResultsDto;
 import thor.bridge_tournament.core.port.input.TournamentResultService;
 import thor.bridge_tournament.core.port.input.TournamentService;
+import thor.bridge_tournament.core.port.input.TournamentTeamService;
+import thor.bridge_tournament.core.port.input.TournamentTeamService.Role;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 import thor.bridge_tournament.presentation.telegram.handler.*;
@@ -29,6 +35,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.io.File;
 
@@ -134,6 +141,66 @@ public class TournamentReportsCommandsTests {
         assertSame(denied, assertThrows(DomainValidationException.class, () -> session.handleMessage(callback(selected), client)));
         verify(client, never()).execute(any(SendDocument.class));
         verifyNoInteractions(creator);
+    }
+
+    @Test
+    public void teamReportSharesScoringFlowAndSendsOnlyTeamNamesToTheChat() throws Exception {
+        TournamentTeamService teams = mock(TournamentTeamService.class);
+        UUID tournamentId = UUID.randomUUID();
+        TournamentTeamDto team = new TournamentTeamDto(UUID.randomUUID(), "Команда А", teamPair(), teamPair());
+        TournamentDto tournament = new TournamentDto(tournamentId, author, List.of(author), CountType.MP.name(),
+                null, null, "Командник", TournamentStatus.FINISHED, false);
+        TeamTournamentReportDto report = new TeamTournamentReportDto(tournament, List.of(team),
+                List.of(new TeamTournamentReportDto.Standing(1, team, 12)), List.of(), List.of());
+        File file = Files.createTempFile(directory, "teams-", ".html").toFile();
+        when(teams.resultTournamentId(author)).thenReturn(tournamentId);
+        when(teams.getReport(author, tournamentId, Optional.of(CountType.MP))).thenReturn(report);
+        when(creator.create(report)).thenReturn(file);
+
+        UserSession session = new TournamentTeamCommands().teamResults(teams, creator)
+                .handle(message("/teamresults"), client, author).orElseThrow();
+        assertTrue(session.handleMessage(callback(selectionButton(client, ":MP")), client));
+
+        List<Object> sent = mockingDetails(client).getInvocations().stream().map(invocation -> invocation.getArguments()[0]).toList();
+        assertTrue(sent.stream().anyMatch(value -> value instanceof SendMessage message && message.getText().contains("Команда А — 12 MP")
+                && !message.getText().contains(team.firstPair().firstPlayer().surname())));
+        assertTrue(sent.stream().anyMatch(value -> value instanceof SendDocument document
+                && document.getDocument().getMediaName().equals("team-tournament-results.html")));
+        assertFalse(file.exists());
+    }
+
+    @Test
+    public void directorTeamRegistrationRequiresFreshConfirmationForChangedTeams() throws Exception {
+        TournamentTeamService teams = mock(TournamentTeamService.class);
+        UUID tournament = UUID.randomUUID();
+        PairDto first = teamPair();
+        PairDto second = teamPair();
+        TournamentTeamDto old = new TournamentTeamDto(UUID.randomUUID(), "Старая", first, teamPair());
+        TournamentTeamDto changed = new TournamentTeamDto(UUID.randomUUID(), "Другая", second, teamPair());
+        when(teams.registrationOptions(author, Role.DIRECTOR))
+                .thenReturn(new TournamentTeamService.RegistrationOptions(tournament, null, List.of(first, second)));
+        when(teams.register(author, Role.DIRECTOR, tournament, first.id(), second.id(), "Новая", Set.of())).thenReturn(List.of(old));
+        when(teams.register(author, Role.DIRECTOR, tournament, first.id(), second.id(), "Новая", Set.of(old.id())))
+                .thenReturn(List.of(changed));
+        when(teams.register(author, Role.DIRECTOR, tournament, first.id(), second.id(), "Новая", Set.of(changed.id())))
+                .thenReturn(List.of());
+
+        UserSession session = new TournamentTeamCommands().addTeamByTd(teams)
+                .handle(message("/addteambytd"), client, author).orElseThrow();
+        assertFalse(session.handleMessage(callback(selectionButton(client, first.id().toString())), client));
+        assertFalse(session.handleMessage(callback(selectionButton(client, second.id().toString())), client));
+        assertFalse(session.handleMessage(message("Новая"), client));
+        String oldYes = selectionButton(client, ":yes");
+        assertFalse(session.handleMessage(callback(oldYes), client));
+        assertFalse(session.handleMessage(callback(oldYes), client));
+        assertTrue(session.handleMessage(callback(selectionButton(client, ":yes")), client));
+        verify(teams).register(author, Role.DIRECTOR, tournament, first.id(), second.id(), "Новая", Set.of(old.id()));
+        verify(teams).register(author, Role.DIRECTOR, tournament, first.id(), second.id(), "Новая", Set.of(changed.id()));
+    }
+
+    private PairDto teamPair() {
+        return new PairDto(UUID.randomUUID(), new UserDto(UUID.randomUUID(), null, "Имя", "Фамилия", null),
+                new UserDto(UUID.randomUUID(), null, "Имя", "Партнёр", null));
     }
 
     private CommandHandler handler(String command) {

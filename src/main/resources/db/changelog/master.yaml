@@ -37,3 +37,7 @@ databaseChangeLog:
       file: db/changelog/changeset/018-tournament-settings.sql
   - include:
       file: db/changelog/changeset/019-hand-photo-diagnostics.sql
+  - include:
+      file: db/changelog/changeset/020-retain-all-hand-photos.sql
+  - include:
+      file: db/changelog/changeset/021-tournament-teams.sql

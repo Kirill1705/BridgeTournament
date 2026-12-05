@@ -44,7 +44,10 @@ public class BoardResultMessages {
         requireApproved(result);
         int fileBoardNumber = findEntry(result).map(entry -> entry.board().number()).orElse(boardNumber);
         String caption = protocolCaption(result, userId, ownPairPoints);
-        sendProtocolDocument(client, chatId, fileBoardNumber, caption, protocolCreator.create(result.protocol(), result.countType()));
+        File file = result.teamProtocol() == null ? protocolCreator.create(result.protocol(), result.countType())
+                : protocolCreator.create(new TournamentProtocolDto(requireEntry(result).board(), result.protocol(),
+                        result.countType(), result.teamProtocol()));
+        sendProtocolDocument(client, chatId, fileBoardNumber, caption, file);
     }
 
     public void sendProtocol(TelegramClient client, long chatId, TournamentProtocolDto protocol) throws TelegramApiException {

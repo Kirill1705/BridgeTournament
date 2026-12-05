@@ -9,7 +9,8 @@ public enum SettingKey {
     NOTIFY_OWN_BOARD_RESULTS,
     NOTIFY_TOURNAMENT_STATUS,
     SHOW_OWN_PAIR_POINTS,
-    IMP_TRIM_FRACTION;
+    IMP_TRIM_FRACTION,
+    TEAMS_ENABLED;
 
     public static SettingKey fromString(String key) {
         if (key != null) {

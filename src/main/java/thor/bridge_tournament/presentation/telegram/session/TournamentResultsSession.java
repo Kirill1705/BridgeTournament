@@ -12,7 +12,9 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentReportDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.TeamTournamentReportDto;
 import thor.bridge_tournament.core.port.input.TournamentResultService;
+import thor.bridge_tournament.core.port.input.TournamentTeamService;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
@@ -24,18 +26,35 @@ import java.util.Optional;
 import java.util.UUID;
 
 public class TournamentResultsSession implements UserSession {
-    private final TournamentResultService service;
-    private final HtmlProtocolCreator creator;
-    private final UUID userId;
+    private final ReportBuilder reportBuilder;
+    private final String caption;
+    private final String filename;
     private final long telegramUserId;
     private final long chatId;
     private final Map<String, Optional<CountType>> options = new LinkedHashMap<>();
     private boolean finished;
 
     public TournamentResultsSession(TournamentResultService service, HtmlProtocolCreator creator, UUID userId, Update update) {
-        this.service = service;
-        this.creator = creator;
-        this.userId = userId;
+        this(update, "Результаты текущего турнира", "tournament-results.html", (client, chatId, selection) -> {
+            TournamentReportDto report = service.getReport(userId, selection);
+            TournamentMessages.results(client, chatId, report.results().ranks());
+            return creator.create(report);
+        });
+    }
+
+    public TournamentResultsSession(TournamentTeamService service, HtmlProtocolCreator creator, UUID userId,
+                                    UUID tournamentId, Update update) {
+        this(update, "Командные результаты текущего турнира", "team-tournament-results.html", (client, chatId, selection) -> {
+            TeamTournamentReportDto report = service.getReport(userId, tournamentId, selection);
+            TournamentMessages.teamResults(client, chatId, report);
+            return creator.create(report);
+        });
+    }
+
+    private TournamentResultsSession(Update update, String caption, String filename, ReportBuilder reportBuilder) {
+        this.reportBuilder = reportBuilder;
+        this.caption = caption;
+        this.filename = filename;
         this.telegramUserId = TelegramUtils.getUser(update).getId();
         this.chatId = TelegramUtils.getChatId(update);
         String prefix = "results:" + UUID.randomUUID().toString().substring(0, 12) + ":";
@@ -74,16 +93,19 @@ public class TournamentResultsSession implements UserSession {
     }
 
     private void sendReport(TelegramClient client, Optional<CountType> selection) throws TelegramApiException {
-        TournamentReportDto report = service.getReport(userId, selection);
-        TournamentMessages.results(client, chatId, report.results().ranks());
-        File file = creator.create(report);
+        File file = reportBuilder.build(client, chatId, selection);
         try {
-            client.execute(SendDocument.builder().chatId(chatId).caption("Результаты текущего турнира")
-                    .document(new InputFile(file, "tournament-results.html")).build());
+            client.execute(SendDocument.builder().chatId(chatId).caption(caption)
+                    .document(new InputFile(file, filename)).build());
         } finally {
             if (!file.delete()) {
                 file.deleteOnExit();
             }
         }
+    }
+
+    @FunctionalInterface
+    private interface ReportBuilder {
+        File build(TelegramClient client, long chatId, Optional<CountType> selection) throws TelegramApiException;
     }
 }

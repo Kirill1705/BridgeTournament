@@ -8,6 +8,8 @@ import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 import thor.bridge_tournament.core.domain.board.BoardEntry;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.DomainAccessDeniedException;
+import thor.bridge_tournament.core.exception.DomainConflictException;
 import thor.bridge_tournament.core.mapping.BoardEntryMapper;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryConfirmationOutcome;
@@ -51,10 +53,10 @@ public class BoardEntryConfirmationServiceImpl implements BoardEntryConfirmation
             }
             BoardEntryDto entry = saved.get();
             if (!workflow.isOpponent(entry, userId)) {
-                throw new DomainValidationException("Подтверждать или отклонять этот результат могут только соперники автора");
+                throw new DomainAccessDeniedException("Подтверждать или отклонять этот результат могут только соперники автора");
             }
             if (revision != entry.revision()) {
-                throw new DomainValidationException("Результат уже изменён. Используйте кнопки из нового запроса");
+                throw new DomainConflictException("Результат уже изменён. Используйте кнопки из нового запроса");
             }
             if (entry.status() == BoardEntryStatus.APPROVED) {
                 return BoardEntryConfirmationOutcome.ALREADY_PROCESSED;
@@ -76,7 +78,7 @@ public class BoardEntryConfirmationServiceImpl implements BoardEntryConfirmation
                     .filter(row -> row.board().id().equals(dto.board().id())).toList();
             PairBoardResult result = BoardEntryResults.calculate(dto, protocol, scoring.createCalculator(tournament),
                     tournament.getCountType().getFormatStandardName());
-            workflow.afterApproved(result);
+            workflow.afterSaved(result, TournamentMapper.toDto(tournament));
             return BoardEntryConfirmationOutcome.APPROVED;
         });
     }

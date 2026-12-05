@@ -1,5 +1,7 @@
 package thor.bridge_tournament.presentation.telegram;
 
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,6 +23,7 @@ import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.TeamBoardProtocolDto;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 
 import java.nio.charset.StandardCharsets;
@@ -77,6 +80,44 @@ public class BoardResultMessagesTests {
         assertEquals("board-7-protocol.html", document.getValue().getDocument().getMediaName());
         verify(client, never()).execute(any(SendMessage.class));
         assertTrue(files.stream().noneMatch(Files::exists));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"IMP,false", "IMP,true", "MP,false", "MP,true"})
+    public void savedResultIncludesBothTeamRowsInTheUploadedHtml(String scoring, boolean scored) throws Exception {
+        UserDto writer = result.entry().writer();
+        UserDto teammate = new UserDto(UUID.randomUUID(), null, "Олег", "Соколов", 5d);
+        PairDto ownPair = new PairDto(UUID.randomUUID(), writer, writer);
+        PairDto otherPair = new PairDto(UUID.randomUUID(), teammate, teammate);
+        BoardEntryDto own = result.entry();
+        BoardEntryDto other = result.protocol().keySet().stream().filter(entry -> !entry.id().equals(entryId))
+                .findFirst().orElseThrow();
+        boolean matchpoints = scoring.equals("MP");
+        Integer points = scored ? (matchpoints ? 2 : 9) : null;
+        TeamBoardProtocolDto team = new TeamBoardProtocolDto("Команда <1>", new TeamBoardProtocolDto.Table(ownPair, own),
+                new TeamBoardProtocolDto.Table(otherPair, scored ? other : null), points);
+        doAnswer(call -> {
+            SendDocument file = call.getArgument(0);
+            Document document = Jsoup.parse(file.getDocument().getNewMediaFile(), StandardCharsets.UTF_8.name());
+            assertEquals(2, document.select(".board-card table").size());
+            assertEquals("Командный протокол · Команда <1>", document.select(".team-board-protocol h2").text());
+            assertEquals(2, document.select(".team-board-protocol tbody tr").size());
+            assertEquals(List.of("Ваша пара Иванова Анна & Иванова Анна", "Сокомандники Соколов Олег & Соколов Олег"),
+                    document.select(".team-board-protocol tbody th").eachText());
+            assertEquals(2, document.select(".team-board-protocol tbody th br").size());
+            assertEquals(List.of("Стол", "Contract", "Declarer", "Lead", "Result", "Очки NS", "NS", "EW"),
+                    document.select(".team-board-protocol thead th").eachText());
+            assertTrue(document.select(".protocol-table > table th").eachText().contains(matchpoints ? "MP (%)" : "IMP"));
+            String score = scored ? (matchpoints ? "2 MP" : "+9 IMP") : "—";
+            assertEquals("Командный результат " + score, document.select(".team-board-score").text());
+            assertEquals(scored ? "PASS" : "—",
+                    document.select(".team-board-protocol tbody tr").last().select("td").first().text());
+            return null;
+        }).when(client).execute(any(SendDocument.class));
+
+        PairBoardResult saved = new PairBoardResult(entryId, scoring, 420, 6d, result.protocol(), own);
+        new BoardResultMessages(new HtmlProtocolCreator()).sendProtocol(client, chatId, saved.withTeamProtocol(team), writer.id());
+        verify(client).execute(any(SendDocument.class));
     }
 
     @Test

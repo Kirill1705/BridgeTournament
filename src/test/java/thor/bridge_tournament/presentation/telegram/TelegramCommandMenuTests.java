@@ -163,6 +163,26 @@ public class TelegramCommandMenuTests {
     }
 
     @Test
+    public void teamCommandsRespectTournamentModeRoleAndFinishedException() {
+        TournamentContextDto active = new TournamentContextDto(UUID.randomUUID(), TournamentStatus.STARTED, false, true, true);
+        TournamentContextDto finished = new TournamentContextDto(UUID.randomUUID(), TournamentStatus.FINISHED, false, true, true);
+        TournamentContextDto moving = new TournamentContextDto(UUID.randomUUID(), TournamentStatus.FINISHED, true, true, true);
+        TournamentContextDto unpaired = new TournamentContextDto(UUID.randomUUID(), TournamentStatus.STARTED, false, true, false);
+        assertEquals(List.of("addteam", "leaveteam"), teamCommands(active, null));
+        assertEquals(List.of("teamresults", "addteambytd", "removeteambytd"), teamCommands(null, active));
+        assertEquals(List.of("teamresults"), teamCommands(finished, null));
+        assertEquals(List.of("teamresults", "addteambytd"), teamCommands(null, finished));
+        assertTrue(teamCommands(moving, moving).isEmpty());
+        assertTrue(teamCommands(unpaired, null).isEmpty());
+        assertTrue(teamCommands(tournament(TournamentStatus.FINISHED, false), null).isEmpty());
+    }
+
+    private List<String> teamCommands(TournamentContextDto player, TournamentContextDto director) {
+        return TelegramCommandMenu.commandNames(context(player, director)).stream()
+                .filter(TelegramCommand::isTeamCommand).map(TelegramCommand::getName).toList();
+    }
+
+    @Test
     public void handAndMinimaxStayAvailableForInternalIdInputWithoutAnEditableCurrentTournament() {
         TournamentContextDto finished = tournament(TournamentStatus.FINISHED, false);
         assertTrue(commandNames(context(null, finished)).contains("hand"));

@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Profile;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
@@ -36,10 +37,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.ExecutorService;
 
 @Component
+@Profile("!local-api")
 @Slf4j
 public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSingleThreadUpdateConsumer {
     private static final Set<TelegramCommand> MENU_CHANGING_COMMANDS = Set.of(TelegramCommand.START, TelegramCommand.REGISTER, TelegramCommand.REGISTER_USER, TelegramCommand.LINK_TG, TelegramCommand.CREATE, TelegramCommand.JOIN, TelegramCommand.JOIN_WITHOUT_PARTNER, TelegramCommand.LEAVE,
-            TelegramCommand.ADD_TD, TelegramCommand.ADD_TOURNAMENT_PAIR, TelegramCommand.REMOVE_PLAYER, TelegramCommand.CHANGE_PLAYER, TelegramCommand.START_TOURNAMENT, TelegramCommand.PRELIMINARY_RESULTS, TelegramCommand.FINISH_TOURNAMENT);
+            TelegramCommand.ADD_TD, TelegramCommand.ADD_TOURNAMENT_PAIR, TelegramCommand.REMOVE_PLAYER, TelegramCommand.CHANGE_PLAYER, TelegramCommand.START_TOURNAMENT, TelegramCommand.PRELIMINARY_RESULTS, TelegramCommand.FINISH_TOURNAMENT,
+            TelegramCommand.TOURNAMENT_SETTINGS);
 
     private final String botToken;
     private final TelegramClient telegramClient;

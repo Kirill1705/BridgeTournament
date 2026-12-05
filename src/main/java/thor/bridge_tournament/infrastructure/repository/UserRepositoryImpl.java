@@ -6,6 +6,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
+import thor.bridge_tournament.core.exception.ResourceNotFoundException;
 import thor.bridge_tournament.core.port.output.repository.UserRepository;
 import thor.bridge_tournament.infrastructure.jpa.repository.UserJpaRepository;
 import thor.bridge_tournament.infrastructure.jpa.UserEntity;
@@ -63,7 +64,8 @@ public class UserRepositoryImpl implements UserRepository {
 
     @Override
     public UserDto getById(UUID uuid) {
-        return mapper.toDto(repository.findById(uuid).get());
+        return mapper.toDto(repository.findById(uuid)
+                .orElseThrow(() -> new ResourceNotFoundException("Пользователь с указанным ID не найден.")));
     }
 
     @Override

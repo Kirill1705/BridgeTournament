@@ -9,6 +9,7 @@ public enum TelegramCommand {
     CREATE, JOIN, JOIN_WITHOUT_PARTNER, LEAVE,
     ADD_TOURNAMENT_ENTRY, FIX, HAND, HAND_ID, CLEAR_DEAL, RESTORE_HAND, VIEW_BOARD, MINIMAX, MINIMAX_ID, NEXT_ROUND, MOVEMENT_CARD,
     TOURNAMENT_RESULTS, TOURNAMENT_SETTINGS,
+    ADD_TEAM, ADD_TEAM_BY_TD, LEAVE_TEAM, REMOVE_TEAM_BY_TD, TEAM_RESULTS,
     ADD_TD, ADD_TOURNAMENT_PAIR, REMOVE_PLAYER, CHANGE_PLAYER,
     START_TOURNAMENT, PRELIMINARY_RESULTS, FINISH_TOURNAMENT,
     ADD_TOURNAMENT_BOARD, ADD_TOURNAMENT_ENTRY_BY_TD, MOVEMENT_CARD_BY_TD,
@@ -21,6 +22,13 @@ public enum TelegramCommand {
 
     public boolean matches(String command) {
         return getName().equalsIgnoreCase(command);
+    }
+
+    public boolean isTeamCommand() {
+        return switch (this) {
+            case ADD_TEAM, ADD_TEAM_BY_TD, LEAVE_TEAM, REMOVE_TEAM_BY_TD, TEAM_RESULTS -> true;
+            default -> false;
+        };
     }
 
     public static Optional<TelegramCommand> fromName(String name) {
