@@ -9,7 +9,8 @@ import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
-import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
+import thor.bridge_tournament.core.exception.TournamentModeException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
@@ -47,9 +48,9 @@ public class MovementCardByTdTests {
         var tournament = new Tournament(tdId, null, null, "Свободная игра", tournamentId, Set.of(tdId), CountType.MP, status, false);
         when(current.getByPlayerId(player)).thenReturn(tournament);
         when(current.getByTd(tdId)).thenReturn(tournament);
-        assertThrows(DomainValidationException.class, () -> service.getMovementCard(player));
-        assertThrows(DomainValidationException.class, () -> service.getMovementCardByTd(tdId, player));
-        assertThrows(DomainValidationException.class, () -> service.getMovementNextRound(player));
+        assertThrows(TournamentModeException.class, () -> service.getMovementCard(player));
+        assertThrows(TournamentModeException.class, () -> service.getMovementCardByTd(tdId, player));
+        assertThrows(TournamentModeException.class, () -> service.getMovementNextRound(player));
         verifyNoInteractions(nodes);
     }
 
@@ -98,7 +99,7 @@ public class MovementCardByTdTests {
     @Test
     public void staleDirectorPointerDoesNotAuthorizeAnotherUser() {
         when(current.getByTd(tdId)).thenReturn(tournament(Set.of(UUID.randomUUID()), tournamentId));
-        assertThrows(DomainValidationException.class, () -> service.getMovementCardByTd(tdId, ns.firstPlayer().id()));
+        assertThrows(TournamentAccessException.class, () -> service.getMovementCardByTd(tdId, ns.firstPlayer().id()));
         verifyNoInteractions(nodes);
     }
 

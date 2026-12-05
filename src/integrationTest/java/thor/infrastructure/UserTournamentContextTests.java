@@ -15,7 +15,7 @@ import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.domain.settings.TournamentSettings;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
-import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
 import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
@@ -167,7 +167,7 @@ public class UserTournamentContextTests {
             case PRELIMINARY_RESULTS -> () -> tournaments.finishTournament(stranger);
             default -> throw new IllegalArgumentException("No next status");
         };
-        assertThrows(DomainValidationException.class, transition::run);
+        assertThrows(TournamentAccessException.class, transition::run);
         assertEquals(status.name(), jdbc.queryForObject("SELECT status FROM tournaments WHERE id = ?", String.class, tournamentId));
     }
 

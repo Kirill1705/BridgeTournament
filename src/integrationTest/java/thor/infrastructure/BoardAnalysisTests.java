@@ -11,8 +11,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.core.domain.board.Direction;
+import thor.bridge_tournament.core.exception.BoardDealStateException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.HandConflictConfirmationRequiredException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardAnalysisRequestDto;
@@ -154,14 +156,14 @@ public class BoardAnalysisTests {
         UUID director = user();
         tournaments.createTournament(director, null, "MP", "Другой турнир", null, false);
         tournaments.addBoardToTournament(original.id(), director);
-        assertThrows(DomainValidationException.class, () -> deals.clearDealByNumber(player, original.number()));
-        assertThrows(DomainValidationException.class, () -> deals.clearDealById(player, original.id()));
+        assertThrows(TournamentAccessException.class, () -> deals.clearDealByNumber(player, original.number()));
+        assertThrows(TournamentAccessException.class, () -> deals.clearDealById(player, original.id()));
         assertEquals(original, board());
     }
 
     @Test
     public void manualCalculationRequiresFourHandsKeepsTournamentPermissionsAndNotifiesAuthorAfterSaving() {
-        assertThrows(DomainValidationException.class, () -> minimax.calculate(player, tournament, 1));
+        assertThrows(BoardDealStateException.class, () -> minimax.calculate(player, tournament, 1));
         verifyNoInteractions(calculator);
         assertTrue(deals.setHand(player, tournament, 1, Direction.S, DIAMONDS, null));
         clearInvocations(calculator);
@@ -186,8 +188,8 @@ public class BoardAnalysisTests {
                 && ids.containsAll(List.of(td, otherTd, player))), contains("Ошибка DDS"));
         clearInvocations(calculator);
         UUID outsider = user();
-        assertThrows(DomainValidationException.class, () -> minimax.calculate(outsider, board().id()));
-        assertThrows(DomainValidationException.class, () -> deals.getHandForEntry(outsider, board().id(), Direction.N));
+        assertThrows(TournamentAccessException.class, () -> minimax.calculate(outsider, board().id()));
+        assertThrows(TournamentAccessException.class, () -> deals.getHandForEntry(outsider, board().id(), Direction.N));
         verifyNoInteractions(calculator);
     }
 
@@ -198,7 +200,7 @@ public class BoardAnalysisTests {
         int id = boards.save(new BoardDto(null, 42, "N", "-"));
         deals.setHand(author, id, Direction.N, SPADES, null);
         deals.setHand(author, id, Direction.E, HEARTS, null);
-        assertThrows(DomainValidationException.class, () -> minimax.calculate(author, id));
+        assertThrows(BoardDealStateException.class, () -> minimax.calculate(author, id));
         assertTrue(deals.setHand(author, id, Direction.S, DIAMONDS, null));
         BoardDto complete = boards.getById(id).orElseThrow();
         assertEquals(CLUBS, complete.deal().hands().get("W"));

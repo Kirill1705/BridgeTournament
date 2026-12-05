@@ -8,8 +8,8 @@ import thor.bridge_tournament.core.domain.tournament.BoardCalculator;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.BoardNotFoundException;
-import thor.bridge_tournament.core.exception.DomainAccessDeniedException;
 import thor.bridge_tournament.core.exception.ResourceNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
@@ -81,7 +81,7 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
             boolean played = nodes.findNode(userId, tournament.id(), board.number())
                     .flatMap(node -> entries.findByMeeting(node.id(), board.id())).isPresent();
             if (!played) {
-                throw new DomainAccessDeniedException("Вы ещё не играли эту сдачу. Протокол будет доступен после игры или завершения турнира.");
+                throw new TournamentAccessException(tournament.id(), TournamentAccessException.Reason.BOARD_NOT_PLAYED);
             }
         }
     }

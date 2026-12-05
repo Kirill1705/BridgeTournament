@@ -6,8 +6,11 @@ import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.movement.Movement;
 import thor.bridge_tournament.core.domain.tournament.*;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
-import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.BoardEntryStateException;
+import thor.bridge_tournament.core.exception.BoardNotFoundException;
 import thor.bridge_tournament.core.exception.BoardWithdrawalConfirmationRequiredException;
+import thor.bridge_tournament.core.exception.InvalidBoardNumberException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.mapping.MovementMapper;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
@@ -48,7 +51,7 @@ public class MovementServiceImpl implements MovementService {
     public List<PairMovementEntryDto> getMovementCardByTd(UUID tdId, UUID playerId) {
         Tournament tournament = currentTournamentManager.getByTd(tdId);
         if (!tournament.getTds().contains(tdId)) {
-            throw new DomainValidationException("Карточку движения других игроков может просматривать только судья турнира");
+            throw new TournamentAccessException(tournament.getUuid(), TournamentAccessException.Reason.DIRECTOR_REQUIRED);
         }
         return getMovementCard(playerId, tournament);
     }
@@ -85,7 +88,7 @@ public class MovementServiceImpl implements MovementService {
                     .map(node -> new PairMovementEntryDto(node.round(), getOpponents(node, userId), node.table(), withdrawn.get(node.id())))
                     .toList();
             if (meetings.isEmpty()) {
-                throw new DomainValidationException("Для вас нет незаписанных сдач в расписании турнира");
+                throw new BoardEntryStateException(BoardEntryStateException.Reason.NO_UNRECORDED_BOARDS);
             }
             return new PairMovementNextRoundInfo(null, meetings.stream().flatMap(meeting -> meeting.boards().stream())
                     .distinct().sorted().toList(), meetings);
@@ -115,12 +118,12 @@ public class MovementServiceImpl implements MovementService {
             Tournament tournament = TournamentMapper.fromDto(currentTournamentManager.getTournamentRepository().getByIdForUpdate(current.getUuid()));
             tournament.checkDirector(tdId);
             tournament.checkBoardCanBeWithdrawn();
-            if (boardNumber <= 0) throw new DomainValidationException("Номер сдачи должен быть положительным");
+            if (boardNumber <= 0) throw new InvalidBoardNumberException(boardNumber);
             TournamentNode node = tournamentGamesRepository.findNode(playerId, tournament.getUuid(), boardNumber)
-                    .orElseThrow(() -> new DomainValidationException("В расписании выбранной пары нет этой сдачи"));
+                    .orElseThrow(() -> new BoardEntryStateException(BoardEntryStateException.Reason.NO_MEETING_IN_SCHEDULE));
             tournamentGamesRepository.lock(node.id());
             BoardDto board = boardRepository.findByTournament(tournament.getUuid(), boardNumber)
-                    .orElseThrow(() -> new DomainValidationException("В турнире нет этой сдачи"));
+                    .orElseThrow(() -> new BoardNotFoundException(boardNumber));
             Optional<BoardEntryDto> saved = boardEntryRepository.findByMeeting(node.id(), board.id())
                     .flatMap(entry -> boardEntryRepository.findByIdForUpdate(entry.id()));
             if (saved.isPresent()) {
@@ -133,7 +136,7 @@ public class MovementServiceImpl implements MovementService {
                 return true;
             }
             if (confirmedEntry != null) {
-                throw new DomainValidationException("Результат уже изменён или удалён. Повторите /removeentry.");
+                throw new BoardEntryStateException(BoardEntryStateException.Reason.WITHDRAWAL_CHANGED);
             }
             tournamentGamesRepository.withdrawBoard(node.id(), boardNumber);
             log.info("Director {} deferred board {} in meeting {} in tournament {}", tdId, boardNumber, node.id(), tournament.getUuid());

@@ -1,10 +1,13 @@
 package thor.infrastructure;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
@@ -12,7 +15,10 @@ import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.core.domain.settings.SettingKey;
 import thor.bridge_tournament.core.domain.settings.TournamentSettings;
 import thor.bridge_tournament.core.domain.tournament.CountType;
-import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.TeamMembershipException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
+import thor.bridge_tournament.core.exception.TournamentModeException;
+import thor.bridge_tournament.core.exception.TournamentStateException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryConfirmationOutcome;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
@@ -32,8 +38,11 @@ import thor.bridge_tournament.core.port.input.TournamentTeamService.Role;
 import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.core.port.input.UserSettingsService;
 import thor.bridge_tournament.core.port.output.BoardResultSender;
+import thor.bridge_tournament.core.port.output.TransactionalManager;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -55,6 +64,10 @@ public class TournamentTeamsTests {
     @Autowired private BoardEntryConfirmationService confirmations;
     @Autowired private UserSettingsService userSettings;
     @Autowired private BoardResultSender sender;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private TransactionalManager transactions;
+    private List<UUID> committedUsers;
+    private UUID committedTournament;
 
     @Test
     public void directorMustConfirmBothCurrentTeamsBeforeReplacingThem() {
@@ -67,7 +80,7 @@ public class TournamentTeamsTests {
         PairDto fourth = pairs.get(3);
         UUID player = first.firstPlayer().id();
         register(judge, tournament, first, second, "Первая");
-        assertThrows(DomainValidationException.class, () -> teams.registrationOptions(player, Role.PLAYER));
+        assertThrows(TeamMembershipException.class, () -> teams.registrationOptions(player, Role.PLAYER));
         assertEquals(List.of(fourth.id()), teams.registrationOptions(third.firstPlayer().id(), Role.PLAYER)
                 .pairs().stream().map(PairDto::id).toList());
         register(judge, tournament, third, fourth, "Вторая");
@@ -89,7 +102,7 @@ public class TournamentTeamsTests {
         UUID movingJudge = user();
         create(movingJudge, true);
         assertEquals(true, settings.editSettings(movingJudge).getSetting(TournamentSettings.TEAMS_ENABLED.key().name()).value());
-        assertThrows(DomainValidationException.class, () -> teams.registrationOptions(movingJudge, Role.DIRECTOR));
+        assertThrows(TournamentModeException.class, () -> teams.registrationOptions(movingJudge, Role.DIRECTOR));
 
         UUID judge = user();
         UUID tournament = create(judge, false);
@@ -97,19 +110,19 @@ public class TournamentTeamsTests {
         PairDto first = pairs.getFirst();
         PairDto second = pairs.getLast();
         UUID player = first.firstPlayer().id();
-        assertThrows(DomainValidationException.class, () -> teams.resultTournamentId(player));
+        assertThrows(TournamentAccessException.class, () -> teams.resultTournamentId(player));
         assertTrue(teams.register(player, Role.PLAYER, tournament, first.id(), second.id(), "Игроки", Set.of()).isEmpty());
         assertEquals("Игроки", teams.leave(player).name());
         tournaments.startTournament(judge);
         tournaments.setPreliminaryResultsStatus(judge);
         tournaments.finishTournament(judge);
-        assertThrows(DomainValidationException.class, () -> teams.registrationOptions(player, Role.PLAYER));
+        assertThrows(TournamentStateException.class, () -> teams.registrationOptions(player, Role.PLAYER));
         assertTrue(register(judge, tournament, first, second, "Финиш").isEmpty());
         assertEquals(tournament, teams.resultTournamentId(player));
-        assertThrows(DomainValidationException.class, () -> teams.leave(player));
-        assertThrows(DomainValidationException.class, () -> teams.dissolutionOptions(judge));
+        assertThrows(TournamentStateException.class, () -> teams.leave(player));
+        assertThrows(TournamentStateException.class, () -> teams.dissolutionOptions(judge));
         settings.editSettings(judge).setSetting(TournamentSettings.TEAMS_ENABLED.key().name(), "false");
-        assertThrows(DomainValidationException.class, () -> teams.resultTournamentId(player));
+        assertThrows(TournamentModeException.class, () -> teams.resultTournamentId(player));
     }
 
     @Test
@@ -146,8 +159,10 @@ public class TournamentTeamsTests {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void boardProtocolsCompareApprovedTablesFromEachPlayersPerspective(String scoring, int homePoints, int awayPoints,
                                                                               double firstTableFieldPoints) {
+        committedUsers = new ArrayList<>();
         UUID judge = user();
         UUID tournament = create(judge, false, scoring);
+        committedTournament = tournament;
         List<PairDto> pairs = pairs(judge, 4);
         PairDto homeNs = pairs.get(0);
         PairDto homeEw = pairs.get(1);
@@ -197,6 +212,22 @@ public class TournamentTeamsTests {
         assertNull(boardProtocols.getById(firstWriter, boardId).teamProtocol());
     }
 
+    @AfterEach
+    public void isolateCommittedScenarioFromOtherTests() {
+        if (committedUsers == null || committedUsers.isEmpty()) {
+            return;
+        }
+        transactions.executeTransactional(() -> {
+            NamedParameterJdbcTemplate namedJdbc = new NamedParameterJdbcTemplate(jdbc);
+            Map<String, List<UUID>> parameters = Map.of("users", committedUsers);
+            namedJdbc.update("DELETE FROM user_settings WHERE user_id IN (:users)", parameters);
+            namedJdbc.update("UPDATE users SET removed = true WHERE id IN (:users)", parameters);
+            if (committedTournament != null) {
+                jdbc.update("UPDATE tournaments SET removed = true WHERE id = ?", committedTournament);
+            }
+        });
+    }
+
     private UUID create(UUID judge, boolean movement) {
         return create(judge, movement, "MP");
     }
@@ -223,6 +254,10 @@ public class TournamentTeamsTests {
     }
 
     private UUID user() {
-        return users.register(new UserDto(null, "teams_" + UUID.randomUUID(), "Анна", "Иванова", 5d));
+        UUID userId = users.register(new UserDto(null, "teams_" + UUID.randomUUID(), "Анна", "Иванова", 5d));
+        if (committedUsers != null) {
+            committedUsers.add(userId);
+        }
+        return userId;
     }
 }

@@ -5,7 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
-import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.TournamentEntryOptionsService;
@@ -28,7 +28,7 @@ public class AddTournamentEntryByTdHandler implements CommandHandler {
     @Override
     public Optional<UserSession> handle(Update update, TelegramClient client, UUID userId) {
         if (tournaments.getTds(userId).stream().noneMatch(td -> td.id().equals(userId))) {
-            throw new DomainValidationException("Эта команда доступна только судье текущего турнира");
+            throw new TournamentAccessException(null, TournamentAccessException.Reason.DIRECTOR_REQUIRED);
         }
         return Optional.of(new AddTournamentEntryByTdSession(update, client, service, tournaments, userId,
                 options, options.isDirectorTournamentWithMovement(userId)));

@@ -5,6 +5,7 @@ import thor.bridge_tournament.core.domain.Contract;
 import thor.bridge_tournament.core.domain.card.Card;
 import thor.bridge_tournament.core.domain.player.User;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.InvalidTrickResultException;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 
 import java.util.UUID;
@@ -78,7 +79,7 @@ public class BoardEntry {
         int minResult = -(contract.level() + 6);
         int maxResult = minResult + 13;
         if (result < minResult || result > maxResult)
-            throw new DomainValidationException("Result should be between "+minResult+" and "+maxResult);
+            throw new InvalidTrickResultException(result, minResult, maxResult);
         points = BoardResultCalculator.VALUE.calculate(board, declarer, contract, result);
         this.contract = contract;
         this.declarer = declarer;

@@ -18,10 +18,14 @@ import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 import thor.bridge_tournament.core.domain.settings.SettingKey;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.domain.movement.MovementBodyNode;
-import thor.bridge_tournament.core.exception.DomainValidationException;
-import thor.bridge_tournament.core.exception.HandOverwriteConfirmationRequiredException;
+import thor.bridge_tournament.core.exception.BoardDealStateException;
 import thor.bridge_tournament.core.exception.BoardNotFoundException;
-import thor.bridge_tournament.core.exception.TournamentNotFoundException;
+import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.HandConflictConfirmationRequiredException;
+import thor.bridge_tournament.core.exception.HandOverwriteConfirmationRequiredException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
+import thor.bridge_tournament.core.exception.TournamentSelectionChangedException;
+import thor.bridge_tournament.core.exception.TournamentStateException;
 import thor.bridge_tournament.core.port.dto.board.BoardHandContextDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDetailsDto;
 import thor.bridge_tournament.core.port.dto.UserDto;
@@ -103,7 +107,7 @@ public class PbnImportTests {
         deals.setHand(north, tournament, 1, Direction.N, EXAMPLE_HAND, conflict.getPreviousHand());
         BoardDto changed = repository.getById(ids.get(1)).orElseThrow();
         assertEquals(Map.of("N", EXAMPLE_HAND, "E", HEARTS), changed.deal().hands());
-        assertThrows(DomainValidationException.class, () -> deals.setHand(east, tournament, 1, Direction.S, HEARTS, null));
+        assertThrows(HandConflictConfirmationRequiredException.class, () -> deals.setHand(east, tournament, 1, Direction.S, HEARTS, null));
         assertEquals(changed, repository.getById(ids.get(1)).orElseThrow());
         assertThrows(DomainValidationException.class, () -> deals.setHand(north, tournament, 50, Direction.N, "A...", null));
         assertTrue(repository.findByTournament(tournament, 50).isEmpty());
@@ -127,12 +131,12 @@ public class PbnImportTests {
         advanceTo(status);
         if (status == TournamentStatus.FINISHED) {
             assertEquals(tournament, deals.getHandContext(north).tournamentId());
-            assertThrows(DomainValidationException.class, () -> deals.getHandForEntry(north, ids.get(1), Direction.E));
-            assertThrows(DomainValidationException.class, () -> deals.getHandForEntry(td, ids.get(1), Direction.N));
-            assertThrows(DomainValidationException.class, () -> deals.setHand(north, tournament, 1, Direction.E, HEARTS, null));
+            assertThrows(TournamentAccessException.class, () -> deals.getHandForEntry(north, ids.get(1), Direction.E));
+            assertThrows(TournamentStateException.class, () -> deals.getHandForEntry(td, ids.get(1), Direction.N));
+            assertThrows(TournamentAccessException.class, () -> deals.setHand(north, tournament, 1, Direction.E, HEARTS, null));
             assertTrue(deals.getHandContext(td).directorFallback());
             deals.setHand(td, tournament, 1, Direction.E, HEARTS, null);
-            assertThrows(DomainValidationException.class, () -> deals.setHand(td, tournament, 1, Direction.N, EXAMPLE_HAND, SPADES));
+            assertThrows(TournamentStateException.class, () -> deals.setHand(td, tournament, 1, Direction.N, EXAMPLE_HAND, SPADES));
             tournaments.createTournament(north, null, "MP", "Активный турнир судьи", null, false);
             assertEquals(tournament, deals.getHandContext(north).tournamentId());
         } else {
@@ -152,8 +156,8 @@ public class PbnImportTests {
         deals.setHand(td, moving, 1, Direction.N, SPADES, null);
         assertThrows(BoardNotFoundException.class, () -> deals.setHand(td, moving, 3, Direction.N, SPADES, null));
         assertEquals(2, repository.getBoardsForTournament(moving).size());
-        assertThrows(DomainValidationException.class, () -> deals.setHand(td, tournament, 1, Direction.N, HEARTS, null));
-        assertThrows(DomainValidationException.class, () -> deals.setHand(north, moving, 2, Direction.N, HEARTS, null));
+        assertThrows(TournamentSelectionChangedException.class, () -> deals.setHand(td, tournament, 1, Direction.N, HEARTS, null));
+        assertThrows(TournamentSelectionChangedException.class, () -> deals.setHand(north, moving, 2, Direction.N, HEARTS, null));
         assertNull(repository.findByTournament(moving, 2).orElseThrow().deal());
         assertNull(repository.getById(ids.get(1)).orElseThrow().deal());
     }
@@ -166,23 +170,24 @@ public class PbnImportTests {
         deals.setHand(north, tournament, 1, Direction.N, SPADES, null);
         assertEquals(SPADES, deals.getHandForEntry(north, tournament, 1, Direction.N));
         deals.setHand(east, tournament, 1, Direction.E, HEARTS, null);
-        assertThrows(DomainValidationException.class, () -> deals.restoreHand(north, tournament, 1));
+        assertThrows(BoardDealStateException.class, () -> deals.restoreHand(north, tournament, 1));
         if (finished) advanceTo(TournamentStatus.FINISHED);
         UUID author = finished ? td : north;
-        assertThrows(DomainValidationException.class, () -> deals.setHand(author, tournament, 1, Direction.S, SPADES, null));
+        if (finished) assertThrows(TournamentStateException.class, () -> deals.setHand(author, tournament, 1, Direction.S, SPADES, null));
+        else assertThrows(HandConflictConfirmationRequiredException.class, () -> deals.setHand(author, tournament, 1, Direction.S, SPADES, null));
         assertEquals(2, repository.getById(ids.get(1)).orElseThrow().deal().hands().size());
         String fourthHand = "...AKQJT98765432";
         assertTrue(deals.setHand(author, tournament, 1, Direction.S, "..AKQJT98765432.", null));
-        assertThrows(DomainValidationException.class, () -> deals.restoreHand(author, tournament, 1));
+        assertThrows(BoardDealStateException.class, () -> deals.restoreHand(author, tournament, 1));
         BoardDto completed = repository.getById(ids.get(1)).orElseThrow();
         assertEquals(Map.of("N", SPADES, "E", HEARTS, "S", "..AKQJT98765432.", "W", fourthHand), completed.deal().hands());
         if (finished) {
-            assertThrows(DomainValidationException.class, () -> deals.getHandForEntry(td, tournament, 1, Direction.W));
-            assertThrows(DomainValidationException.class, () -> deals.clearDealById(td, completed.id()));
-            assertThrows(DomainValidationException.class, () -> deals.clearDealByNumber(td, 1));
+            assertThrows(TournamentStateException.class, () -> deals.getHandForEntry(td, tournament, 1, Direction.W));
+            assertThrows(TournamentStateException.class, () -> deals.clearDealById(td, completed.id()));
+            assertThrows(TournamentStateException.class, () -> deals.clearDealByNumber(td, 1));
         } else {
             assertEquals(fourthHand, deals.getHandForEntry(north, tournament, 1, Direction.W));
-            assertThrows(DomainValidationException.class, () -> deals.setHand(north, tournament, 1, Direction.N, EXAMPLE_HAND, SPADES));
+            assertThrows(HandConflictConfirmationRequiredException.class, () -> deals.setHand(north, tournament, 1, Direction.N, EXAMPLE_HAND, SPADES));
             assertFalse(deals.setHand(north, tournament, 1, Direction.N, SPADES, SPADES));
         }
         assertEquals(completed, repository.getById(ids.get(1)).orElseThrow());
@@ -314,7 +319,7 @@ public class PbnImportTests {
         assertThrows(DomainValidationException.class, () -> deals.addPbn(td, firstFile + "\n[Board \"99\"][Deal \"N:- - - -\"]"));
         UUID outsider = user();
         current.switchTd(tournament, outsider);
-        assertThrows(DomainValidationException.class, () -> deals.addPbn(outsider, firstFile));
+        assertThrows(TournamentAccessException.class, () -> deals.addPbn(outsider, firstFile));
         assertEquals(5, repository.getBoardsForTournament(tournament).size());
         assertTrue(repository.getBoardsForTournament(tournament).stream().allMatch(board -> board.deal() == null));
     }

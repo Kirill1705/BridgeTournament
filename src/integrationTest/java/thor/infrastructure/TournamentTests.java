@@ -12,7 +12,10 @@ import org.telegram.telegrambots.meta.api.objects.chat.Chat;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
-import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
+import thor.bridge_tournament.core.exception.TournamentModeException;
+import thor.bridge_tournament.core.exception.TournamentParticipationException;
+import thor.bridge_tournament.core.exception.TournamentStateException;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
@@ -101,9 +104,9 @@ public class TournamentTests {
         for (UUID player : List.of(waiting, single, initiator, partner, extraFirst, extraSecond)) {
             assertEquals(tournamentId, current.getByPlayerId(player).getUuid());
         }
-        assertThrows(DomainValidationException.class, () -> movements.getMovementCard(initiator));
-        assertThrows(DomainValidationException.class, () -> movements.getMovementNextRound(initiator));
-        assertThrows(DomainValidationException.class, () -> movements.getMovementCardByTd(td, initiator));
+        assertThrows(TournamentModeException.class, () -> movements.getMovementCard(initiator));
+        assertThrows(TournamentModeException.class, () -> movements.getMovementNextRound(initiator));
+        assertThrows(TournamentModeException.class, () -> movements.getMovementCardByTd(td, initiator));
         UUID anotherDirector = user("anotherDirector");
         tournaments.addTournamentDirector(td, anotherDirector);
         entityManager.flush();
@@ -126,17 +129,17 @@ public class TournamentTests {
         assertEquals(tournamentId, currentRepository.getTournamentIdByPlayer(extraFirst).orElseThrow());
         tournaments.setPreliminaryResultsStatus(td);
         tournaments.addTournamentDirector(td, user("lateDirector"));
-        assertThrows(DomainValidationException.class, () -> tournaments.removePlayer(anotherDirector, single));
+        assertThrows(TournamentParticipationException.class, () -> tournaments.removePlayer(anotherDirector, single));
         tournaments.addPlayer(td, user("lateSingle"));
         tournaments.addPair(td, user("lateFirst"), user("lateSecond"));
         tournaments.removePlayer(td, user("lateFirst"));
-        assertThrows(DomainValidationException.class, () -> tournaments.joinTournament(tournamentId, user("selfJoin"), null));
+        assertThrows(TournamentStateException.class, () -> tournaments.joinTournament(tournamentId, user("selfJoin"), null));
         UserSession selfJoin = new AddTournamentPlayerHandler(tournaments, users)
                 .handle(message("/joinwithoutpartner"), client, user("selfJoinByUsername")).orElseThrow();
-        assertThrows(DomainValidationException.class, () -> selfJoin.handleMessage(message("@free_td_" + countType), client));
+        assertThrows(TournamentStateException.class, () -> selfJoin.handleMessage(message("@free_td_" + countType), client));
         assertTrue(currentRepository.getTournamentIdByPlayer(user("selfJoinByUsername")).isEmpty());
         tournaments.finishTournament(td);
-        assertThrows(DomainValidationException.class, () -> tournaments.addPlayer(td, user("afterFinish")));
+        assertThrows(TournamentStateException.class, () -> tournaments.addPlayer(td, user("afterFinish")));
     }
 
     @ParameterizedTest
@@ -149,22 +152,22 @@ public class TournamentTests {
         tournaments.addPair(td, user("east"), user("west"));
         movements.addMovement(new MovementDto("howell", 1, 2, List.of(new MovementBodyNode(1, 2, 1, 1, 0))));
         UUID tournamentId = current.getByTd(td).getUuid();
-        assertThrows(DomainValidationException.class, () -> results.getResults(player));
+        assertThrows(TournamentAccessException.class, () -> results.getResults(player));
         assertTrue(results.getResults(td).ranks().isEmpty());
-        assertThrows(DomainValidationException.class, () -> tournaments.setPreliminaryResultsStatus(td));
-        assertThrows(DomainValidationException.class, () -> tournaments.finishTournament(td));
+        assertThrows(TournamentStateException.class, () -> tournaments.setPreliminaryResultsStatus(td));
+        assertThrows(TournamentStateException.class, () -> tournaments.finishTournament(td));
         assertEquals(TournamentStatus.CREATED, current.getByTd(td).getStatus());
         tournaments.startTournament(td);
         entityManager.flush();
         entityManager.clear();
-        assertThrows(DomainValidationException.class, () -> tournaments.startTournament(td));
+        assertThrows(TournamentStateException.class, () -> tournaments.startTournament(td));
         assertEquals(1, movements.getMovementCard(player).size(), "Repeated start must not duplicate meetings");
         tournaments.addPlayer(td, user("lateMovingPlayer"));
         tournaments.addPair(td, user("lateMovingFirst"), user("lateMovingSecond"));
         tournaments.addTournamentDirector(td, user("lateMovingDirector"));
         tournaments.removePlayer(td, user("lateMovingFirst"));
-        assertThrows(DomainValidationException.class, () -> tournaments.joinTournament(tournamentId, user("selfMovingJoin"), null));
-        assertThrows(DomainValidationException.class, () -> results.getProtocols(player));
+        assertThrows(TournamentStateException.class, () -> tournaments.joinTournament(tournamentId, user("selfMovingJoin"), null));
+        assertThrows(TournamentAccessException.class, () -> results.getProtocols(player));
         var raw = new RawBoardEntry("4S", "N", "CK", 0);
         PairBoardResult saved = entries.addTournamentBoardEntryForPlayer(player, 1, raw, null);
         tournaments.setPreliminaryResultsStatus(td);
@@ -172,7 +175,7 @@ public class TournamentTests {
         entityManager.clear();
         assertEquals(TournamentStatus.PRELIMINARY_RESULTS, results.getResults(player).tournament().status());
         assertEquals(2, results.getProtocols(player).size());
-        assertThrows(DomainValidationException.class, () -> tournaments.setPreliminaryResultsStatus(td));
+        assertThrows(TournamentStateException.class, () -> tournaments.setPreliminaryResultsStatus(td));
         tournaments.addPair(td, user("preliminaryFirst"), user("preliminarySecond"));
         tournaments.addTournamentDirector(td, user("preliminaryDirector"));
         tournaments.removePlayer(td, user("preliminaryFirst"));
@@ -186,11 +189,11 @@ public class TournamentTests {
         assertEquals(2, results.getResults(player).ranks().size());
         assertEquals(2, results.getProtocols(td).size());
         TournamentNode meeting = nodes.findNode(player, tournamentId, 1).orElseThrow();
-        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(player, 1, raw, null));
-        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(player, 2, raw, null));
-        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryByTd(td, 1,
+        assertThrows(TournamentStateException.class, () -> entries.addTournamentBoardEntryForPlayer(player, 1, raw, null));
+        assertThrows(TournamentStateException.class, () -> entries.addTournamentBoardEntryForPlayer(player, 2, raw, null));
+        assertThrows(TournamentStateException.class, () -> entries.addTournamentBoardEntryByTd(td, 1,
                 new RawBoardEntry("pass", null, null, 0), meeting.ns().firstPlayer().id(), meeting.ew().firstPlayer().id()));
-        assertThrows(DomainValidationException.class, () -> tournaments.finishTournament(td));
+        assertThrows(TournamentStateException.class, () -> tournaments.finishTournament(td));
         assertEquals(1, entryRepository.findByTournamentId(tournamentId).size());
         assertEquals("4S", entryRepository.findByTournamentId(tournamentId).getFirst().contract());
     }
@@ -217,7 +220,7 @@ public class TournamentTests {
         assertTrue(tournaments.getAllPlayers(td).pairs().isEmpty());
         assertEquals(List.of(waiting), tournaments.removePlayer(td, waiting).stream().map(UserDto::id).toList());
         assertTrue(currentRepository.getTournamentIdByPlayer(waiting).isEmpty());
-        assertThrows(DomainValidationException.class, () -> tournaments.removePlayer(td, first));
+        assertThrows(TournamentParticipationException.class, () -> tournaments.removePlayer(td, first));
     }
 
     @Test

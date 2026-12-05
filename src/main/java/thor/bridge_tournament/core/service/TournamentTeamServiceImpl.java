@@ -10,7 +10,12 @@ import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.TeamTournamentCalculator;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.TeamMembershipException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
+import thor.bridge_tournament.core.exception.TournamentModeException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentParticipationException;
+import thor.bridge_tournament.core.exception.TournamentSelectionChangedException;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
@@ -43,7 +48,6 @@ import java.util.stream.Stream;
 
 @RequiredArgsConstructor
 public class TournamentTeamServiceImpl implements TournamentTeamService {
-    private static final String TEAM_UNAVAILABLE = "Командные операции доступны в турнире без движения с включённой поддержкой команд.";
     private final CurrentTournamentManager current;
     private final TournamentSettingsRepository settings;
     private final TournamentTeamRepository teams;
@@ -62,11 +66,11 @@ public class TournamentTeamServiceImpl implements TournamentTeamService {
         if (role == Role.DIRECTOR) {
             return new RegistrationOptions(tournamentId, null, participants);
         }
-        UUID ownPairId = pairOf(participants, userId).id();
+        UUID ownPairId = pairOf(participants, tournamentId, userId).id();
         Set<UUID> registered = teams.findByTournamentId(tournamentId).stream()
                 .flatMap(team -> Stream.of(team.firstPairId(), team.secondPairId())).collect(Collectors.toSet());
         if (registered.contains(ownPairId)) {
-            throw new DomainValidationException("Ваша пара уже состоит в команде.");
+            throw new TeamMembershipException(tournamentId, TeamMembershipException.Reason.ALREADY_REGISTERED);
         }
         return new RegistrationOptions(tournamentId, ownPairId, participants.stream()
                 .filter(pair -> !pair.id().equals(ownPairId) && !registered.contains(pair.id())).toList());
@@ -88,13 +92,13 @@ public class TournamentTeamServiceImpl implements TournamentTeamService {
                 throw new DomainValidationException("Обе пары должны участвовать в текущем турнире.");
             }
             if (role == Role.PLAYER && !containsPlayer(first, userId)) {
-                throw new DomainValidationException("Одна из пар должна быть вашей.");
+                throw new TournamentAccessException(tournamentId, TournamentAccessException.Reason.OWN_PAIR_REQUIRED);
             }
             List<Team> conflicts = teams.findByTournamentId(tournamentId).stream()
                     .filter(team -> team.contains(firstPairId) || team.contains(secondPairId)).toList();
             if (!conflicts.isEmpty()) {
                 if (role == Role.PLAYER) {
-                    throw new DomainValidationException("Одна из пар уже состоит в команде. Выберите свободную пару заново.");
+                    throw new TeamMembershipException(tournamentId, TeamMembershipException.Reason.PAIR_ALREADY_IN_TEAM);
                 }
                 Set<UUID> conflictsIds = conflicts.stream().map(Team::id).collect(Collectors.toSet());
                 if (!confirmedTeamIds.equals(conflictsIds)) {
@@ -113,9 +117,9 @@ public class TournamentTeamServiceImpl implements TournamentTeamService {
         return transactions.executeTransactional(() -> {
             Tournament tournament = lockCurrentTournament(playerId, Role.PLAYER, tournamentId);
             tournament.checkParticipantsCanBeChanged();
-            UUID pairId = pairOf(participants(tournamentId), playerId).id();
+            UUID pairId = pairOf(participants(tournamentId), tournamentId, playerId).id();
             Team team = teams.findByTournamentId(tournamentId).stream().filter(candidate -> candidate.contains(pairId))
-                    .findFirst().orElseThrow(() -> new DomainValidationException("Ваша пара не состоит в команде."));
+                    .findFirst().orElseThrow(() -> new TeamMembershipException(tournamentId, TeamMembershipException.Reason.PAIR_NOT_IN_TEAM));
             return removeTeam(tournamentId, team);
         });
     }
@@ -133,7 +137,7 @@ public class TournamentTeamServiceImpl implements TournamentTeamService {
             Tournament tournament = lockCurrentTournament(directorId, Role.DIRECTOR, tournamentId);
             tournament.checkParticipantsCanBeChanged();
             Team team = teams.findByTournamentId(tournamentId).stream().filter(candidate -> candidate.id().equals(teamId))
-                    .findFirst().orElseThrow(() -> new DomainValidationException("Выбранная команда уже распалась."));
+                    .findFirst().orElseThrow(() -> new TeamMembershipException(tournamentId, TeamMembershipException.Reason.TEAM_DISSOLVED));
             return removeTeam(tournamentId, team);
         });
     }
@@ -255,7 +259,7 @@ public class TournamentTeamServiceImpl implements TournamentTeamService {
 
     private void checkSelection(UUID expected, UUID selected) {
         if (!expected.equals(selected)) {
-            throw new DomainValidationException("Текущий турнир изменился. Вызовите команду заново.");
+            throw new TournamentSelectionChangedException(expected, selected);
         }
     }
 
@@ -275,8 +279,11 @@ public class TournamentTeamServiceImpl implements TournamentTeamService {
     }
 
     private void checkSupportsTeams(Tournament tournament) {
+        if (tournament.isWithMovement()) {
+            throw new TournamentModeException(tournament.getUuid(), TournamentModeException.Requirement.FREE_MOVEMENT);
+        }
         if (!supportsTeams(tournament)) {
-            throw new DomainValidationException(TEAM_UNAVAILABLE);
+            throw new TournamentModeException(tournament.getUuid(), TournamentModeException.Requirement.TEAMS_ENABLED);
         }
     }
 
@@ -284,9 +291,9 @@ public class TournamentTeamServiceImpl implements TournamentTeamService {
         return pairs.filterByIds(current.getTournamentRepository().getAllPairs(tournamentId));
     }
 
-    private PairDto pairOf(List<PairDto> participants, UUID userId) {
+    private PairDto pairOf(List<PairDto> participants, UUID tournamentId, UUID userId) {
         return participants.stream().filter(pair -> containsPlayer(pair, userId)).findFirst()
-                .orElseThrow(() -> new DomainValidationException("Вы не состоите в паре текущего турнира."));
+                .orElseThrow(() -> new TournamentParticipationException(tournamentId, TournamentParticipationException.Reason.PAIR_REQUIRED));
     }
 
     private boolean containsPlayer(PairDto pair, UUID userId) {

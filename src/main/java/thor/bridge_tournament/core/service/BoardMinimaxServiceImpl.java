@@ -3,8 +3,8 @@ package thor.bridge_tournament.core.service;
 import lombok.RequiredArgsConstructor;
 import thor.bridge_tournament.core.domain.BoardAccess;
 import thor.bridge_tournament.core.domain.board.Direction;
+import thor.bridge_tournament.core.exception.BoardDealStateException;
 import thor.bridge_tournament.core.exception.BoardNotFoundException;
-import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.dto.board.BoardAnalysisRequestDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.input.BoardMinimaxService;
@@ -42,7 +42,7 @@ public class BoardMinimaxServiceImpl implements BoardMinimaxService {
 
     private BoardAnalysisRequestDto request(UUID userId, UUID tournamentId, BoardDto board) {
         if (board.deal() == null || board.deal().hands().size() != Direction.values().length) {
-            throw new DomainValidationException("Для расчёта минимакса нужен полный расклад: заполните все четыре руки.");
+            throw new BoardDealStateException(board.id(), BoardDealStateException.Reason.COMPLETE_DEAL_REQUIRED);
         }
         return new BoardAnalysisRequestDto(tournamentId, board, userId);
     }

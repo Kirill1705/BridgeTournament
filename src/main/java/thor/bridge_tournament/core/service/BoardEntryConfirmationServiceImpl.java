@@ -7,9 +7,9 @@ import thor.bridge_tournament.core.domain.TournamentScoring;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 import thor.bridge_tournament.core.domain.board.BoardEntry;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
-import thor.bridge_tournament.core.exception.DomainValidationException;
-import thor.bridge_tournament.core.exception.DomainAccessDeniedException;
-import thor.bridge_tournament.core.exception.DomainConflictException;
+import thor.bridge_tournament.core.exception.BoardEntryStateException;
+import thor.bridge_tournament.core.exception.ResourceNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.mapping.BoardEntryMapper;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryConfirmationOutcome;
@@ -53,16 +53,16 @@ public class BoardEntryConfirmationServiceImpl implements BoardEntryConfirmation
             }
             BoardEntryDto entry = saved.get();
             if (!workflow.isOpponent(entry, userId)) {
-                throw new DomainAccessDeniedException("Подтверждать или отклонять этот результат могут только соперники автора");
+                throw new TournamentAccessException(tournament == null ? null : tournament.getUuid(), TournamentAccessException.Reason.OPPONENT_REQUIRED_FOR_CONFIRMATION);
             }
             if (revision != entry.revision()) {
-                throw new DomainConflictException("Результат уже изменён. Используйте кнопки из нового запроса");
+                throw new BoardEntryStateException(BoardEntryStateException.Reason.CONFIRMATION_STALE);
             }
             if (entry.status() == BoardEntryStatus.APPROVED) {
                 return BoardEntryConfirmationOutcome.ALREADY_PROCESSED;
             }
             if (tournament == null) {
-                throw new DomainValidationException("Турнир для подтверждения результата не найден");
+                throw new ResourceNotFoundException("Турнир для подтверждения результата не найден.");
             }
             tournament.checkEntryAllowed();
             if (!approve) {

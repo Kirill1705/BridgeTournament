@@ -1,6 +1,6 @@
 package thor.bridge_tournament.core.domain.card;
 
-import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.InvalidHandException;
 
 import java.util.HashSet;
 import java.util.List;
@@ -12,21 +12,21 @@ public record Hand(Set<Card> cards) {
 
     public Hand {
         if (cards == null || cards.size() != 13 || cards.stream().anyMatch(card -> card == null || card.nominal() == null || card.suit() == null)) {
-            throw new DomainValidationException("В каждой руке должно быть ровно 13 разных карт");
+            throw new InvalidHandException(InvalidHandException.Reason.CARD_COUNT);
         }
         cards = Set.copyOf(cards);
     }
 
     public static Hand fromPbn(String value) {
-        if (value == null) throw new DomainValidationException("Не указаны карты руки");
+        if (value == null) throw new InvalidHandException(InvalidHandException.Reason.MISSING);
         String[] suits = value.toUpperCase(Locale.ROOT).split("\\.", -1);
-        if (suits.length != 4) throw new DomainValidationException("Рука должна содержать четыре масти через точку: пики, червы, бубны, трефы");
+        if (suits.length != 4) throw new InvalidHandException(InvalidHandException.Reason.SUITS);
         var cards = new HashSet<Card>();
         for (int i = 0; i < suits.length; i++) {
             for (char rank : suits[i].toCharArray()) {
-                if ("AKQJT98765432".indexOf(rank) < 0) throw new DomainValidationException("Недопустимое обозначение карты: " + rank);
+                if ("AKQJT98765432".indexOf(rank) < 0) throw new InvalidHandException(InvalidHandException.Reason.INVALID_RANK, String.valueOf(rank));
                 var card = new Card(rank == 'T' ? CardNominal.TEN : CardNominal.fromName(String.valueOf(rank)), SUITS.get(i));
-                if (!cards.add(card)) throw new DomainValidationException("Карта повторяется в руке: " + card.toName());
+                if (!cards.add(card)) throw new InvalidHandException(InvalidHandException.Reason.DUPLICATE_CARD, card.toName());
             }
         }
         return new Hand(cards);

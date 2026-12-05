@@ -10,8 +10,8 @@ import thor.bridge_tournament.core.domain.tournament.PairWithResult;
 import thor.bridge_tournament.core.domain.tournament.MasterPointsCalculator;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.domain.tournament.CountType;
-import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentParticipationException;
 import thor.bridge_tournament.core.mapping.BoardEntryMapper;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.port.dto.tournament_result.PairTournamentResultDto;
@@ -126,7 +126,7 @@ public class TournamentResultServiceImpl implements TournamentResultService {
         List<PairDto> participants = participants(tournament);
         PairDto pair = participants.stream().filter(candidate -> candidate.firstPlayer().id().equals(playerId)
                 || candidate.secondPlayer().id().equals(playerId)).findFirst()
-                .orElseThrow(() -> new DomainValidationException("Игрок не состоит в паре выбранного турнира"));
+                .orElseThrow(() -> new TournamentParticipationException(tournament.getUuid(), TournamentParticipationException.Reason.PAIR_REQUIRED));
         CountType countType = tournament.getCountType();
         Map<BoardEntry, Double> results = calculate(tournament, countType);
         return personalResults(getResults(tournament, countType, results, participants), entryDtos(results), List.of(pair)).getFirst();

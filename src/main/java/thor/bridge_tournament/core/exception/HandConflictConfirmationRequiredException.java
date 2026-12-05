@@ -4,7 +4,7 @@ import lombok.Getter;
 import thor.bridge_tournament.core.port.dto.board.BoardHandConflictDto;
 
 @Getter
-public class HandConflictConfirmationRequiredException extends DomainValidationException {
+public class HandConflictConfirmationRequiredException extends DomainConflictException {
     private final BoardHandConflictDto conflict;
 
     public HandConflictConfirmationRequiredException(BoardHandConflictDto conflict) {

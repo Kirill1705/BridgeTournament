@@ -6,8 +6,9 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
-import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.DomainException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentStateException;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
@@ -73,8 +74,12 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
         }
         if (action == Action.CHANGE_PLAYER) {
             CurrentTournamentsDto.TournamentDetails current = tournaments.getCurrentTournaments(userId).directorTournament();
-            if (current == null || current.tournament().status() == TournamentStatus.FINISHED) {
-                throw new DomainValidationException("Заменять игроков можно только в своём незавершённом турнире.");
+            if (current == null) {
+                throw new TournamentNotFoundException(userId, TournamentNotFoundException.Role.DIRECTOR);
+            }
+            if (current.tournament().status() == TournamentStatus.FINISHED) {
+                throw new TournamentStateException(current.tournament().id(), current.tournament().status(),
+                        TournamentStateException.Operation.REPLACE_PLAYER);
             }
         }
         return Optional.of(new TournamentUserSelectionSession(tournaments, users, userId, update, client,
@@ -110,7 +115,7 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
                     case REMOVE_PLAYER -> removedUsers = tournaments.removePlayer(userId, first.id());
                     case CHANGE_PLAYER -> tournaments.changePlayer(userId, first.id(), data.getSelected().getLast().id());
                 }
-            } catch (DomainValidationException e) {
+            } catch (DomainException e) {
                 if (data.getAction() == Action.DIRECTOR) {
                     data.getSelected().clear();
                     updateState(new TournamentDirectorSelectionState(tournaments, users, userId));

@@ -14,6 +14,7 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.TournamentStateException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
@@ -27,6 +28,7 @@ import thor.bridge_tournament.core.port.input.TournamentTeamService;
 import thor.bridge_tournament.core.port.input.TournamentTeamService.Role;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
+import thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler;
 import thor.bridge_tournament.presentation.telegram.handler.*;
 import thor.bridge_tournament.presentation.telegram.handler.CommandHandler;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
@@ -102,10 +104,16 @@ public class TournamentReportsCommandsTests {
     @ParameterizedTest
     @ValueSource(strings = {"preliminaryresults", "finishtournament"})
     public void rejectedLifecycleOperationDoesNotSendSuccess(String command) {
-        var denied = new DomainValidationException("Недопустимое состояние");
+        boolean publish = command.equals("preliminaryresults");
+        TournamentStateException.Operation operation = publish ? TournamentStateException.Operation.PUBLISH_RESULTS
+                : TournamentStateException.Operation.FINISH;
+        TournamentStatus status = publish ? TournamentStatus.CREATED : TournamentStatus.STARTED;
+        TournamentStateException denied = new TournamentStateException(UUID.randomUUID(), status, operation);
         doThrow(denied).when(tournaments).setPreliminaryResultsStatus(author);
         doThrow(denied).when(tournaments).finishTournament(author);
-        assertSame(denied, assertThrows(DomainValidationException.class, () -> handler(command).handle(message("/" + command), client, author)));
+        assertSame(denied, assertThrows(TournamentStateException.class, () -> handler(command).handle(message("/" + command), client, author)));
+        assertEquals(publish ? "Сначала запустите турнир." : "Чтобы завершить турнир, сначала опубликуйте предварительные результаты.",
+                new ExceptionHandler().handle(denied));
         verifyNoInteractions(client, creator);
     }
 

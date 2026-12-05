@@ -14,7 +14,7 @@ public class MedianImpsCalculator implements BoardCalculator {
 
     public MedianImpsCalculator(double throwAway, ImpTranslationScale translationScale) {
         if (!Double.isFinite(throwAway) || throwAway < 0 || throwAway >= 0.5) {
-            throw new DomainValidationException("The value for ignoring unusual results should be between 0 and 0.5");
+            throw new DomainValidationException("Укажите долю исключаемых результатов от 0% до 50%, не включая 50%.");
         }
         this.throwAway = throwAway;
         this.translationScale = translationScale;

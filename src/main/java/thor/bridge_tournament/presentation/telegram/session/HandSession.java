@@ -11,7 +11,8 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKe
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.board.Direction;
-import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.DomainException;
+import thor.bridge_tournament.presentation.DomainErrorMessages;
 import thor.bridge_tournament.core.exception.HandConflictConfirmationRequiredException;
 import thor.bridge_tournament.core.exception.HandOverwriteConfirmationRequiredException;
 import thor.bridge_tournament.core.port.dto.board.BoardHandConflictDto;
@@ -241,9 +242,9 @@ public class HandSession implements UserSession {
             };
             log.info("Hand photo request_id={} dialogue_outcome={}", photo.requestId(), outcome);
             return saved;
-        } catch (DomainValidationException error) {
+        } catch (DomainException error) {
             log.info("Hand photo request_id={} dialogue_outcome=board_validation_rejected", photo.requestId());
-            TournamentMessages.send(client, chatId, "Рука не сохранена. " + error.getMessage());
+            TournamentMessages.send(client, chatId, "Рука не сохранена. " + DomainErrorMessages.describe(error));
             if (!photo.corrected()) sendHandPrompt(client);
             return false;
         }
@@ -335,8 +336,8 @@ public class HandSession implements UserSession {
         if (resolution == null) return false;
         try {
             return save(client, pendingConflict.hand(), new BoardHandConflictDto.Confirmation(pendingConflict.conflict(), resolution));
-        } catch (DomainValidationException error) {
-            TournamentMessages.send(client, chatId, "Рука не сохранена. " + error.getMessage());
+        } catch (DomainException error) {
+            TournamentMessages.send(client, chatId, "Рука не сохранена. " + DomainErrorMessages.describe(error));
             sendHandPrompt(client);
             return false;
         }

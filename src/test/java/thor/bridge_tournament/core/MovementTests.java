@@ -12,6 +12,7 @@ import thor.bridge_tournament.core.domain.movement.MovementBodyNode;
 import thor.bridge_tournament.core.domain.tournament.*;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.TournamentParticipationException;
 import thor.bridge_tournament.core.port.dto.movement.MovementDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.infrastructure.mapping.MovementMapper;
@@ -130,7 +131,7 @@ public class MovementTests {
     @Test
     public void cannotScheduleOneRealPairOrCreateEmptyBoardSets() {
         var movement = new Movement(MovementType.HOWELL, 2, 1, List.of(new MovementBodyNode(1, 2, 1, 1, 0)));
-        assertThrows(DomainValidationException.class, () -> movement.scheduleTournament(
+        assertThrows(TournamentParticipationException.class, () -> movement.scheduleTournament(
                 new AverageBoardSelector(List.of(1), 1), pairs(1), UUID.randomUUID()));
         assertThrows(DomainValidationException.class, () -> new AverageBoardSelector(List.of(1), 2));
     }

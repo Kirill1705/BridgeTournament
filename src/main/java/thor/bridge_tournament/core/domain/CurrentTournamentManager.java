@@ -22,7 +22,7 @@ public class CurrentTournamentManager {
     public Tournament getByTd(UUID userId) {
         Optional<UUID> tournamentId = currentTournamentRepository.getTournamentIdByTd(userId);
         if (tournamentId.isEmpty()) {
-            throw new TournamentNotFoundException(userId);
+            throw new TournamentNotFoundException(userId, TournamentNotFoundException.Role.DIRECTOR);
         }
         return TournamentMapper.fromDto(tournamentRepository.getById(tournamentId.get()));
     }
@@ -30,7 +30,7 @@ public class CurrentTournamentManager {
     public Tournament getByPlayerId(UUID userId) {
         Optional<UUID> tournamentId = currentTournamentRepository.getTournamentIdByPlayer(userId);
         if (tournamentId.isEmpty()) {
-            throw new TournamentNotFoundException(userId);
+            throw new TournamentNotFoundException(userId, TournamentNotFoundException.Role.PLAYER);
         }
         return TournamentMapper.fromDto(tournamentRepository.getById(tournamentId.get()));
     }

@@ -8,6 +8,9 @@ import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
+import thor.bridge_tournament.core.exception.TournamentModeException;
+import thor.bridge_tournament.core.exception.TournamentStateException;
 
 import java.util.Set;
 import java.util.UUID;
@@ -24,8 +27,8 @@ public class TournamentStatusTests {
         assertFalse(tournament.isWithMovement());
         assertNull(tournament.getBoards());
         assertNull(tournament.getRounds());
-        assertThrows(DomainValidationException.class, tournament::getPossibleRoundsQuantity);
-        assertThrows(DomainValidationException.class, () -> tournament.generateBoards(Set.of()));
+        assertThrows(TournamentModeException.class, tournament::getPossibleRoundsQuantity);
+        assertThrows(TournamentModeException.class, () -> tournament.generateBoards(Set.of()));
         assertThrows(DomainValidationException.class, () -> new Tournament(director, null, null, CountType.MP, "Moving", true));
     }
 
@@ -51,7 +54,7 @@ public class TournamentStatusTests {
     })
     public void repeatedSkippedAndBackwardTransitionsDoNotChangeState(TournamentStatus from, TournamentStatus target) {
         Tournament tournament = tournament(from);
-        assertThrows(DomainValidationException.class, () -> {
+        assertThrows(TournamentStateException.class, () -> {
             switch (target) {
                 case STARTED -> tournament.start();
                 case PRELIMINARY_RESULTS -> tournament.setPreliminaryResultsStatus();
@@ -68,7 +71,7 @@ public class TournamentStatusTests {
         Tournament tournament = tournament(status);
         assertDoesNotThrow(() -> tournament.checkResultsAvailable(director));
         if (status == TournamentStatus.CREATED || status == TournamentStatus.STARTED) {
-            assertThrows(DomainValidationException.class, () -> tournament.checkResultsAvailable(player));
+            assertThrows(TournamentAccessException.class, () -> tournament.checkResultsAvailable(player));
         } else {
             assertDoesNotThrow(() -> tournament.checkResultsAvailable(player));
         }
@@ -81,10 +84,10 @@ public class TournamentStatusTests {
         if (status == TournamentStatus.STARTED || status == TournamentStatus.PRELIMINARY_RESULTS) {
             assertDoesNotThrow(tournament::checkEntryAllowed);
         } else {
-            assertThrows(DomainValidationException.class, tournament::checkEntryAllowed);
+            assertThrows(TournamentStateException.class, tournament::checkEntryAllowed);
         }
         if (status == TournamentStatus.PRELIMINARY_RESULTS || status == TournamentStatus.FINISHED) assertDoesNotThrow(tournament::checkPersonalResultsAvailable);
-        else assertThrows(DomainValidationException.class, tournament::checkPersonalResultsAvailable);
+        else assertThrows(TournamentAccessException.class, tournament::checkPersonalResultsAvailable);
     }
 
     @ParameterizedTest
@@ -93,10 +96,10 @@ public class TournamentStatusTests {
     public void directorEditingAndSelfRegistrationHaveSeparateRestrictions(TournamentStatus status, boolean moving, boolean canJoin) {
         var tournament = new Tournament(director, 8, 4, "Club", UUID.randomUUID(), new java.util.HashSet<>(Set.of(director)), CountType.MP, status, moving);
         if (canJoin) assertDoesNotThrow(tournament::checkPlayersCanBeAdded);
-        else assertThrows(DomainValidationException.class, tournament::checkPlayersCanBeAdded);
+        else assertThrows(TournamentStateException.class, tournament::checkPlayersCanBeAdded);
         if (status == TournamentStatus.FINISHED) {
-            assertThrows(DomainValidationException.class, tournament::checkParticipantsCanBeChanged);
-            assertThrows(DomainValidationException.class, () -> tournament.addTd(player));
+            assertThrows(TournamentStateException.class, tournament::checkParticipantsCanBeChanged);
+            assertThrows(TournamentStateException.class, () -> tournament.addTd(player));
         } else {
             assertDoesNotThrow(tournament::checkParticipantsCanBeChanged);
             assertDoesNotThrow(() -> tournament.addTd(player));
@@ -109,7 +112,7 @@ public class TournamentStatusTests {
     public void leavingDependsOnStatusAndMovement(TournamentStatus status, boolean moving, boolean allowed) {
         var tournament = new Tournament(director, 8, 4, "Club", UUID.randomUUID(), Set.of(director), CountType.MP, status, moving);
         if (allowed) assertDoesNotThrow(tournament::checkPlayerCanLeave);
-        else assertThrows(DomainValidationException.class, tournament::checkPlayerCanLeave);
+        else assertThrows(TournamentStateException.class, tournament::checkPlayerCanLeave);
     }
 
     private Tournament tournament(TournamentStatus status) {
@@ -122,6 +125,7 @@ public class TournamentStatusTests {
     public void withdrawalIsLimitedToStartedOrPreliminaryMovingTournaments(TournamentStatus status, boolean moving, boolean allowed) {
         var tournament = new Tournament(director, 4, 2, "Турнир", UUID.randomUUID(), Set.of(director), CountType.MP, status, moving);
         if (allowed) assertDoesNotThrow(tournament::checkBoardCanBeWithdrawn);
-        else assertThrows(DomainValidationException.class, tournament::checkBoardCanBeWithdrawn);
+        else if (moving) assertThrows(TournamentStateException.class, tournament::checkBoardCanBeWithdrawn);
+        else assertThrows(TournamentModeException.class, tournament::checkBoardCanBeWithdrawn);
     }
 }

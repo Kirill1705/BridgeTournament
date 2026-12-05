@@ -7,7 +7,9 @@ import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.core.domain.settings.TournamentSettings;
 import thor.bridge_tournament.core.domain.tournament.CountType;
-import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
+import thor.bridge_tournament.core.exception.TournamentNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentSelectionChangedException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentReportDto;
@@ -60,7 +62,7 @@ public class TournamentSettingsTests {
         assertEquals(CountType.MP.name(), current.getTournamentRepository().getById(tournament).countType());
         assertEquals("number", jdbc.queryForObject("SELECT jsonb_typeof(value) FROM tournament_settings WHERE tournament_id = ?",
                 String.class, tournament));
-        assertThrows(DomainValidationException.class, () -> settings.editSettings(player));
+        assertThrows(TournamentNotFoundException.class, () -> settings.editSettings(player));
     }
 
     @Test
@@ -74,9 +76,9 @@ public class TournamentSettingsTests {
         SettingsEditor previous = settings.editSettings(judge);
         current.getCurrentTournamentRepository().switchTd(next, judge);
 
-        assertThrows(DomainValidationException.class, () -> settings.editSettings(judge));
-        assertThrows(DomainValidationException.class, () -> previous.getSetting(TRIM));
-        assertThrows(DomainValidationException.class, () -> previous.setSetting(TRIM, "20"));
+        assertThrows(TournamentAccessException.class, () -> settings.editSettings(judge));
+        assertThrows(TournamentSelectionChangedException.class, () -> previous.getSetting(TRIM));
+        assertThrows(TournamentSelectionChangedException.class, () -> previous.setSetting(TRIM, "20"));
         assertEquals(0.1, settings.editSettings(oldOwner).getSetting(TRIM).value());
         assertEquals(0.1, settings.editSettings(newOwner).getSetting(TRIM).value());
     }

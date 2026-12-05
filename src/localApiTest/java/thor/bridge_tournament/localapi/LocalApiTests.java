@@ -103,7 +103,10 @@ public class LocalApiTests {
         addPair(judge, PLAYER, PARTNER);
         addPair(judge, OTHER_FIRST, OTHER_SECOND);
         assertProblem(403, get(CURRENT + "/results", PLAYER_LOGIN));
-        assertProblem(422, get(PLAYER_TEAM + "/registration-options", PLAYER_LOGIN));
+        assertProblem(409, get(PLAYER_TEAM + "/registration-options", PLAYER_LOGIN));
+        JsonNode earlyFinish = expect(409, send("POST", DIRECTOR + "/finish", JUDGE_LOGIN, null, judge));
+        assertEquals("Сначала запустите турнир, затем опубликуйте предварительные результаты.",
+                earlyFinish.path("detail").asText());
         expect(204, send("PUT", DIRECTOR + "/settings/TEAMS_ENABLED", JUDGE_LOGIN, "{\"value\":\"true\"}", judge));
 
         JsonNode options = expect(200, get(PLAYER_TEAM + "/registration-options", PLAYER_LOGIN));

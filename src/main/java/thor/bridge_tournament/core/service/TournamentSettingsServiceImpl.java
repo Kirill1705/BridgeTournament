@@ -7,8 +7,7 @@ import thor.bridge_tournament.core.domain.settings.TournamentSettings;
 import thor.bridge_tournament.core.domain.settings.UserSetting;
 import thor.bridge_tournament.core.domain.settings.UserSettingsRegistry;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
-import thor.bridge_tournament.core.exception.DomainValidationException;
-import thor.bridge_tournament.core.exception.TournamentNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentSelectionChangedException;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.port.dto.UserSettingDto;
 import thor.bridge_tournament.core.port.input.SettingsEditor;
@@ -29,12 +28,12 @@ public class TournamentSettingsServiceImpl implements TournamentSettingsService 
 
     @Override
     public SettingsEditor editSettings(UUID directorId) {
-        Tournament tournament = currentDirectorTournament(directorId);
+        Tournament tournament = current.getByTd(directorId);
         tournament.checkDirector(directorId);
         UUID tournamentId = tournament.getUuid();
         return new SettingsEditor(registry.getSettings(),
                 key -> {
-                    Tournament selected = currentDirectorTournament(directorId);
+                    Tournament selected = current.getByTd(directorId);
                     checkSelection(selected.getUuid(), tournamentId);
                     selected.checkDirector(directorId);
                     return getValue(tournamentId, registry.get(SettingKey.fromString(key)));
@@ -48,17 +47,9 @@ public class TournamentSettingsServiceImpl implements TournamentSettingsService 
                 }));
     }
 
-    private Tournament currentDirectorTournament(UUID directorId) {
-        try {
-            return current.getByTd(directorId);
-        } catch (TournamentNotFoundException e) {
-            throw new DomainValidationException("У вас нет текущего турнира, в котором вы судья.");
-        }
-    }
-
     private void checkSelection(UUID selected, UUID expected) {
         if (!expected.equals(selected)) {
-            throw new DomainValidationException("Текущий судейский турнир изменился. Вызовите команду настроек заново.");
+            throw new TournamentSelectionChangedException(expected, selected);
         }
     }
 

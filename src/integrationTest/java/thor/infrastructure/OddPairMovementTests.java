@@ -17,10 +17,14 @@ import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 import thor.bridge_tournament.core.domain.settings.SettingKey;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
-import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.BoardEntryStateException;
 import thor.bridge_tournament.core.exception.BoardWithdrawalConfirmationRequiredException;
+import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.MovementNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentParticipationException;
+import thor.bridge_tournament.core.exception.TournamentStateException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryConfirmationOutcome;
@@ -85,7 +89,7 @@ public class OddPairMovementTests {
         var played = new LinkedHashMap<PlayedBoard, UUID>();
         cards.keySet().forEach(player -> {
             settings.setSetting(player, SettingKey.REQUEST_RESULT_CONFIRMATION.name(), "true");
-            assertThrows(DomainValidationException.class, () -> movements.getMovementNextRound(player));
+            assertThrows(TournamentStateException.class, () -> movements.getMovementNextRound(player));
         });
         boards.addBoard(999); // Board IDs must not be mistaken for board numbers.
         long usersBefore = count("users");
@@ -102,8 +106,8 @@ public class OddPairMovementTests {
         assertTrue(cards.values().stream().anyMatch(card -> card.subList(1, rounds - 1).stream().anyMatch(PairMovementEntryDto::isRest)));
         assertProgress(cards, played);
         cards.keySet().forEach(player -> {
-            assertThrows(DomainValidationException.class, () -> results.getResults(player));
-            assertThrows(DomainValidationException.class, () -> results.getProtocols(player));
+            assertThrows(TournamentAccessException.class, () -> results.getResults(player));
+            assertThrows(TournamentAccessException.class, () -> results.getProtocols(player));
         });
         var raw = new RawBoardEntry("4S", "N", "cK", 0);
         for (TournamentNode game : games) {
@@ -162,9 +166,9 @@ public class OddPairMovementTests {
                 && rank.points() == (countType.equals("MP") ? 50d : 0d)));
         assertPublishedReports(td, cards.keySet());
         for (UUID player : cards.keySet()) {
-            assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(player, 1, raw, null));
+            assertThrows(TournamentStateException.class, () -> entries.addTournamentBoardEntryForPlayer(player, 1, raw, null));
         }
-        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryByTd(td, 1, raw,
+        assertThrows(TournamentStateException.class, () -> entries.addTournamentBoardEntryByTd(td, 1, raw,
                 pairs.getFirst().firstPlayer().id(), pairs.getLast().firstPlayer().id()));
         assertReports(td, boardCount, played);
     }
@@ -176,7 +180,7 @@ public class OddPairMovementTests {
                     row.boards().stream().filter(board -> !played.containsKey(new PlayedBoard(row.round(), row.table(), board))).toList()))
                     .filter(next -> !next.dealsNotPlayed().isEmpty()).findFirst();
             if (expected.isPresent()) assertEquals(expected.get(), movements.getMovementNextRound(player), "Incorrect next round for " + player);
-            else assertThrows(DomainValidationException.class, () -> movements.getMovementNextRound(player));
+            else assertThrows(BoardEntryStateException.class, () -> movements.getMovementNextRound(player));
         });
     }
 
@@ -240,7 +244,7 @@ public class OddPairMovementTests {
         PairBoardResult saved = draft ? entries.addTournamentBoardEntryForPlayer(writer, 1, raw, null)
                 : entries.addTournamentBoardEntryByTd(td, 1, raw, writer, opponent);
         assertEquals(draft ? BoardEntryStatus.DRAFT : BoardEntryStatus.APPROVED, saved.status());
-        assertThrows(DomainValidationException.class, () -> movements.withdrawBoard(td, user(), 2));
+        assertThrows(BoardEntryStateException.class, () -> movements.withdrawBoard(td, user(), 2));
         assertThrows(TournamentNotFoundException.class, () -> movements.withdrawBoard(writer, writer, 2));
 
         assertFalse(movements.withdrawBoard(td, writer, 2));
@@ -276,8 +280,8 @@ public class OddPairMovementTests {
         assertEquals(List.of(3), movements.getMovementNextRound(writer).dealsNotPlayed());
         assertEquals(List.of(2, 3), movements.getMovementCard(writer).stream()
                 .filter(row -> row.round() == first.round()).findFirst().orElseThrow().boards());
-        assertThrows(DomainValidationException.class, () -> movements.withdrawBoard(td, writer, 1));
-        assertThrows(DomainValidationException.class, () -> entries.addTournamentBoardEntryForPlayer(writer, 1, raw, null));
+        assertThrows(BoardEntryStateException.class, () -> movements.withdrawBoard(td, writer, 1));
+        assertThrows(BoardEntryStateException.class, () -> entries.addTournamentBoardEntryForPlayer(writer, 1, raw, null));
 
         for (TournamentNode game : games) {
             for (int board : game.boards()) {
@@ -293,7 +297,7 @@ public class OddPairMovementTests {
         for (PairDto pair : pairs) {
             for (UserDto player : List.of(pair.firstPlayer(), pair.secondPlayer())) {
                 if (!affected.contains(player.id())) {
-                    assertThrows(DomainValidationException.class, () -> movements.getMovementNextRound(player.id()));
+                    assertThrows(BoardEntryStateException.class, () -> movements.getMovementNextRound(player.id()));
                     continue;
                 }
                 PairMovementNextRoundInfo next = movements.getMovementNextRound(player.id());
@@ -313,10 +317,10 @@ public class OddPairMovementTests {
             assertEquals(List.of(2), movements.getMovementNextRound(writer).dealsNotPlayed());
             approvals.confirm(opponent, replay.entryId(), replay.revision());
         }
-        affected.forEach(player -> assertThrows(DomainValidationException.class, () -> movements.getMovementNextRound(player)));
+        affected.forEach(player -> assertThrows(BoardEntryStateException.class, () -> movements.getMovementNextRound(player)));
         tournaments.finishTournament(td);
-        assertThrows(DomainValidationException.class, () -> movements.getPairsForWithdrawal(td));
-        assertThrows(DomainValidationException.class, () -> movements.withdrawBoard(td, writer, 3));
+        assertThrows(TournamentStateException.class, () -> movements.getPairsForWithdrawal(td));
+        assertThrows(TournamentStateException.class, () -> movements.withdrawBoard(td, writer, 3));
     }
 
     @ParameterizedTest
@@ -333,7 +337,7 @@ public class OddPairMovementTests {
             tournaments.addPlayer(td, player);
         }
         long pairsBefore = count("pairs");
-        if (waitingCount == 1) assertThrows(DomainValidationException.class, () -> tournaments.startTournament(td));
+        if (waitingCount == 1) assertThrows(TournamentParticipationException.class, () -> tournaments.startTournament(td));
         else assertThrows(MovementNotFoundException.class, () -> tournaments.startTournament(td));
         assertEquals(TournamentStatus.CREATED, current.getByTd(td).getStatus());
         assertEquals(pairsBefore, count("pairs"));

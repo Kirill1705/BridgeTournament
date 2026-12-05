@@ -6,9 +6,10 @@ import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.BoardCalculator;
-import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.BoardEntryStateException;
 import thor.bridge_tournament.core.exception.DomainConflictException;
-import thor.bridge_tournament.core.exception.ResourceNotFoundException;
+import thor.bridge_tournament.core.exception.LastBoardEntryNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentParticipationException;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryEditDto;
@@ -46,7 +47,7 @@ public class BoardEntryEditServiceImpl implements BoardEntryEditService {
             Tournament tournament = lockTournament(entryId);
             if (tournament == null) {
                 Integer boardId = manager.getBoardEntryRepository().findBoardId(entryId)
-                        .orElseThrow(() -> new DomainValidationException("Последний результат удалён или отклонён. Введите его заново."));
+                        .orElseThrow(() -> new LastBoardEntryNotFoundException(true));
                 // Same order as ordinary standalone input: advisory lock, then entry lock.
                 manager.getBoardEntryRepository().lockStandalone(userId, boardId);
             }
@@ -70,7 +71,7 @@ public class BoardEntryEditServiceImpl implements BoardEntryEditService {
 
     private LastBoardEntryDto lastSubmission(UUID userId) {
         return manager.getBoardEntryRepository().findLastSubmission(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Нет последнего ввода для исправления. Сохраните результат сдачи после обновления бота."));
+                .orElseThrow(() -> new LastBoardEntryNotFoundException(false));
     }
 
     private Tournament lockTournament(UUID entryId) {
@@ -81,7 +82,7 @@ public class BoardEntryEditServiceImpl implements BoardEntryEditService {
 
     private BoardEntryDto loadEntry(UUID userId, LastBoardEntryDto last, Tournament tournament) {
         BoardEntryDto entry = manager.getBoardEntryRepository().findByIdForUpdate(last.entryId())
-                .orElseThrow(() -> new DomainValidationException("Последний результат удалён или отклонён. Введите его заново."));
+                .orElseThrow(() -> new LastBoardEntryNotFoundException(true));
         if (!entry.writer().id().equals(userId) || entry.revision() != last.revision()) {
             throw changed();
         }
@@ -92,9 +93,9 @@ public class BoardEntryEditServiceImpl implements BoardEntryEditService {
             } else {
                 PairDto pair = java.util.stream.Stream.of(entry.ns(), entry.ew()).filter(candidate ->
                         candidate.firstPlayer().id().equals(userId) || candidate.secondPlayer().id().equals(userId))
-                        .findFirst().orElseThrow(() -> new DomainValidationException("Вы больше не участвуете в этой встрече"));
+                        .findFirst().orElseThrow(() -> new TournamentParticipationException(tournament.getUuid(), TournamentParticipationException.Reason.PLAYER_NOT_PARTICIPATING));
                 if (!manager.getCurrentTournamentManager().getTournamentRepository().getAllPairs(tournament.getUuid()).contains(pair.id())) {
-                    throw new DomainValidationException("Ваша пара больше не участвует в этом турнире");
+                    throw new TournamentParticipationException(tournament.getUuid(), TournamentParticipationException.Reason.PAIR_REMOVED);
                 }
             }
         }
@@ -102,6 +103,6 @@ public class BoardEntryEditServiceImpl implements BoardEntryEditService {
     }
 
     private DomainConflictException changed() {
-        return new DomainConflictException("Последний результат уже изменён. Вызовите /fix заново.");
+        return new BoardEntryStateException(BoardEntryStateException.Reason.LAST_ENTRY_CHANGED);
     }
 }

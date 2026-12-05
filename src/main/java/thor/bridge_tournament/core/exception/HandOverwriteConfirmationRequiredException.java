@@ -3,7 +3,7 @@ package thor.bridge_tournament.core.exception;
 import lombok.Getter;
 
 @Getter
-public class HandOverwriteConfirmationRequiredException extends DomainValidationException {
+public class HandOverwriteConfirmationRequiredException extends DomainConflictException {
     private final String previousHand;
 
     public HandOverwriteConfirmationRequiredException(String previousHand) {

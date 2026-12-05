@@ -12,8 +12,9 @@ import thor.bridge_tournament.core.domain.settings.TournamentSettings;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
+import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
-import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.TournamentParticipationException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
@@ -83,9 +84,9 @@ public class TournamentResultServiceTests {
     public void staleDirectorPointerDoesNotBypassSelectedTournamentsReadRestriction() {
         when(current.getByPlayerId(playerId)).thenThrow(new TournamentNotFoundException(playerId));
         when(current.getByTd(playerId)).thenReturn(tournament("IMP", TournamentStatus.STARTED, Set.of(UUID.randomUUID())));
-        assertThrows(DomainValidationException.class, () -> service.getProtocols(playerId));
-        assertThrows(DomainValidationException.class, () -> service.getResults(playerId));
-        assertThrows(DomainValidationException.class, () -> service.getReport(playerId, Optional.of(CountType.MP)));
+        assertThrows(TournamentAccessException.class, () -> service.getProtocols(playerId));
+        assertThrows(TournamentAccessException.class, () -> service.getResults(playerId));
+        assertThrows(TournamentAccessException.class, () -> service.getReport(playerId, Optional.of(CountType.MP)));
         verifyNoInteractions(entries, boards);
     }
 
@@ -93,8 +94,8 @@ public class TournamentResultServiceTests {
     @EnumSource(value = TournamentStatus.class, names = {"CREATED", "STARTED"})
     public void reportRemainsUnavailableToPlayersBeforePublicationRegardlessOfScoring(TournamentStatus status) {
         when(current.getByPlayerId(playerId)).thenReturn(tournament("IMP", status, Set.of()));
-        assertThrows(DomainValidationException.class, () -> service.getReport(playerId, Optional.empty()));
-        assertThrows(DomainValidationException.class, () -> service.getReport(playerId, Optional.of(CountType.MP)));
+        assertThrows(TournamentAccessException.class, () -> service.getReport(playerId, Optional.empty()));
+        assertThrows(TournamentAccessException.class, () -> service.getReport(playerId, Optional.of(CountType.MP)));
         verifyNoInteractions(entries, boards, pairs);
     }
 
@@ -184,14 +185,14 @@ public class TournamentResultServiceTests {
         when(tournaments.getAllPairs(tournamentId)).thenReturn(List.of(pair.id()));
         when(pairs.filterByIds(List.of(pair.id()))).thenReturn(List.of(pair));
         if (status == TournamentStatus.PRELIMINARY_RESULTS || status == TournamentStatus.FINISHED) assertTrue(service.getPersonalResults(playerId).boards().isEmpty());
-        else assertThrows(DomainValidationException.class, () -> service.getPersonalResults(playerId));
+        else assertThrows(TournamentAccessException.class, () -> service.getPersonalResults(playerId));
         PersonalTournamentResultsDto report = service.getPersonalResultsByTd(playerId, pair.secondPlayer().id());
         assertEquals(pair, report.pair());
         assertTrue(report.boards().isEmpty());
         assertNull(report.result());
-        assertThrows(DomainValidationException.class, () -> service.getPersonalResultsByTd(playerId, UUID.randomUUID()));
+        assertThrows(TournamentParticipationException.class, () -> service.getPersonalResultsByTd(playerId, UUID.randomUUID()));
         when(current.getByTd(playerId)).thenReturn(tournament("MP", status, Set.of(UUID.randomUUID())));
-        assertThrows(DomainValidationException.class, () -> service.getPersonalResultsByTd(playerId, pair.firstPlayer().id()));
+        assertThrows(TournamentAccessException.class, () -> service.getPersonalResultsByTd(playerId, pair.firstPlayer().id()));
         verify(current, never()).getByPlayerId(pair.secondPlayer().id());
     }
 

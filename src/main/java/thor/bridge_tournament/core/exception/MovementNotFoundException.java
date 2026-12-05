@@ -3,7 +3,7 @@ package thor.bridge_tournament.core.exception;
 import lombok.Getter;
 
 @Getter
-public class MovementNotFoundException extends RuntimeException {
+public class MovementNotFoundException extends DomainConflictException {
     private final int pairsCount;
 
     public MovementNotFoundException(int pairsCount) {
