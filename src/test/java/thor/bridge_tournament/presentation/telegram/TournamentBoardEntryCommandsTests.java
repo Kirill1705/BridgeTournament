@@ -84,7 +84,7 @@ public class TournamentBoardEntryCommandsTests {
         var pair = new PairDto(UUID.randomUUID(), new UserDto(UUID.randomUUID(), null, "Анна", "Иванова", 5d),
                 new UserDto(UUID.randomUUID(), null, "Пётр", "Петров", 5d));
         when(movements.getMovementNextRound(playerId)).thenReturn(new PairMovementNextRoundInfo(null, List.of(7),
-                List.of(new PairMovementEntryDto(1, pair, 2, List.of(7)))));
+                List.of(new PairMovementEntryDto(1, pair, 2, List.of(7), PairSide.NS))));
         UserSession session = startSession();
         assertTrue(lastEditorMessage().text().contains("снятую сдачу"));
         assertFalse(session.handleMessage(message("8"), client));
@@ -105,7 +105,7 @@ public class TournamentBoardEntryCommandsTests {
         assertTrue(buttons().stream().anyMatch(value -> value.endsWith(":board:8")));
         assertFalse(session.handleMessage(callback(seven.replace(":board:7", ":board:9")), client));
         when(movements.getMovementNextRound(playerId)).thenReturn(new PairMovementNextRoundInfo(
-                new PairMovementEntryDto(2, null, 3, List.of(7, 8)), List.of(8)));
+                new PairMovementEntryDto(2, null, 3, List.of(7, 8), PairSide.NS), List.of(8)));
         assertFalse(session.handleMessage(callback(seven), client));
         assertFalse(buttons().stream().anyMatch(value -> value.endsWith(":board:7")));
         assertFalse(session.handleMessage(callback(TournamentCommandsTests.selectionButton(client, ":board:8")), client));
@@ -135,7 +135,7 @@ public class TournamentBoardEntryCommandsTests {
                 .thenReturn(Optional.of(playerId));
         when(tournaments.getBoardEntryContext(playerId)).thenReturn(new TournamentEntryContextDto(true, List.of()));
         when(movements.getMovementNextRound(playerId)).thenReturn(new PairMovementNextRoundInfo(
-                new PairMovementEntryDto(2, null, 3, List.of(7, 8)), List.of(7, 8)));
+                new PairMovementEntryDto(2, null, 3, List.of(7, 8), PairSide.NS), List.of(7, 8)));
         when(protocols.create(anyMap(), anyString())).thenAnswer(invocation ->
                 Files.createTempFile(tempDir, "protocol-", ".html").toFile());
         when(entries.addTournamentBoardEntryForPlayer(eq(playerId), eq(7), any(), isNull()))

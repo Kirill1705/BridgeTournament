@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
+import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
@@ -75,6 +76,8 @@ public class MovementCardByTdTests {
         assertEquals(List.of(3, 4), card.getLast().boards());
         assertEquals(northSouth ? ew : ns, card.getFirst().opponents());
         assertEquals(otherOpponents, card.getLast().opponents());
+        assertEquals(northSouth ? PairSide.NS : PairSide.EW, card.getFirst().pairSide());
+        assertEquals(northSouth ? PairSide.EW : PairSide.NS, card.getLast().pairSide());
         verify(current).getByTd(tdId);
         verify(current, never()).getByPlayerId(any());
         verify(nodes).getAllMovementsForPlayer(playerId, tournamentId);
@@ -92,7 +95,7 @@ public class MovementCardByTdTests {
         assertEquals(List.of(1, 2, 3, 4, 5), card.stream().map(row -> row.round()).toList());
         assertEquals(List.of(1, 3, 5), card.stream().filter(row -> row.isRest()).map(row -> row.round()).toList());
         assertTrue(card.stream().filter(row -> row.isRest()).allMatch(row -> row.opponents() == null
-                && row.table() == null && row.boards().isEmpty()));
+                && row.table() == null && row.boards().isEmpty() && row.pairSide() == null));
         verify(nodes, times(1)).getRoundsCount(tournamentId);
     }
 
