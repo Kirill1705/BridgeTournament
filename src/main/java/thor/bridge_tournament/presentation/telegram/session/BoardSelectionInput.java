@@ -9,6 +9,7 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKe
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.board.BoardHandContextDto;
+import thor.bridge_tournament.core.port.input.BoardDealService;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 
 import java.util.Optional;
@@ -74,13 +75,18 @@ public class BoardSelectionInput {
     }
 
     public Optional<Selection> handle(Update update, TelegramClient client) throws TelegramApiException {
+        return handle(update, client, this::sendPrompt);
+    }
+
+    public Optional<Selection> handle(Update update, TelegramClient client, NumberPrompt numberPrompt) throws TelegramApiException {
         if (update.hasCallbackQuery()) {
             client.execute(AnswerCallbackQuery.builder().callbackQueryId(update.getCallbackQuery().getId()).build());
             String action = update.getCallbackQuery().getData();
             if (choosing && (idButton.equals(action) || numberButton.equals(action))) {
                 choosing = false;
                 byId = idButton.equals(action);
-                sendPrompt(client);
+                if (byId) sendPrompt(client);
+                else numberPrompt.send(client);
             } else if (numberButton == null && !byId && idButton != null && idButton.equals(action)) {
                 byId = true;
                 sendPrompt(client);
@@ -101,6 +107,25 @@ public class BoardSelectionInput {
                     : "Введите положительный целый номер сдачи.");
             return Optional.empty();
         }
+    }
+
+    public static Optional<UserSession> openForCurrentTournament(BoardDealService deals, UUID userId, Update update,
+                                                                 TelegramClient client, BoardSession next) throws TelegramApiException {
+        return TournamentChoiceInput.open(deals.getTournamentChoices(userId), update, client, (choice, activeClient) -> {
+            BoardHandContextDto context = choice.map(tournament -> new BoardHandContextDto(tournament.id(), tournament.name(), false))
+                    .orElseGet(() -> deals.getHandContext(userId));
+            return next.open(context, activeClient);
+        });
+    }
+
+    @FunctionalInterface
+    public interface NumberPrompt {
+        void send(TelegramClient client) throws TelegramApiException;
+    }
+
+    @FunctionalInterface
+    public interface BoardSession {
+        UserSession open(BoardHandContextDto context, TelegramClient client) throws TelegramApiException;
     }
 
     public record Selection(int value, boolean byId) {

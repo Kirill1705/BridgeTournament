@@ -26,6 +26,7 @@ import thor.bridge_tournament.core.port.dto.board.BoardHandConflictDto;
 import thor.bridge_tournament.core.port.dto.board.BoardHandContextDto;
 import thor.bridge_tournament.core.port.dto.board.BoardHandResultDto;
 import thor.bridge_tournament.core.port.dto.board.DealDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentChoiceDto;
 import thor.bridge_tournament.core.port.input.BoardDealService;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.core.port.output.HandPhotoArchive;
@@ -508,8 +509,50 @@ public class HandCommandsTests {
         assertTrue(session.handleMessage(message("47"), client));
         assertTrue(lastMessage().getText().contains("Расклад и минимакс"));
         if (byId) verify(service).clearDealById(user, 47);
-        else verify(service).clearDealByNumber(user, 47);
+        else {
+            verify(service).getTournamentChoices(user);
+            verify(service).clearDealByNumber(user, 47);
+        }
         verifyNoMoreInteractions(service);
+    }
+
+    @Test
+    public void clearDealAsksForTheTournamentOnlyAfterChoosingSearchByNumber() throws Exception {
+        UUID directorTournament = UUID.randomUUID();
+        when(service.getTournamentChoices(user)).thenReturn(List.of(new TournamentChoiceDto(tournament, "Клуб", false),
+                new TournamentChoiceDto(directorTournament, "Кубок", true)));
+        UserSession session = new ClearDealHandler(service).handle(message("/cleardeal"), client, user).orElseThrow();
+        verifyNoInteractions(service);
+        assertFalse(session.handleMessage(callback(button(1)), client));
+        assertTrue(lastMessage().getText().contains("Выберите турнир"));
+        assertFalse(session.handleMessage(message("47"), client));
+        assertFalse(session.handleMessage(callback(button(1)), client));
+        assertTrue(lastMessage().getText().contains("Кубок"));
+        assertTrue(session.handleMessage(message("47"), client));
+        verify(service).clearDealByNumber(user, directorTournament, 47);
+        verify(service, never()).clearDealByNumber(user, 47);
+    }
+
+    @Test
+    public void handKeepsTheCaptionPhotoAndSelectedTournamentAcrossTheChoice() throws Exception {
+        UUID directorTournament = UUID.randomUUID();
+        when(service.getTournamentChoices(user)).thenReturn(List.of(new TournamentChoiceDto(tournament, "Клуб", false),
+                new TournamentChoiceDto(directorTournament, "Кубок", true)));
+        when(photos.recognize(anyString(), eq("large"), eq(client))).thenReturn(recognizedPhoto());
+        UserSession session = new HandHandler(service, photos).handle(photo("/hand"), client, user).orElseThrow();
+        String selection = button(1);
+        Update foreign = callback(selection);
+        foreign.getCallbackQuery().setFrom(new User(42L, "Другой", false));
+        assertFalse(session.handleMessage(foreign, client));
+        assertFalse(session.handleMessage(callback(selection), client));
+        assertTrue(lastMessage().getText().contains("Кубок"));
+        assertFalse(session.handleMessage(message("1"), client));
+        Update side = callback(button(0));
+        assertTrue(session.useBackgroundWorker(side));
+        assertFalse(session.handleMessage(side, client));
+        assertTrue(session.handleMessage(callback(button(0)), client));
+        verify(service).setHand(user, directorTournament, 1, Direction.N, HAND, null);
+        verify(service, never()).getHandContext(user);
     }
 
     @ParameterizedTest

@@ -6,8 +6,6 @@ import thor.bridge_tournament.core.exception.BoardDealStateException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.ResourceNotFoundException;
 import thor.bridge_tournament.core.exception.TournamentAccessException;
-import thor.bridge_tournament.core.exception.TournamentNotFoundException;
-import thor.bridge_tournament.core.exception.TournamentSelectionChangedException;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardHandContextDto;
@@ -33,17 +31,7 @@ public class BoardAccess {
     }
 
     public Tournament getCurrentTournament(UUID userId, UUID tournamentId, boolean forUpdate) {
-        UUID selected = current.getCurrentTournamentRepository().getTournamentIdByPlayer(userId)
-                .or(() -> current.getCurrentTournamentRepository().getTournamentIdByTd(userId))
-                .orElseThrow(() -> new TournamentNotFoundException(userId));
-        if (!selected.equals(tournamentId)) {
-            throw new TournamentSelectionChangedException(tournamentId, selected);
-        }
-        Tournament tournament = TournamentMapper.fromDto(forUpdate
-                ? current.getTournamentRepository().getByIdForUpdate(tournamentId)
-                : current.getTournamentRepository().getById(tournamentId));
-        checkParticipant(userId, tournament);
-        return tournament;
+        return current.getSelected(userId, tournamentId, forUpdate);
     }
 
     public Target getById(UUID userId, int boardId, boolean forUpdate) {

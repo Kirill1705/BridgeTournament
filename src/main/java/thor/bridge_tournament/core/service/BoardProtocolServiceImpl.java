@@ -14,6 +14,7 @@ import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.LastBoardEntryDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentChoiceDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TeamBoardProtocolDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
@@ -41,11 +42,32 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
 
     @Override
     public TournamentProtocolDto getById(UUID userId, int boardId) {
+        return protocolById(userId, boardId, null);
+    }
+
+    @Override
+    public TournamentProtocolDto getById(UUID userId, int boardId, UUID tournamentId) {
+        return protocolById(userId, boardId, tournamentId);
+    }
+
+    @Override
+    public List<TournamentChoiceDto> getTournamentChoices(UUID userId, int boardId) {
+        List<TournamentChoiceDto> choices = current.getChoices(userId);
+        return !choices.isEmpty() && !boards.getTournamentIds(boardId).isEmpty() ? choices : List.of();
+    }
+
+    private TournamentProtocolDto protocolById(UUID userId, int boardId, UUID tournamentId) {
         return transactions.executeTransactional(() -> {
             BoardDto board = boards.getById(boardId).orElseThrow(() ->
                     new ResourceNotFoundException("Сдача с внутренним ID " + boardId + " не найдена."));
             List<TournamentDto> tournaments = linkedTournaments(board);
             checkAccess(userId, board, tournaments);
+            if (tournamentId != null) {
+                current.getSelected(userId, tournamentId, false);
+                TournamentDto selected = tournaments.stream().filter(tournament -> tournament.id().equals(tournamentId))
+                        .findFirst().orElseThrow(() -> new ResourceNotFoundException("Сдача не относится к выбранному турниру."));
+                return tournamentProtocol(userId, board, selected);
+            }
             if (tournaments.isEmpty()) return standaloneProtocol(userId, board);
             return tournamentProtocol(userId, board, preferredTournament(userId, tournaments));
         });
