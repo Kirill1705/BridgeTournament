@@ -120,6 +120,11 @@ public class BoardEntryRepositoryImpl implements BoardEntryRepository {
     }
 
     @Override
+    public List<BoardEntryDto> findDraftsByTournamentId(UUID tournamentId) {
+        return repository.findDraftsByTournamentId(tournamentId).stream().map(mapper::toDto).toList();
+    }
+
+    @Override
     public List<BoardEntryDto> findDraftsForPlayer(UUID tournamentId, UUID playerId) {
         return findDraftsForPlayers(tournamentId, List.of(playerId));
     }

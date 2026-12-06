@@ -53,6 +53,16 @@ public interface BoardEntryJpaRepository extends JpaRepository<BoardEntryEntity,
                 JOIN TournamentNodeEntity tn ON tn.id = tne.id.nodeId
                 WHERE tn.tournamentId = :tournamentId
             ) AND be.removed = false AND be.status = thor.bridge_tournament.core.domain.board.BoardEntryStatus.DRAFT
+            """)
+    List<BoardEntryEntity> findDraftsByTournamentId(UUID tournamentId);
+
+    @EntityGraph(attributePaths = {"board.hands", "board.doubleDummy", "writer", "ns.firstPlayer", "ns.secondPlayer", "ew.firstPlayer", "ew.secondPlayer"})
+    @Query("""
+            SELECT be FROM BoardEntryEntity be WHERE be.id IN (
+                SELECT tne.id.boardEntryId FROM TournamentNodeEntryEntity tne
+                JOIN TournamentNodeEntity tn ON tn.id = tne.id.nodeId
+                WHERE tn.tournamentId = :tournamentId
+            ) AND be.removed = false AND be.status = thor.bridge_tournament.core.domain.board.BoardEntryStatus.DRAFT
               AND (be.ns.firstPlayer.id IN :playerIds OR be.ns.secondPlayer.id IN :playerIds
                 OR be.ew.firstPlayer.id IN :playerIds OR be.ew.secondPlayer.id IN :playerIds)
             """)

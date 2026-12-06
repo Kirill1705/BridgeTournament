@@ -202,6 +202,31 @@ public class HandPhotos {
                 confirmed.cards().stream().map(this::workerCardName).sorted().toList());
     }
 
+    public RecognitionResult recognizeUpload(UUID requestId, byte[] image) {
+        if (image.length == 0 || image.length > MAX_IMAGE_BYTES) return new RejectedRecognition(OptionalInt.empty());
+        if (endpoint == null) throw new UnavailableException();
+        HttpRequest request = HttpRequest.newBuilder(endpoint).timeout(RECOGNITION_TIMEOUT)
+                .header("Content-Type", "application/octet-stream").header("Accept", "application/json")
+                .header(REQUEST_ID_HEADER, requestId.toString())
+                .POST(HttpRequest.BodyPublishers.ofByteArray(image)).build();
+        try {
+            HttpResponse<byte[]> response = recognizer.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            if (response.statusCode() == 422 || response.statusCode() == 413) {
+                return new RejectedRecognition(response.headers().firstValue(CARD_COUNT_HEADER)
+                        .filter(value -> value.matches("[0-9]|1[0-2]"))
+                        .map(value -> OptionalInt.of(Integer.parseInt(value))).orElseGet(OptionalInt::empty));
+            }
+            if (response.statusCode() == 200 && response.body().length <= MAX_RESPONSE_BYTES) {
+                return parseRecognition(mapper.readValue(response.body(), WorkerResponse.class));
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (IOException | RuntimeException error) {
+            log.warn("Upload recognition failed request_id={} errors={}", requestId, errorTypes(error));
+        }
+        throw new UnavailableException();
+    }
+
     public void discardCapture(String requestId) {
         archive.discard(UUID.fromString(requestId));
     }

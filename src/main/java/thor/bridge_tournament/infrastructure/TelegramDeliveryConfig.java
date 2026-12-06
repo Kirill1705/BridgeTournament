@@ -9,6 +9,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.output.BoardResultSender;
+import thor.bridge_tournament.core.port.output.repository.TournamentActivityRepository;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 import thor.bridge_tournament.presentation.telegram.BoardResultMessages;
 
@@ -23,7 +24,8 @@ public class TelegramDeliveryConfig {
 
     @Bean
     @Lazy
-    public BoardResultSender boardResultSender(JdbcTemplate jdbc, TelegramClient client, HtmlProtocolCreator creator) {
-        return new TelegramBoardResultSender(jdbc, client, new BoardResultMessages(creator));
+    public BoardResultSender boardResultSender(JdbcTemplate jdbc, TelegramClient client, HtmlProtocolCreator creator,
+                                              TournamentActivityRepository activity) {
+        return new TelegramBoardResultSender(jdbc, client, new BoardResultMessages(creator), activity::delivery);
     }
 }

@@ -1,6 +1,7 @@
 package thor.bridge_tournament.infrastructure.repository;
 
 import lombok.AllArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import thor.bridge_tournament.core.domain.tournament.MovementType;
 import thor.bridge_tournament.core.port.dto.movement.MovementDto;
@@ -21,6 +22,7 @@ import java.util.UUID;
 @AllArgsConstructor
 public class MovementRepositoryImpl implements MovementRepository {
     private final MovementJpaRepository repository;
+    private final JdbcTemplate jdbc;
 
     @Override
     public Optional<MovementDto> find(MovementType type, int pairsCount, List<Integer> roundsQuantities) {
@@ -53,6 +55,12 @@ public class MovementRepositoryImpl implements MovementRepository {
     public Optional<UUID> find(int pairsCount, int roundsCount, String movementType) {
         return repository.findFirstByPairsCountAndRoundsCountAndTypeAndAuthorIdIsNullAndAuthorLabelIsNullAndDescriptionIsNull(
                 pairsCount, roundsCount, movementType).map(MovementEntity::getId);
+    }
+
+    @Override
+    public void lockTemplate(int pairsCount, int roundsCount, String movementType) {
+        jdbc.queryForObject("SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(?, 0))", Integer.class,
+                "movement:" + movementType.toLowerCase(Locale.ROOT) + ":" + pairsCount + ":" + roundsCount);
     }
 
     @Override

@@ -43,6 +43,11 @@ public class McpLoginRequests {
 
     public synchronized boolean start(HttpServletRequest request, String clientName, String redirectUri, String state,
                                       String usernameHint) {
+        return start(request, clientName, redirectUri, state, usernameHint, false);
+    }
+
+    public synchronized boolean start(HttpServletRequest request, String clientName, String redirectUri, String state,
+                                      String usernameHint, boolean writable) {
         LoginRequest existing = fromBrowser(request);
         if (existing != null && existing.authorizationQuery.equals(request.getQueryString())) return true;
         if (existing != null) requests.remove(existing.id);
@@ -52,7 +57,7 @@ public class McpLoginRequests {
         UUID id = UUID.randomUUID();
         String checkCode = String.format(Locale.ROOT, "%06d", random.nextInt(1_000_000));
         LoginRequest login = new LoginRequest(id, checkCode, clientName, request.getQueryString(), redirectUri, state,
-                usernameHint, now.plus(lifetime));
+                usernameHint, writable, now.plus(lifetime));
         requests.put(id, login);
         request.getSession().setAttribute(BROWSER_REQUEST, id);
         return true;
@@ -79,11 +84,22 @@ public class McpLoginRequests {
     }
 
     public synchronized View requestConsent(UUID id, long telegramId, UUID userId, String accountName) {
+        return requestConsent(id, telegramId, userId, accountName, null);
+    }
+
+    public synchronized View requestConsent(UUID id, long telegramId, UUID userId, String accountName, String username) {
         LoginRequest login = get(id);
+        if (login != null && userId == null && !login.writable) return null;
         if (login == null) return null;
         if (login.status == Status.TELEGRAM_OPENED && login.telegramId == telegramId) return login.view();
         if (login.status != Status.WAITING) return null;
+        login.username = username;
         return login.open(telegramId, userId, accountName);
+    }
+
+    public synchronized boolean canRegister(UUID id) {
+        LoginRequest login = get(id);
+        return login != null && login.writable;
     }
 
     public synchronized View openBrowserNotification(UUID id, long telegramId, UUID userId, String accountName) {
@@ -122,13 +138,13 @@ public class McpLoginRequests {
         return login.view();
     }
 
-    public synchronized UUID redeem(HttpServletRequest request) {
+    public synchronized LoginIdentity redeem(HttpServletRequest request) {
         LoginRequest login = fromBrowser(request);
         if (login == null || login.status != Status.READY
                 || !login.authorizationQuery.equals(request.getQueryString())) return null;
         consume(request, login);
         request.changeSessionId();
-        return login.userId;
+        return new LoginIdentity(login.userId, login.telegramId, login.username);
     }
 
     private void consume(HttpServletRequest request, LoginRequest login) {
@@ -152,8 +168,11 @@ public class McpLoginRequests {
 
     public enum Status { WAITING, TELEGRAM_OPENED, APPROVED, DENIED, READY }
 
+    public record LoginIdentity(UUID userId, long telegramId, String username) {}
+
     public record View(UUID id, String checkCode, String clientName, String accountName,
-                       String redirectUri, String oauthState, String usernameHint, boolean notificationRequested, Status status) {}
+                       String redirectUri, String oauthState, String usernameHint, boolean notificationRequested,
+                       boolean writable, Status status) {}
 
     private static final class LoginRequest {
         private final UUID id;
@@ -163,15 +182,17 @@ public class McpLoginRequests {
         private final String redirectUri;
         private final String oauthState;
         private final String usernameHint;
+        private final boolean writable;
         private final Instant expiresAt;
         private long telegramId;
         private UUID userId;
         private String accountName;
+        private String username;
         private boolean notificationRequested;
         private Status status = Status.WAITING;
 
         private LoginRequest(UUID id, String checkCode, String clientName, String authorizationQuery,
-                             String redirectUri, String oauthState, String usernameHint, Instant expiresAt) {
+                             String redirectUri, String oauthState, String usernameHint, boolean writable, Instant expiresAt) {
             this.id = id;
             this.checkCode = checkCode;
             this.clientName = clientName;
@@ -179,6 +200,7 @@ public class McpLoginRequests {
             this.redirectUri = redirectUri;
             this.oauthState = oauthState;
             this.usernameHint = usernameHint;
+            this.writable = writable;
             this.expiresAt = expiresAt;
         }
 
@@ -192,7 +214,7 @@ public class McpLoginRequests {
 
         private View view() {
             return new View(id, checkCode, clientName, accountName, redirectUri, oauthState, usernameHint,
-                    notificationRequested, status);
+                    notificationRequested, writable, status);
         }
     }
 }

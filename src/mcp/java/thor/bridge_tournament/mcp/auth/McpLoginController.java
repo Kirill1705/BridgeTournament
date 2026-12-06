@@ -71,7 +71,7 @@ public class McpLoginController {
     @GetMapping({McpRoutes.RESOURCE_METADATA, McpRoutes.RESOURCE_METADATA_ROOT})
     public Map<String, Object> protectedResource() {
         return Map.of("resource", properties.resource(), "authorization_servers", List.of(properties.issuer().toString()),
-                "scopes_supported", List.of(McpSecurity.READ_SCOPE), "bearer_methods_supported", List.of("header"));
+                "scopes_supported", List.of(McpSecurity.READ_SCOPE, McpSecurity.WRITE_SCOPE), "bearer_methods_supported", List.of("header"));
     }
 
     @GetMapping(value = McpRoutes.LOGIN, produces = MediaType.TEXT_HTML_VALUE)
@@ -121,13 +121,14 @@ public class McpLoginController {
                     login.usernameHint() == null ? "" : escape("@" + login.usernameHint()));
         }
         return """
-                <p id="pending-login">Приложение «%s» запрашивает просмотр ваших турниров.</p>
+                <p id="pending-login">Приложение «%s» запрашивает %s ваших турниров.</p>
                 <p>В боте подтвердите запрос с кодом <strong>%s</strong>. Оставьте эту вкладку открытой.</p>
                 %s
                 <p><a href="%s" target="_blank" rel="noopener noreferrer">Продолжить в Telegram</a></p>
                 <noscript><p><a href="%s">Проверить подтверждение</a></p></noscript>
                 <script src="%s" defer></script>
-                """.formatted(escape(login.clientName()), escape(login.checkCode()), telegramRequest, escape(link),
+                """.formatted(escape(login.clientName()), login.writable() ? "просмотр и изменение" : "просмотр",
+                escape(login.checkCode()), telegramRequest, escape(link),
                 McpRoutes.LOGIN, McpRoutes.COMPLETE_LOGIN_SCRIPT);
     }
 

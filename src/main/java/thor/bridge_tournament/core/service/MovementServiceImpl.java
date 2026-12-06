@@ -151,8 +151,9 @@ public class MovementServiceImpl implements MovementService {
     @Override
     public void addMovement(MovementDto movementDto) {
         Movement movement = MovementMapper.fromDto(movementDto);
-        Optional<UUID> movementOpt = movementRepository.find(movement.getPairsCount(), movementDto.roundsCount(), movementDto.type());
         transactionalManager.executeTransactional(() -> {
+            movementRepository.lockTemplate(movement.getPairsCount(), movementDto.roundsCount(), movementDto.type());
+            Optional<UUID> movementOpt = movementRepository.find(movement.getPairsCount(), movementDto.roundsCount(), movementDto.type());
             if (movementOpt.isPresent()) {
                 log.warn("Replacing movement");
                 movementRepository.delete(movementOpt.get());

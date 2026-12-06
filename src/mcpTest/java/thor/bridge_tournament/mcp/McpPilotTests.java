@@ -6,12 +6,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
-import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestComponent;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
+import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
+import org.springframework.security.oauth2.server.resource.introspection.BadOpaqueTokenException;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.telegram.telegrambots.meta.api.methods.groupadministration.GetChat;
@@ -34,6 +38,7 @@ import thor.bridge_tournament.core.port.dto.tournament_result.TournamentResultsD
 import thor.bridge_tournament.core.port.input.TournamentResultService;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
+import thor.bridge_tournament.mcp.auth.McpAuthorizations;
 import thor.bridge_tournament.mcp.auth.McpLoginController;
 import thor.bridge_tournament.mcp.auth.McpLoginRequests;
 import thor.bridge_tournament.mcp.auth.McpSecurity;
@@ -53,12 +58,15 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -66,10 +74,11 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-@ActiveProfiles(McpApplication.PROFILE)
+@ActiveProfiles({"test", McpApplication.PROFILE})
 @SpringBootTest(classes = McpPilotTests.TestApp.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
                 "telegrambots.enabled=false",
+                "spring.datasource.url=jdbc:tc:postgresql:15-alpine:///mcp_pilot",
                 "server.address=127.0.0.1",
                 "bridge.mcp.issuer=http://127.0.0.1:8082",
                 "bridge.mcp.client-id=bridge-test",
@@ -101,6 +110,12 @@ public class McpPilotTests {
     private TelegramClient telegramBotClient;
     @Autowired
     private McpTelegramConsentHandler telegramConsent;
+    @Autowired
+    private JdbcClient jdbc;
+    @Autowired
+    private McpProperties properties;
+    @Autowired
+    private RegisteredClientRepository clients;
 
     private final ObjectMapper json = new ObjectMapper();
     private HttpClient browser;
@@ -160,8 +175,17 @@ public class McpPilotTests {
         assertEquals(400, exchange(code, VERIFIER, "https://another.example/mcp").statusCode());
         HttpResponse<String> token = exchange(code, VERIFIER, RESOURCE);
         assertEquals(200, token.statusCode(), token.body());
-        assertEquals(McpSecurity.READ_SCOPE, json.readTree(token.body()).path("scope").asText());
-        String accessToken = json.readTree(token.body()).path("access_token").asText();
+        JsonNode issuedToken = json.readTree(token.body());
+        assertEquals(McpSecurity.READ_SCOPE, issuedToken.path("scope").asText());
+        assertFalse(issuedToken.has("expires_in"));
+        String accessToken = issuedToken.path("access_token").asText();
+
+        McpAuthorizations afterRestart = new McpAuthorizations(jdbc, clients);
+        OAuth2Authorization restored = afterRestart.findByToken(accessToken, OAuth2TokenType.ACCESS_TOKEN);
+        assertNull(restored.getAccessToken().getToken().getExpiresAt());
+        assertEquals(1, jdbc.sql("UPDATE mcp_access_tokens SET issued_at = now() - INTERVAL '30 days' WHERE authorization_id = ?")
+                .param(restored.getId()).update());
+        assertEquals(ACTOR.toString(), new McpSecurity().mcpIntrospector(properties, afterRestart).introspect(accessToken).getName());
 
         String initialize = """
                 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25",
@@ -203,6 +227,7 @@ public class McpPilotTests {
                 .path("code").asText());
         assertEquals(400, exchange(code, VERIFIER, RESOURCE).statusCode());
         assertEquals(401, rpc(accessToken, initialize, null).statusCode());
+        assertThrows(BadOpaqueTokenException.class, () -> new McpSecurity().mcpIntrospector(properties, afterRestart).introspect(accessToken));
     }
 
     @Test
@@ -217,7 +242,8 @@ public class McpPilotTests {
         when(telegramBotClient.execute(any(GetChat.class))).thenReturn(chat);
 
         assertEquals(McpRoutes.LOGIN, location(get(browser,
-                authorize(McpSecurity.READ_SCOPE, CALLBACK) + "&login_hint=" + encode("@Director_Pilot"))));
+                authorize(McpSecurity.READ_SCOPE + " " + McpSecurity.WRITE_SCOPE, CALLBACK)
+                        + "&login_hint=" + encode("@Director_Pilot"))));
         String waiting = get(browser, McpRoutes.LOGIN).body();
         assertTrue(waiting.contains("data-send-immediately"));
         assertTrue(waiting.contains("value=\"@director_pilot\""));
@@ -239,7 +265,10 @@ public class McpPilotTests {
         String approved = get(browser, McpRoutes.LOGIN).body();
         HttpResponse<String> resume = form(browser, McpRoutes.COMPLETE_LOGIN, Map.of("_csrf", capture(CSRF, approved)));
         String code = parameter(URI.create(location(get(browser, location(resume)))), "code");
-        assertEquals(200, exchange(code, VERIFIER, RESOURCE).statusCode());
+        HttpResponse<String> token = exchange(code, VERIFIER, RESOURCE);
+        assertEquals(200, token.statusCode());
+        assertEquals(Set.of(McpSecurity.READ_SCOPE, McpSecurity.WRITE_SCOPE),
+                Set.of(json.readTree(token.body()).path("scope").asText().split(" ")));
     }
 
     @Test
@@ -376,7 +405,7 @@ public class McpPilotTests {
 
     @TestComponent
     @Configuration(proxyBeanMethods = false)
-    @EnableAutoConfiguration(exclude = DataSourceAutoConfiguration.class)
+    @EnableAutoConfiguration
     @Import({McpSecurity.class, McpLoginRequests.class, McpLoginController.class, McpTelegramConsentHandler.class,
             McpTransportConfiguration.class, McpReadTools.class})
     public static class TestApp {}

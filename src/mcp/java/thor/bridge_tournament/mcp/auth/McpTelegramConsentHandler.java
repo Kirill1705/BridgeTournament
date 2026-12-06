@@ -70,12 +70,12 @@ public class McpTelegramConsentHandler implements TelegramPreSessionHandler {
         }
         ExternalIdentity identity = new ExternalIdentity(IdentityProvider.TELEGRAM, sender.getId().toString());
         UserTournamentContextDto context = identities.getTournamentContexts(List.of(identity)).get(identity);
-        if (context == null || context.userId() == null) {
+        if ((context == null || context.userId() == null) && !logins.canRegister(id)) {
             send(client, sender.getId(), "Сначала завершите регистрацию в боте командой /register. Затем откройте ссылку из браузера ещё раз.");
             return;
         }
-        McpLoginRequests.View login = logins.requestConsent(id, sender.getId(), context.userId(),
-                accountName(sender.getFirstName(), sender.getLastName()));
+        McpLoginRequests.View login = logins.requestConsent(id, sender.getId(), context == null ? null : context.userId(),
+                accountName(sender.getFirstName(), sender.getLastName()), sender.getUserName());
         if (login == null) {
             send(client, sender.getId(), EXPIRED);
             return;
@@ -127,8 +127,9 @@ public class McpTelegramConsentHandler implements TelegramPreSessionHandler {
         InlineKeyboardRow buttons = new InlineKeyboardRow(
                 button("Разрешить", ALLOW, login.id()), button("Отклонить", DENY, login.id()));
         client.execute(SendMessage.builder().chatId(telegramId)
-                .text("Приложение «%s» запрашивает доступ на просмотр турниров, доступных вашему профилю.\n\n"
-                        .formatted(login.clientName()) + "Код запроса: " + login.checkCode()
+                .text("Приложение «%s» запрашивает доступ на %s турниров, доступных вашему профилю.\n\n"
+                        .formatted(login.clientName(), login.writable() ? "просмотр и изменение" : "просмотр")
+                        + "Код запроса: " + login.checkCode()
                         + ". Разрешайте доступ, если сами начали подключение.")
                 .replyMarkup(new InlineKeyboardMarkup(List.of(buttons))).build());
     }
@@ -141,7 +142,7 @@ public class McpTelegramConsentHandler implements TelegramPreSessionHandler {
                 && callback.getMessage() != null && callback.getFrom().getId().equals(callback.getMessage().getChatId())
                 && logins.decide(id, callback.getFrom().getId(), allow);
         String text = accepted
-                ? (allow ? "Доступ на просмотр разрешён." : "Доступ отклонён.")
+                ? (allow ? "Доступ разрешён." : "Доступ отклонён.")
                 : EXPIRED;
         client.execute(AnswerCallbackQuery.builder().callbackQueryId(callback.getId()).text(text).showAlert(true).build());
     }

@@ -5,7 +5,7 @@ RUN jar --extract --file dds.jar native/linux-x86_64/libdds.so
 
 FROM eclipse-temurin:25-jre
 WORKDIR /app
-COPY build/libs/app.jar app.jar
+COPY build/libs/app-mcp.jar app.jar
 COPY --from=dds /dds/native/linux-x86_64/libdds.so /app/dds/libdds.so
 ENV DDS_LIBRARY_PATH=/app/dds/libdds.so
 ENTRYPOINT ["java", "--enable-native-access=ALL-UNNAMED", "-jar", "app.jar"]

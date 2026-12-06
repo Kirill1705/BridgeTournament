@@ -134,9 +134,9 @@ sudo bash scripts/vpn-guard/install-system.sh kirill
 
 ## Продакшен и релизы
 
-После push/merge в `main` GitHub Actions выполняет `check` на Java 25 и собирает
-два Docker-образа с одним тегом коммита. Бот и распознаватель доставляются по SSH
-в одном архиве и запускаются на VPS через Compose.
+После push/merge в `main` GitHub Actions выполняет `check` на Java 25, включая
+тесты MCP, и собирает два Docker-образа с одним тегом коммита. Бот с MCP и
+распознаватель доставляются по SSH в одном архиве и запускаются на VPS через Compose.
 PR проходит проверки и сборку без деплоя. Повторная доставка текущего `main`:
 Actions → Build and deploy → Run workflow либо `./start.sh`.
 Незакоммиченные локальные изменения в такой запуск не входят.
@@ -170,10 +170,12 @@ git add <файлы-релиза>
 
 На сервер передаются `image.tar.gz`, `docker-compose.yml`, `deploy.sh`,
 `telegram-profiles.json` и `sync-telegram-profile.py`.
-Образ бота содержит JRE, `app.jar` и нативную DDS. Образ распознавателя содержит Python,
+Образ бота содержит JRE, `app-mcp.jar` под именем `app.jar` и нативную DDS. Образ распознавателя содержит Python,
 ONNX Runtime и обученные веса `models/hand.onnx`, которые проверяются по SHA-256 при сборке.
-Приложение использует исходящий HTTPS long polling,
-без встроенного Tomcat и HTTP-сервера для healthcheck.
+Telegram использует исходящий HTTPS long polling. MCP работает в том же процессе,
+а проверка готовности запрашивает его OAuth-метаданные по HTTP.
+Порт `8082` привязан к `127.0.0.1` на VPS. Подключение без домена описано
+в [инструкции MCP](src/mcp/README.md).
 
 По умолчанию в профиле `vps` используются 3 соединения Hikari, heap 80 МБ,
 Serial GC и до 32 МБ кэша DDS. Лимит `app` составляет 320 МБ RAM и 384 МБ
@@ -650,14 +652,15 @@ IMP меняют знак, MP равны `100 − MP для NS`. Внутри HT
 ./gradlew test             # Модульные тесты, без Docker
 ./gradlew check            # Все тесты; нужен работающий Docker
 ./gradlew clean build      # Проверки и сборка JAR
-./gradlew bootJar          # Только build/libs/app.jar
+./gradlew bootJar          # Обычный build/libs/app.jar
+./gradlew bootMcpJar       # Релизный build/libs/app-mcp.jar
 python3 -m unittest discover -s scripts/vpn-guard -p 'test_*.py'
 ```
 
 Интеграционные тесты используют отдельную PostgreSQL через Testcontainers,
-без `.env` и Telegram-токена. Проверяются миграции, загрузка приложения
-без сервлетного контейнера и сценарии турниров. Docker-сборка выполняет
-только `bootJar`, поэтому перед публикацией нужен отдельный `check`.
+без `.env` и Telegram-токена. Обычный запуск проверяется без сервлетного контейнера,
+а сквозные тесты MCP поднимают HTTP-сервер. Релизная сборка в Actions выполняет
+`check bootMcpJar`.
 PostgreSQL: 16 в Compose, 15 в интеграционных тестах.
 
 Репозитории возвращают DTO после полной загрузки связей. `EAGER` сам по себе

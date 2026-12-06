@@ -121,16 +121,26 @@ tasks.register('localApiTest', Test) {
 
 tasks.register('bootRunMcp', JavaExec) {
     group = 'application'
-    description = 'Runs Telegram and the pilot MCP adapter in the same process.'
+    description = 'Runs Telegram and the MCP adapter in the same process.'
     classpath = sourceSets.mcp.runtimeClasspath
     javaLauncher = javaToolchains.launcherFor(java.toolchain)
     mainClass = 'thor.bridge_tournament.mcp.McpApplication'
     jvmArgs '--enable-native-access=ALL-UNNAMED'
 }
 
+tasks.register('bootMcpJar', org.springframework.boot.gradle.tasks.bundling.BootJar) {
+    group = 'build'
+    description = 'Packages Telegram and MCP for the VPS release.'
+    archiveFileName = 'app-mcp.jar'
+    destinationDirectory = layout.buildDirectory.dir('libs')
+    classpath = sourceSets.mcp.runtimeClasspath
+    mainClass = 'thor.bridge_tournament.mcp.McpApplication'
+    targetJavaVersion = JavaVersion.toVersion(java.toolchain.languageVersion.get().asInt())
+}
+
 tasks.register('mcpTest', Test) {
     group = 'verification'
-    description = 'Tests the pilot MCP adapter and OAuth flow.'
+    description = 'Tests the MCP adapter and OAuth flow.'
     testClassesDirs = sourceSets.mcpTest.output.classesDirs
     classpath = sourceSets.mcpTest.runtimeClasspath
 }
@@ -151,7 +161,7 @@ tasks.register('integrationTest', Test) {
 }
 
 tasks.named('check') {
-    dependsOn tasks.named('integrationTest')
+    dependsOn tasks.named('integrationTest'), tasks.named('mcpTest')
 }
 
 tasks.named('bootJar') {

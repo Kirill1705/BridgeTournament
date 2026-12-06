@@ -19,6 +19,7 @@ public interface MovementRepository {
     void save(MovementDto movementDto);
 
     Optional<UUID> find(int pairsCount, int roundsCount, String movementType);
+    void lockTemplate(int pairsCount, int roundsCount, String movementType);
 
     void delete(UUID uuid);
 }

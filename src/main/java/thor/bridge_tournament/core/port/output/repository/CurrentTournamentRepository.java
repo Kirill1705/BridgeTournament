@@ -7,6 +7,7 @@ import java.util.List;
 public interface CurrentTournamentRepository {
     Optional<UUID> getTournamentIdByTd(UUID tdId);
     Optional<UUID> getTournamentIdByPlayer(UUID playerId);
+    void lockSelection(UUID userId);
     void switchTd(UUID tournamentId, UUID tdId);
     void switchPlayer(UUID tournamentId, UUID playerId);
 

@@ -7,4 +7,6 @@ public interface BoardMinimaxService {
     void calculate(UUID userId, UUID tournamentId, int boardNumber);
 
     void calculate(UUID userId, int boardId);
+    void calculate(UUID userId, UUID tournamentId, int boardNumber, UUID jobId);
+    void calculate(UUID userId, int boardId, UUID jobId);
 }

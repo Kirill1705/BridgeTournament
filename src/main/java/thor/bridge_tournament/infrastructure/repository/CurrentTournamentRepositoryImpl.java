@@ -33,6 +33,12 @@ public class CurrentTournamentRepositoryImpl implements CurrentTournamentReposit
 
     @Override
     @Transactional
+    public void lockSelection(UUID userId) {
+        repository.lockSelection(userId);
+    }
+
+    @Override
+    @Transactional
     public void switchTd(UUID tournamentId, UUID tdId) {
         CurrentTournamentEntity current = repository.findById(tdId)
                 .orElseGet(() -> new CurrentTournamentEntity(tdId, null, null));

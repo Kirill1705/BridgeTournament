@@ -22,6 +22,7 @@ public interface UserIdentityService {
 
     /** Finds the stable external identity behind an existing profile's current recorded username. */
     Optional<ExternalIdentity> findLinkedAccount(IdentityProvider provider, String username);
+    Optional<ExternalIdentity> findLinkedAccount(UUID userId, IdentityProvider provider);
 
     /** Unknown or incomplete profiles are absent from the result; this method never registers users. */
     Map<ExternalIdentity, UserTournamentContextDto> getTournamentContexts(Collection<ExternalIdentity> identities);

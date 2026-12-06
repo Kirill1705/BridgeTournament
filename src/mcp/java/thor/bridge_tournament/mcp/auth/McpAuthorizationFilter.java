@@ -90,19 +90,23 @@ public final class McpAuthorizationFilter extends OncePerRequestFilter {
                     + "&scope=" + encode(McpSecurity.READ_SCOPE));
             return;
         }
-        if (!McpSecurity.READ_SCOPE.equals(scope)) {
+        boolean writable = scope.equals(McpSecurity.READ_SCOPE + " " + McpSecurity.WRITE_SCOPE)
+                || scope.equals(McpSecurity.WRITE_SCOPE + " " + McpSecurity.READ_SCOPE);
+        if (!McpSecurity.READ_SCOPE.equals(scope) && !writable) {
             redirect(response, errorRedirect(redirectUri, state, "invalid_scope"));
             return;
         }
-        UUID userId = logins.redeem(request);
-        if (userId != null) {
+        McpLoginRequests.LoginIdentity identity = logins.redeem(request);
+        if (identity != null) {
+            Object principal = identity.userId() == null ? new McpPendingProfile(identity.telegramId(), identity.username())
+                    : identity.userId().toString();
             SecurityContextHolder.getContext().setAuthentication(
-                    UsernamePasswordAuthenticationToken.authenticated(userId.toString(), null, List.of()));
+                    UsernamePasswordAuthenticationToken.authenticated(principal, null, List.of()));
             chain.doFilter(request, response);
             return;
         }
         if (!logins.start(request, client.getClientName(), redirectUri, state,
-                McpTelegramConsentHandler.normalizeHandle(request.getParameter(LOGIN_HINT)))) {
+                McpTelegramConsentHandler.normalizeHandle(request.getParameter(LOGIN_HINT)), writable)) {
             redirect(response, errorRedirect(redirectUri, state, "temporarily_unavailable"));
             return;
         }

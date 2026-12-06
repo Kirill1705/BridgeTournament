@@ -72,6 +72,16 @@ public class ExternalAccountRepositoryImpl implements ExternalAccountRepository 
     }
 
     @Override
+    public Optional<ExternalIdentity> findIdentityByUserId(UUID userId, IdentityProvider provider) {
+        List<ExternalIdentity> linked = jdbcTemplate.query("""
+                SELECT ea.external_id FROM external_accounts ea
+                JOIN users u ON u.id = ea.user_id AND u.removed = false
+                WHERE ea.user_id = ? AND ea.provider = ?
+                """, (row, index) -> new ExternalIdentity(provider, row.getString("external_id")), userId, provider.name());
+        return linked.size() == 1 ? Optional.of(linked.getFirst()) : Optional.empty();
+    }
+
+    @Override
     public boolean hasAccount(UUID userId, IdentityProvider provider) {
         return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
                 "SELECT EXISTS (SELECT 1 FROM external_accounts WHERE user_id = ? AND provider = ?)", Boolean.class, userId, provider.name()));

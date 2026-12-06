@@ -34,6 +34,7 @@ import java.util.function.BiFunction;
 @Profile(McpApplication.PROFILE)
 public class McpReadTools {
     public static final String ACTOR = McpReadTools.class.getName() + ".actor";
+    public static final String WRITABLE = McpReadTools.class.getName() + ".writable";
 
     private static final Logger LOG = LoggerFactory.getLogger(McpReadTools.class);
     private static final String TOURNAMENT_ID = "tournamentId";
