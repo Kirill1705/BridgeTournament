@@ -31,11 +31,11 @@ public class AddTournamentEntryByTdHandler implements CommandHandler {
             throw new TournamentAccessException(null, TournamentAccessException.Reason.DIRECTOR_REQUIRED);
         }
         return Optional.of(new AddTournamentEntryByTdSession(update, client, service, tournaments, userId,
-                options, options.isDirectorTournamentWithMovement(userId)));
+                options, options.getDirectorEntryContext(userId)));
     }
 
     @Override
     public String getDescription() {
-        return "Судье ввести результат сдачи";
+        return "Судье ввести или править результат";
     }
 }

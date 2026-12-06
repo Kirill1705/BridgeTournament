@@ -38,6 +38,7 @@ import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 import thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler;
 import thor.bridge_tournament.presentation.telegram.handler.AddTournamentEntryHandler;
+import thor.bridge_tournament.presentation.telegram.handler.AddEntryOutsideMovementHandler;
 import thor.bridge_tournament.presentation.telegram.handler.AddEntryHandler;
 import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
@@ -207,6 +208,27 @@ public class TournamentBoardEntryCommandsTests {
         when(tournaments.getBoardEntryContext(playerId)).thenReturn(new TournamentEntryContextDto(false, List.of()));
         assertTrue(dispatcher().handle(message("/addtournamententry"), client, "addtournamententry").isEmpty());
         verifyNoInteractions(entries, movements);
+    }
+
+    @Test
+    public void outsideMovementUsesTheFreeWizardAndTheScheduleCheckedEntryPoint() throws Exception {
+        UserDto opponent = new UserDto(UUID.randomUUID(), null, "Игрок", "Оппонент", 5d);
+        PairDto pair = new PairDto(UUID.randomUUID(), opponent, new UserDto(UUID.randomUUID(), null, "Игрок", "Партнёр", 5d));
+        when(tournaments.getOutsideMovementEntryContext(playerId)).thenReturn(new TournamentEntryContextDto(false, List.of(opponent)));
+        when(options.getAvailableOpponentsOutsideMovement(playerId, 7)).thenReturn(List.of(pair));
+        when(entries.addTournamentBoardEntryOutsideMovement(eq(playerId), eq(7), any(), eq(opponent.id()), eq(PairSide.NS)))
+                .thenReturn(new PairBoardResult(UUID.randomUUID(), "MP", 0, 50, Map.of()));
+        AddEntryOutsideMovementHandler handler = new AddEntryOutsideMovementHandler(entries, tournaments, options);
+        assertEquals("addentryoutside", handler.getName());
+        UserSession session = handler.handle(message("/addentryoutside"), client, playerId).orElseThrow();
+        assertFalse(session.handleMessage(message("6"), client));
+        assertFalse(session.handleMessage(message("7"), client));
+        assertFalse(session.handleMessage(button(TournamentCommandsTests.selectionButton(client, ":side:NS")), client));
+        assertFalse(session.handleMessage(button(TournamentCommandsTests.selectionButton(client, ":pair:" + pair.id())), client));
+        assertFalse(session.handleMessage(button("pass"), client));
+        assertTrue(session.handleMessage(button("ok"), client));
+        verify(entries).addTournamentBoardEntryOutsideMovement(playerId, 7, new RawBoardEntry("pass", null, null, 0), opponent.id(), PairSide.NS);
+        verifyNoInteractions(movements);
     }
 
     @ParameterizedTest

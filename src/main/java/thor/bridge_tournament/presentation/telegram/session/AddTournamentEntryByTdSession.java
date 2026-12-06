@@ -9,11 +9,13 @@ import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.TournamentEntryOptionsService;
+import thor.bridge_tournament.core.port.input.TournamentEntryOptionsService.DirectorEntryContext;
 import thor.bridge_tournament.core.exception.TournamentEntryConflictException;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryConflictDto;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.session.state.entry.ConfirmTournamentEntryConflictState;
 import thor.bridge_tournament.presentation.telegram.session.state.entry.FreeTournamentEntryBoardState;
+import thor.bridge_tournament.presentation.telegram.session.state.entry.FreeTournamentEntryBoardState.Mode;
 import thor.bridge_tournament.presentation.telegram.session.state.entry.AddTournamentEntryByTdPlayersState;
 import thor.bridge_tournament.presentation.telegram.session.state.entry.data.AddEntryData;
 
@@ -27,9 +29,10 @@ public class AddTournamentEntryByTdSession extends AbstractAddEntrySession {
 
     public AddTournamentEntryByTdSession(Update update, TelegramClient client, TournamentBoardEntryService service,
                                          TournamentService tournaments, UUID tdId,
-                                         TournamentEntryOptionsService options, boolean withMovement) {
-        super(update, client, tdId, withMovement ? new AddTournamentEntryByTdPlayersState(tournaments, tdId)
-                : new FreeTournamentEntryBoardState(options, tdId, true), createData());
+                                         TournamentEntryOptionsService options, DirectorEntryContext context) {
+        super(update, client, tdId, context.withMovement() && !context.correctionOnly()
+                ? new AddTournamentEntryByTdPlayersState(tournaments, tdId)
+                : new FreeTournamentEntryBoardState(options, tdId, context.correctionOnly() ? Mode.DIRECTOR_CORRECTION : Mode.DIRECTOR), createData());
         this.service = service;
     }
 

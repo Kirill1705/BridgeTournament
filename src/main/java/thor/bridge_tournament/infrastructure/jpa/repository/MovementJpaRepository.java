@@ -14,11 +14,11 @@ public interface MovementJpaRepository extends JpaRepository<MovementEntity, UUI
         SELECT m.* FROM movements m
         JOIN UNNEST(:rounds) WITH ORDINALITY AS r(value, idx)
         ON m.rounds_count = r.value
-        WHERE m.pairs_count = :pairsCount
+        WHERE m.type = :type AND m.pairs_count = :pairsCount
         ORDER BY r.idx
         LIMIT 1
         """, nativeQuery = true)
-    Optional<MovementEntity> findMovement(int pairsCount, Integer[] rounds);
+    Optional<MovementEntity> findMovement(String type, int pairsCount, Integer[] rounds);
 
     Optional<MovementEntity> findByPairsCountAndRoundsCountAndType(int pairsCount, int roundsCount, String type);
 }

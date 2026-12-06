@@ -26,7 +26,7 @@ public class Movement {
         if (type == null) {
             throw new DomainValidationException("Не указан тип движения");
         }
-        new MovementValidator().validate(pairsCount, roundsCount, body);
+        new MovementValidator().validate(type, pairsCount, roundsCount, body);
         this.body = List.copyOf(body);
     }
 
@@ -34,7 +34,8 @@ public class Movement {
         if (pairs.size() < 2) {
             throw new TournamentParticipationException(tournamentId, TournamentParticipationException.Reason.NOT_ENOUGH_PAIRS);
         }
-        if (pairs.size() != pairsCount && !(pairsCount % 2 == 0 && pairs.size() == pairsCount - 1)) {
+        int byeSize = type == MovementType.TEAM_ROUND_ROBIN ? 2 : 1;
+        if (pairs.size() != pairsCount && pairs.size() != pairsCount - byeSize) {
             throw new DomainValidationException("Число пар не подходит для выбранного движения.");
         }
         if (selector.rounds() != roundsCount) {
@@ -47,7 +48,7 @@ public class Movement {
         }
         List<TournamentNode> nodes = new ArrayList<>();
         for (MovementBodyNode movementNode: body) {
-            // The last pair is a bye when the tournament has an odd number of pairs.
+            // An unfilled slot represents a bye and never creates a meeting.
             if (movementNode.ns() > pairs.size() || movementNode.ew() > pairs.size()) {
                 continue;
             }

@@ -133,18 +133,18 @@ public class TournamentTests {
         tournaments.addPlayer(td, user("lateSingle"));
         tournaments.addPair(td, user("lateFirst"), user("lateSecond"));
         tournaments.removePlayer(td, user("lateFirst"));
-        assertThrows(TournamentStateException.class, () -> tournaments.joinTournament(tournamentId, user("selfJoin"), null));
+        tournaments.joinTournament(tournamentId, user("selfJoin"), null);
         UserSession selfJoin = new AddTournamentPlayerHandler(tournaments, users)
                 .handle(message("/joinwithoutpartner"), client, user("selfJoinByUsername")).orElseThrow();
-        assertThrows(TournamentStateException.class, () -> selfJoin.handleMessage(message("@free_td_" + countType), client));
-        assertTrue(currentRepository.getTournamentIdByPlayer(user("selfJoinByUsername")).isEmpty());
+        assertTrue(selfJoin.handleMessage(message("@free_td_" + countType), client));
+        assertEquals(tournamentId, currentRepository.getTournamentIdByPlayer(user("selfJoinByUsername")).orElseThrow());
         tournaments.finishTournament(td);
         assertThrows(TournamentStateException.class, () -> tournaments.addPlayer(td, user("afterFinish")));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"IMP", "MP"})
-    public void completeLifecyclePersistsStatusesAndClosesEntriesForPlayersAndDirectors(String countType) {
+    public void completeLifecycleClosesPlayerEntryAndAllowsOnlyExistingDirectorCorrections(String countType) {
         UUID td = user("owner");
         UUID player = user("north");
         tournaments.createTournament(td, 2, countType, "Lifecycle", 1, true);
@@ -166,7 +166,7 @@ public class TournamentTests {
         tournaments.addPair(td, user("lateMovingFirst"), user("lateMovingSecond"));
         tournaments.addTournamentDirector(td, user("lateMovingDirector"));
         tournaments.removePlayer(td, user("lateMovingFirst"));
-        assertThrows(TournamentStateException.class, () -> tournaments.joinTournament(tournamentId, user("selfMovingJoin"), null));
+        tournaments.joinTournament(tournamentId, user("selfMovingJoin"), null);
         assertThrows(TournamentAccessException.class, () -> results.getProtocols(player));
         var raw = new RawBoardEntry("4S", "N", "CK", 0);
         PairBoardResult saved = entries.addTournamentBoardEntryForPlayer(player, 1, raw, null);
@@ -191,11 +191,14 @@ public class TournamentTests {
         TournamentNode meeting = nodes.findNode(player, tournamentId, 1).orElseThrow();
         assertThrows(TournamentStateException.class, () -> entries.addTournamentBoardEntryForPlayer(player, 1, raw, null));
         assertThrows(TournamentStateException.class, () -> entries.addTournamentBoardEntryForPlayer(player, 2, raw, null));
-        assertThrows(TournamentStateException.class, () -> entries.addTournamentBoardEntryByTd(td, 1,
+        assertThrows(TournamentStateException.class, () -> entries.addTournamentBoardEntryByTd(td, 2,
                 new RawBoardEntry("pass", null, null, 0), meeting.ns().firstPlayer().id(), meeting.ew().firstPlayer().id()));
+        assertEquals(saved.entryId(), entries.addTournamentBoardEntryByTd(td, 1,
+                new RawBoardEntry("pass", null, null, 0), meeting.ns().firstPlayer().id(), meeting.ew().firstPlayer().id()).entryId());
+        assertThrows(TournamentStateException.class, () -> movements.withdrawBoard(td, player, 1));
         assertThrows(TournamentStateException.class, () -> tournaments.finishTournament(td));
         assertEquals(1, entryRepository.findByTournamentId(tournamentId).size());
-        assertEquals("4S", entryRepository.findByTournamentId(tournamentId).getFirst().contract());
+        assertEquals("pass", entryRepository.findByTournamentId(tournamentId).getFirst().contract().toLowerCase(java.util.Locale.ROOT));
     }
 
     @Test

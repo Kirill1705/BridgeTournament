@@ -5,6 +5,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import jakarta.persistence.EntityManager;
 import org.springframework.beans.factory.annotation.Autowired;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
+import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.BoardEntryStateException;
@@ -17,7 +18,9 @@ import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.input.BoardEntryService;
+import thor.bridge_tournament.core.port.input.MovementService;
 import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
+import thor.bridge_tournament.core.port.input.TournamentEntryOptionsService;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
@@ -36,6 +39,8 @@ public class TournamentDirectorEntryTests {
     @Autowired private UserService users;
     @Autowired private TournamentService tournaments;
     @Autowired private TournamentBoardEntryService service;
+    @Autowired private TournamentEntryOptionsService options;
+    @Autowired private MovementService movements;
     @Autowired private BoardEntryService standalone;
     @Autowired private BoardRepository boards;
     @Autowired private CurrentTournamentManager current;
@@ -96,5 +101,56 @@ public class TournamentDirectorEntryTests {
         current.getCurrentTournamentRepository().switchTd(tournamentId, ns.firstPlayer().id());
         assertThrows(TournamentAccessException.class, () -> service.addTournamentBoardEntryByTd(ns.firstPlayer().id(), 1, original,
                 ns.firstPlayer().id(), ew.firstPlayer().id()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    public void manualEntryAcceptsEitherAuthorOnlyOnBoardsFreeForBothPairs(boolean scheduledAuthor) {
+        List<UUID> players = IntStream.range(0, 9)
+                .mapToObj(index -> users.register(new UserDto(null, null, "Игрок", "Номер" + index, 5d))).toList();
+        UUID td = players.get(0);
+        tournaments.createTournament(td, 2, "MP", "Свободные встречи", 1, true);
+        TournamentDto tournament = tournamentRepository.getById(current.getByTd(td).getUuid());
+        UUID tournamentId = tournament.id();
+        tournaments.addPair(td, players.get(1), players.get(2));
+        tournaments.addPair(td, players.get(3), players.get(4));
+        List<PairDto> scheduled = tournaments.getAllPlayers(td).pairs();
+        nodes.addNodes(List.of(new TournamentNode(null, tournamentId, 1, 0, List.of(1), scheduled.getFirst(), scheduled.getLast())));
+        tournamentRepository.save(new TournamentDto(tournamentId, td, tournament.tds(), tournament.countType(), 2, 1,
+                tournament.name(), TournamentStatus.STARTED, true));
+        UUID scheduledPlayer = players.get(1);
+        UUID latePlayer = players.get(5);
+        UUID otherLate = players.get(7);
+        tournaments.joinTournament(tournamentId, latePlayer, players.get(6));
+        tournaments.setPreliminaryResultsStatus(td);
+        tournaments.joinTournament(tournamentId, otherLate, players.get(8));
+
+        assertTrue(tournaments.getBoardEntryContext(scheduledPlayer).withMovement());
+        assertFalse(tournaments.getBoardEntryContext(latePlayer).withMovement());
+        assertEquals(1, options.getAvailableOpponents(latePlayer, 1).size());
+        UUID author = scheduledAuthor ? scheduledPlayer : latePlayer;
+        UUID opponent = scheduledAuthor ? latePlayer : scheduledPlayer;
+        var pass = new RawBoardEntry("pass", null, null, 0);
+        assertEquals(BoardEntryStateException.Reason.SCHEDULE_CONFLICT, assertThrows(BoardEntryStateException.class,
+                () -> service.addTournamentBoardEntryOutsideMovement(author, 1, pass, opponent, PairSide.NS)).getReason());
+        assertFalse(options.getAvailableOpponentsOutsideMovement(author, 1).stream()
+                .anyMatch(pair -> pair.firstPlayer().id().equals(opponent) || pair.secondPlayer().id().equals(opponent)));
+        assertEquals(1, nodes.findByBoardNumber(tournamentId, 1).size());
+
+        PairBoardResult saved = service.addTournamentBoardEntryOutsideMovement(author, 2, pass, opponent, PairSide.NS);
+        TournamentNode extra = nodes.findNode(latePlayer, tournamentId, 2).orElseThrow();
+        assertEquals(0, extra.round());
+        assertTrue(movements.getMovementCard(latePlayer).isEmpty());
+        assertEquals(List.of(1), movements.getMovementNextRound(scheduledPlayer).dealsNotPlayed());
+        assertThrows(BoardEntryStateException.class, () -> movements.withdrawBoard(td, latePlayer, 2));
+        service.addTournamentBoardEntryForPlayer(latePlayer, 1, pass, otherLate, PairSide.EW);
+        assertEquals(2, nodes.findByBoardNumber(tournamentId, 1).size());
+
+        tournaments.finishTournament(td);
+        assertTrue(options.getDirectorEntryContext(td).correctionOnly());
+        assertEquals(List.of(extra.ew()), options.getAvailablePairsByTd(td, 2, author));
+        assertEquals(saved.entryId(), service.addTournamentBoardEntryByTd(td, 2, pass, opponent, author).entryId());
+        assertThrows(TournamentStateException.class, () -> service.addTournamentBoardEntryByTd(td, 1, pass,
+                scheduled.getFirst().firstPlayer().id(), scheduled.getLast().firstPlayer().id()));
     }
 }

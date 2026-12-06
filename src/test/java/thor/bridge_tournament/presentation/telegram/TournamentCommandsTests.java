@@ -19,6 +19,8 @@ import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentStartOptionsDto;
+import thor.bridge_tournament.core.port.dto.tournament.TeamTournamentStartDto;
 import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentSummaryDto;
@@ -323,17 +325,38 @@ public class TournamentCommandsTests {
 
     @Test
     public void startRequiresItsOwnConfirmationAndRunsOnlyOnce() throws Exception {
-        when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(alice), List.of()));
+        UUID tournament = UUID.randomUUID();
+        when(tournaments.getStartOptions(ownerId)).thenReturn(new TournamentStartOptionsDto(
+                new TournamentPlayers(List.of(alice), List.of(), tournament), false, 0));
         UserSession session = new StartTournamentHandler(tournaments)
                 .handle(message("/starttournament"), client, ownerId).orElseThrow();
-        assertTrue(lastMessage().getText().contains("При игре с движением"));
-        assertTrue(lastMessage().getText().contains("не попадёт в расписание"));
+        assertTrue(lastMessage().getText().contains("Игроков без пары: 1"));
         String confirm = buttonEnding(":start");
         assertFalse(session.handleMessage(callback("old:start"), client));
-        verify(tournaments, never()).startTournament(any());
+        verify(tournaments, never()).startTournament(any(), any());
         assertTrue(session.handleMessage(callback(confirm), client));
         assertTrue(session.handleMessage(callback(confirm), client));
-        verify(tournaments, times(1)).startTournament(ownerId);
+        verify(tournaments, times(1)).startTournament(ownerId, tournament);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    public void startWithMovementUsesTheSelectedFormatAndTheTournamentFromThePrompt(boolean team) throws Exception {
+        UUID tournament = UUID.randomUUID();
+        when(tournaments.getStartOptions(ownerId)).thenReturn(new TournamentStartOptionsDto(
+                new TournamentPlayers(List.of(), List.of(), tournament), true, 4));
+        when(tournaments.startTeamTournament(ownerId, tournament)).thenReturn(new TeamTournamentStartDto(List.of(), 0, 0));
+        UserSession session = new StartTournamentHandler(tournaments)
+                .handle(message("/starttournament"), client, ownerId).orElseThrow();
+        assertEquals(List.of("Парный", "Командный"), selectionButtons(client).stream().map(InlineKeyboardButton::getText).toList());
+        Update foreign = callback(buttonEnding(team ? ":teams" : ":pairs"));
+        foreign.getCallbackQuery().setFrom(new User(42L, "Другой", false));
+        assertFalse(session.handleMessage(foreign, client));
+        verify(tournaments, never()).startTeamTournament(any(), any());
+        verify(tournaments, never()).startTournament(any(), any());
+        assertTrue(session.handleMessage(callback(buttonEnding(team ? ":teams" : ":pairs")), client));
+        if (team) verify(tournaments).startTeamTournament(ownerId, tournament);
+        else verify(tournaments).startTournament(ownerId, tournament);
     }
 
     @Test

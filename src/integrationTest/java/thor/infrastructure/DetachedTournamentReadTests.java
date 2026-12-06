@@ -300,15 +300,17 @@ public class DetachedTournamentReadTests {
         jdbc.update("UPDATE tournaments SET status = 'STARTED' WHERE id = ?", first);
         tournaments.joinTournament(first, latePlayer, null);
         jdbc.update("UPDATE tournaments SET status = 'PRELIMINARY_RESULTS' WHERE id = ?", first);
-        assertThrows(TournamentStateException.class, () -> tournaments.getRegistrationPlayers(first));
-        assertThrows(TournamentStateException.class, () -> tournaments.joinTournament(first, user(), null));
+        assertEquals(List.of(latePlayer), tournaments.getRegistrationPlayers(first).playersWithOutPair().stream().map(UserDto::id).toList());
+        tournaments.joinTournament(first, user(), null);
+        assertEquals(2, tournaments.getRegistrationPlayers(first).pairs().size());
 
         tournaments.createTournament(td, 4, "MP", "С движением", 2, true);
         UUID moving = current.getByTd(td).getUuid();
         tournaments.joinTournament(moving, player, null);
         jdbc.update("UPDATE tournaments SET status = 'STARTED' WHERE id = ?", moving);
-        assertThrows(TournamentStateException.class, () -> tournaments.getRegistrationPlayers(moving));
-        assertThrows(TournamentStateException.class, () -> tournaments.joinTournament(moving, user(), null));
+        assertEquals(List.of(player), tournaments.getRegistrationPlayers(moving).playersWithOutPair().stream().map(UserDto::id).toList());
+        tournaments.joinTournament(moving, user(), null);
+        assertEquals(1, tournaments.getRegistrationPlayers(moving).pairs().size());
         jdbc.update("UPDATE tournaments SET status = 'FINISHED' WHERE id = ?", moving);
         assertThrows(TournamentStateException.class, () -> tournaments.joinTournament(moving, player, partner));
     }

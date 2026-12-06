@@ -36,7 +36,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor(onConstructor_ = @Autowired)
 public class TelegramCommandMenu {
     private static final List<TelegramCommand> ADMIN_COMMANDS = List.of(TelegramCommand.REGISTER_USER, TelegramCommand.LINK_TG);
-    private static final List<TelegramCommand> COMMAND_ORDER = List.of(TelegramCommand.ADD_TOURNAMENT_ENTRY, TelegramCommand.FIX, TelegramCommand.VIEW_BOARD, TelegramCommand.HAND,
+    private static final List<TelegramCommand> COMMAND_ORDER = List.of(TelegramCommand.ADD_TOURNAMENT_ENTRY, TelegramCommand.ADD_ENTRY_OUTSIDE, TelegramCommand.FIX, TelegramCommand.VIEW_BOARD, TelegramCommand.HAND,
             TelegramCommand.HAND_ID, TelegramCommand.CLEAR_DEAL, TelegramCommand.MINIMAX, TelegramCommand.NEXT_ROUND, TelegramCommand.MOVEMENT_CARD,
             TelegramCommand.ADD_TOURNAMENT_ENTRY_BY_TD, TelegramCommand.TOURNAMENT_RESULTS, TelegramCommand.HELP,
             TelegramCommand.SETTINGS, TelegramCommand.TOURNAMENT_SETTINGS, TelegramCommand.TEAM_RESULTS,
@@ -140,6 +140,7 @@ public class TelegramCommandMenu {
         }
         if (playing || player != null && player.status() == TournamentStatus.PRELIMINARY_RESULTS) {
             names.add(TelegramCommand.ADD_TOURNAMENT_ENTRY);
+            if (player.withMovement() && player.status() != TournamentStatus.CREATED) names.add(TelegramCommand.ADD_ENTRY_OUTSIDE);
             names.add(TelegramCommand.FIX);
             if (playing && player.withMovement()) {
                 names.addAll(List.of(TelegramCommand.NEXT_ROUND, TelegramCommand.MOVEMENT_CARD));
@@ -151,6 +152,8 @@ public class TelegramCommandMenu {
         }
         if (directing) {
             names.addAll(DIRECTOR_COMMANDS);
+        } else if (director != null) {
+            names.add(TelegramCommand.ADD_TOURNAMENT_ENTRY_BY_TD);
         }
         if (resultsAvailable(player) || resultsAvailable(director)) {
             names.add(TelegramCommand.TOURNAMENT_RESULTS);
@@ -161,7 +164,7 @@ public class TelegramCommandMenu {
         }
         if (director != null) names.addAll(List.of(TelegramCommand.ADD_PBN, TelegramCommand.TOURNAMENT_SETTINGS));
         if (player != null && player.supportsTeams()) {
-            if (player.hasPair() && player.status() != TournamentStatus.FINISHED) {
+            if (player.canChangeTeams() && player.hasPair() && player.status() != TournamentStatus.FINISHED) {
                 names.addAll(List.of(TelegramCommand.ADD_TEAM, TelegramCommand.LEAVE_TEAM));
             }
             if (resultsAvailable(player)) {
@@ -169,9 +172,10 @@ public class TelegramCommandMenu {
             }
         }
         if (director != null && director.supportsTeams()) {
-            names.addAll(List.of(TelegramCommand.ADD_TEAM_BY_TD, TelegramCommand.TEAM_RESULTS));
-            if (directing) {
-                names.add(TelegramCommand.REMOVE_TEAM_BY_TD);
+            names.add(TelegramCommand.TEAM_RESULTS);
+            if (director.canChangeTeams()) {
+                names.add(TelegramCommand.ADD_TEAM_BY_TD);
+                if (directing) names.add(TelegramCommand.REMOVE_TEAM_BY_TD);
             }
         }
         return names.stream().sorted(Comparator.comparingInt(name -> {

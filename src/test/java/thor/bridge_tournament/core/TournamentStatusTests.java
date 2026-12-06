@@ -91,8 +91,8 @@ public class TournamentStatusTests {
     }
 
     @ParameterizedTest
-    @CsvSource({"CREATED,false,true", "CREATED,true,true", "STARTED,false,true", "STARTED,true,false",
-            "PRELIMINARY_RESULTS,false,false", "PRELIMINARY_RESULTS,true,false", "FINISHED,false,false", "FINISHED,true,false"})
+    @CsvSource({"CREATED,false,true", "CREATED,true,true", "STARTED,false,true", "STARTED,true,true",
+            "PRELIMINARY_RESULTS,false,true", "PRELIMINARY_RESULTS,true,true", "FINISHED,false,false", "FINISHED,true,false"})
     public void directorEditingAndSelfRegistrationHaveSeparateRestrictions(TournamentStatus status, boolean moving, boolean canJoin) {
         var tournament = new Tournament(director, 8, 4, "Club", UUID.randomUUID(), new java.util.HashSet<>(Set.of(director)), CountType.MP, status, moving);
         if (canJoin) assertDoesNotThrow(tournament::checkPlayersCanBeAdded);

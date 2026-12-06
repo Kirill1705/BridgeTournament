@@ -11,6 +11,10 @@ import java.util.UUID;
 public interface TournamentNodeRepository {
     List<TournamentNode> findByBoardNumber(UUID tournamentId, int boardNumber);
 
+    List<TournamentNode> findRecordedMeetings(UUID tournamentId, int boardNumber);
+
+    Set<UUID> findScheduledPlayerIds(UUID tournamentId);
+
     Set<UUID> findPlayedPairIds(UUID tournamentId, int boardNumber);
 
     void addNodes(List<TournamentNode> nodes);

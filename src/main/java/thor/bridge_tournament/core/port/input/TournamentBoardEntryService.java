@@ -16,10 +16,13 @@ public interface TournamentBoardEntryService {
     PairBoardResult addTournamentBoardEntryForPlayer(UUID userId, int boardNumber, RawBoardEntry entry, UUID opponentId);
 
     /**
-     * Для турнира без движения указываются соперник и сторона пары автора.
-     * Для турнира с движением оба значения должны быть null: стороны заданы расписанием.
+     * Для свободной встречи указываются соперник и сторона пары автора.
+     * Для встречи по расписанию оба значения должны быть null.
      */
     PairBoardResult addTournamentBoardEntryForPlayer(UUID userId, int boardNumber, RawBoardEntry entry, UUID opponentId, PairSide pairSide);
+
+    PairBoardResult addTournamentBoardEntryOutsideMovement(UUID userId, int boardNumber, RawBoardEntry entry,
+                                                          UUID opponentId, PairSide pairSide);
 
     /**
      * Судья может ввести или перезаписать результат встречи в своём текущем турнире.

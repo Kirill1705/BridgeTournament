@@ -1,6 +1,7 @@
 package thor.bridge_tournament.core.domain.movement;
 
 import thor.bridge_tournament.core.exception.*;
+import thor.bridge_tournament.core.domain.tournament.MovementType;
 
 import java.util.Collection;
 import java.util.HashSet;
@@ -9,6 +10,10 @@ import java.util.Set;
 
 public class MovementValidator {
     public void validate(int pairsCount, int roundsCount, List<MovementBodyNode> nodes) {
+        validate(MovementType.HOWELL, pairsCount, roundsCount, nodes);
+    }
+
+    public void validate(MovementType type, int pairsCount, int roundsCount, List<MovementBodyNode> nodes) {
         if (pairsCount < 2 || pairsCount % 2 != 0) {
             throw new DomainValidationException("В шаблоне движения должно быть чётное число пар, не менее двух");
         }
@@ -31,7 +36,33 @@ public class MovementValidator {
                 throw new DomainValidationException("Встречи должны идти по турам и столам; столы нумеруются с 0");
             }
         }
-        validate(nodes);
+        if (type == MovementType.TEAM_ROUND_ROBIN) {
+            validateTeamRounds(tablesCount, roundsCount, nodes);
+        } else {
+            validate(nodes);
+        }
+    }
+
+    private void validateTeamRounds(int teams, int rounds, List<MovementBodyNode> nodes) {
+        if (teams % 2 != 0 || rounds >= teams) {
+            throw new DomainValidationException("Командный шаблон требует чётное число мест для команд и меньше туров, чем мест");
+        }
+        Set<NumberPair> matches = new HashSet<>();
+        for (MovementBodyNode node : nodes) {
+            int home = node.tableNumber();
+            int away = (node.ew() - 1) / 2;
+            if (node.ns() != 2 * home + 1 || node.ew() % 2 != 0 || home == away
+                    || node.boardSetNumber() != node.roundNumber()) {
+                throw new DomainValidationException("В командном шаблоне NS остаётся за своим столом, а обе пары играют набор своего тура");
+            }
+            MovementBodyNode otherTable = nodes.get((node.roundNumber() - 1) * teams + away);
+            if (otherTable.ew() != 2 * home + 2) {
+                throw new DomainValidationException("В командном матче должен быть ответный стол с противоположными осями");
+            }
+            if (home < away && !matches.add(new NumberPair(home, away))) {
+                throw new DomainValidationException("В командном движении соперники не должны повторяться");
+            }
+        }
     }
 
     public void validate(Collection<MovementBodyNode> nodes) {
