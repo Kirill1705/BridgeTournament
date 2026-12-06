@@ -74,6 +74,7 @@ public class TournamentBoardEntryServiceTests {
         when(users.getById(player.id())).thenReturn(player);
         when(boards.findByTournament(tournamentId, 7)).thenReturn(Optional.of(board));
         when(boards.getById(board.id())).thenReturn(Optional.of(board));
+        when(nodes.findScheduledPlayerIds(tournamentId)).thenReturn(java.util.Set.of(player.id()));
         when(nodes.findNode(player.id(), tournamentId, 7)).thenReturn(Optional.of(node));
         when(entries.findByMeeting(node.id(), board.id())).thenReturn(Optional.empty());
         when(entries.save(any())).thenReturn(entryId);
@@ -131,7 +132,9 @@ public class TournamentBoardEntryServiceTests {
     @Test
     public void movingTournamentDoesNotAcceptAnExplicitOpponent() {
         assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, ns.firstPlayer().id()));
-        verifyNoInteractions(nodes, boards, entries);
+        verify(nodes).findScheduledPlayerIds(tournamentId);
+        verifyNoMoreInteractions(nodes);
+        verifyNoInteractions(boards, entries);
     }
 
     @Test

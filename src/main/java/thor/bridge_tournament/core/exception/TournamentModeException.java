@@ -15,5 +15,5 @@ public final class TournamentModeException extends DomainConflictException {
         this.requirement = requirement;
     }
 
-    public enum Requirement { MOVEMENT, FREE_MOVEMENT, TEAMS_ENABLED }
+    public enum Requirement { MOVEMENT, FREE_MOVEMENT, TEAM_MOVEMENT, TEAMS_ENABLED }
 }

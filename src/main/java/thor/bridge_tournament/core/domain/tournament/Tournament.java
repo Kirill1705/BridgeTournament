@@ -32,6 +32,13 @@ public class Tournament {
 
     private final boolean withMovement;
 
+    private boolean teamMovement;
+
+    public Tournament(UUID ownerId, Integer boards, Integer rounds, String name, UUID uuid, Set<UUID> tds,
+                      CountType countType, TournamentStatus status, boolean withMovement) {
+        this(ownerId, boards, rounds, name, uuid, tds, countType, status, withMovement, false);
+    }
+
     public Tournament(UUID ownerId, Integer boards, Integer rounds, CountType countType, String name) {
         this(ownerId, boards, rounds, countType, name, false);
     }
@@ -54,6 +61,12 @@ public class Tournament {
 
     public void start() {
         changeStatus(TournamentStatus.STARTED, Operation.START);
+    }
+
+    public void startTeamMovement() {
+        checkWithMovement();
+        start();
+        teamMovement = true;
     }
 
     public void setPreliminaryResultsStatus() {
@@ -95,7 +108,7 @@ public class Tournament {
     }
 
     public void checkPlayersCanBeAdded() {
-        if (status != TournamentStatus.CREATED && !(status == TournamentStatus.STARTED && !withMovement)) {
+        if (status == TournamentStatus.FINISHED) {
             throw invalidState(Operation.REGISTER);
         }
     }

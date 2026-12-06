@@ -25,6 +25,25 @@ public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNod
         """)
     List<TournamentNodeEntity> findByBoardNumber(UUID tournamentId, int boardNumber);
 
+    @EntityGraph(attributePaths = {"ns.firstPlayer", "ns.secondPlayer", "ew.firstPlayer", "ew.secondPlayer", "boards"})
+    @Query("""
+        SELECT DISTINCT tn FROM TournamentNodeEntity tn JOIN tn.boards board
+        WHERE tn.tournamentId = :tournamentId AND board = :boardNumber AND EXISTS (
+            SELECT tne.id.boardEntryId FROM TournamentNodeEntryEntity tne
+            JOIN BoardEntryEntity be ON be.id = tne.id.boardEntryId
+            WHERE tne.id.nodeId = tn.id AND be.board.number = :boardNumber AND be.removed = false
+        )
+        """)
+    List<TournamentNodeEntity> findRecordedMeetings(UUID tournamentId, int boardNumber);
+
+    @Query(value = """
+        SELECT DISTINCT member.player_id FROM tournament_nodes tn
+        JOIN pairs p ON p.id IN (tn.ns, tn.ew)
+        CROSS JOIN LATERAL (VALUES (p.first_player_id), (p.second_player_id)) AS member(player_id)
+        WHERE tn.tournament_id = :tournamentId AND tn.round > 0
+        """, nativeQuery = true)
+    Set<UUID> findScheduledPlayerIds(UUID tournamentId);
+
     @Query(value = """
         SELECT DISTINCT pair_id FROM tournament_nodes tn
         CROSS JOIN LATERAL (VALUES (tn.ns), (tn.ew)) AS participant(pair_id)
@@ -44,7 +63,7 @@ public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNod
         LEFT JOIN FETCH pew.firstPlayer
         LEFT JOIN FETCH pew.secondPlayer
         LEFT JOIN FETCH tn.boards
-        WHERE (pns.firstPlayer.id = :playerId OR pns.secondPlayer.id = :playerId OR pew.firstPlayer.id = :playerId OR pew.secondPlayer.id = :playerId) AND tn.tournamentId = :tournamentId
+        WHERE (pns.firstPlayer.id = :playerId OR pns.secondPlayer.id = :playerId OR pew.firstPlayer.id = :playerId OR pew.secondPlayer.id = :playerId) AND tn.tournamentId = :tournamentId AND tn.round > 0
         ORDER BY tn.round
         """)
     List<TournamentNodeEntity> findByPlayersAndTournament(UUID playerId, UUID tournamentId);
@@ -89,7 +108,7 @@ public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNod
         LEFT JOIN FETCH tn.ew pew
         LEFT JOIN FETCH pew.firstPlayer
         LEFT JOIN FETCH pew.secondPlayer
-        WHERE (pns.firstPlayer.id = :playerId OR pns.secondPlayer.id = :playerId OR pew.firstPlayer.id = :playerId OR pew.secondPlayer.id = :playerId) AND tn.tournamentId = :tournamentId AND EXISTS (
+        WHERE (pns.firstPlayer.id = :playerId OR pns.secondPlayer.id = :playerId OR pew.firstPlayer.id = :playerId OR pew.secondPlayer.id = :playerId) AND tn.tournamentId = :tournamentId AND tn.round > 0 AND EXISTS (
             SELECT tnb FROM TournamentNodeEntity pendingNode
             JOIN pendingNode.boards tnb
             WHERE pendingNode.id = tn.id AND NOT EXISTS (

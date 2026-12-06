@@ -9,6 +9,7 @@ import thor.bridge_tournament.core.port.dto.movement.PairMovementNextRoundInfo;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
 import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
+import thor.bridge_tournament.core.port.dto.tournament.TeamTournamentStartDto;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.port.dto.tournament_result.PairTournamentResultDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TeamTournamentReportDto;
@@ -186,12 +187,36 @@ public final class TournamentMessages {
         sendLines(client, chatId, lines);
     }
 
+    public static String movementTableLabel(PairMovementEntryDto meeting) {
+        return "Тур " + meeting.round() + ", стол " + (meeting.table() + 1);
+    }
+
+    public static void teamMovementStarted(TelegramClient client, long chatId, TeamTournamentStartDto started) throws TelegramApiException {
+        List<String> lines = new ArrayList<>();
+        lines.add("Командный турнир начат.");
+        if (started.unassignedPairs() > 0 || started.unpairedPlayers() > 0) {
+            lines.add("Вне расписания — пар без команды: " + started.unassignedPairs() + ", игроков без пары: " + started.unpairedPlayers() + ".");
+        }
+        lines.add("\nРаскладка одного комплекта для каждого тура. В строке указаны первые сдачи за столами.");
+        lines.add("После сигнала передайте коробку следующему активному столу по возрастанию номеров. "
+                + "Последний стол передаёт на первый. Если есть резерв, последний стол кладёт сдачу в конец очереди, "
+                + "а первый берёт из её начала. Стол без сдачи ждёт следующего шага. "
+                + "После указанного числа шагов тур окончен.");
+        for (TeamTournamentStartDto.RelayRound round : started.relay()) {
+            String placement = round.tables().stream().map(table -> "стол " + table.number() + " — "
+                    + (table.firstBoard() == null ? "ждёт" : "сдача " + table.firstBoard())).collect(Collectors.joining(", "));
+            String reserve = round.reserve().isEmpty() ? "" : ". Очередь резерва — " + boardNumbers(round.reserve());
+            lines.add("\nТур " + round.round() + ", шагов " + round.steps() + ". " + placement + reserve + ".");
+        }
+        sendLines(client, chatId, lines);
+    }
+
     private static void addMovementLines(List<String> lines, PairMovementEntryDto meeting) {
         if (meeting.isRest()) {
             lines.add("\nТур " + meeting.round() + " — отдых. Встречи и сдач нет.");
             return;
         }
-        lines.add("\nТур " + meeting.round() + ", стол " + meeting.table() + ", ось " + meeting.pairSide());
+        lines.add("\n" + movementTableLabel(meeting) + ", ось " + meeting.pairSide());
         lines.add("Соперники: " + (meeting.opponents() == null ? "нет"
                 : user(meeting.opponents().firstPlayer()) + " — " + user(meeting.opponents().secondPlayer())));
         lines.add("Сдачи: " + boardNumbers(meeting.boards()));

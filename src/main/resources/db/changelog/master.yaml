@@ -41,3 +41,5 @@ databaseChangeLog:
       file: db/changelog/changeset/020-retain-all-hand-photos.sql
   - include:
       file: db/changelog/changeset/021-tournament-teams.sql
+  - include:
+      file: db/changelog/changeset/022-team-movements.sql

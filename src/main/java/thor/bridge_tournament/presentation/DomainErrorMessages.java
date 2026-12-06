@@ -18,6 +18,7 @@ public final class DomainErrorMessages {
             case TournamentModeException mode -> switch (mode.getRequirement()) {
                 case MOVEMENT -> "Эта операция доступна только в турнире с движением.";
                 case FREE_MOVEMENT -> "Эта операция доступна только в турнире без движения.";
+                case TEAM_MOVEMENT -> "Турнир уже запущен с парным движением. Командный зачёт для него недоступен.";
                 case TEAMS_ENABLED -> "В турнире не включена поддержка команд. Судья может включить её в настройках турнира.";
             };
             case TournamentAccessException access -> switch (access.getReason()) {
@@ -56,6 +57,7 @@ public final class DomainErrorMessages {
                 case MEETING_CHANGED -> "Состав встреч изменился. Начните судейский ввод заново.";
                 case NO_MEETING_IN_SCHEDULE -> "В расписании выбранной пары нет этой сдачи.";
                 case OTHER_PARTICIPANTS_IN_MEETING -> "Выберите игроков из двух пар, которые встречаются на этой сдаче.";
+                case SCHEDULE_CONFLICT -> "Эта сдача уже назначена расписанием одной из пар. Выберите другую сдачу или соперников.";
                 case NO_UNRECORDED_BOARDS -> "Для вашей пары больше нет незаписанных сдач в расписании.";
                 case WITHDRAWAL_CHANGED -> "Результат уже изменён или удалён. Начните снятие сдачи заново.";
                 case CONFIRMATION_STALE -> "Результат уже изменён. Используйте кнопки из нового запроса.";
@@ -126,6 +128,7 @@ public final class DomainErrorMessages {
             case CHANGE_PARTICIPANTS -> "После завершения турнира состав участников и судей закрыт для изменений.";
             case REPLACE_PLAYER -> "Заменить игрока можно до завершения турнира.";
             case ENTER_RESULT -> "Запись и исправление результатов закрыты. Турнир завершён.";
+            case CORRECT_EXISTING_RESULT -> "В завершённом турнире судья может исправить только сохранённый результат встречи тех же пар.";
             case WITHDRAW_BOARD -> status == TournamentStatus.CREATED ? "Снимать сдачи можно после начала турнира."
                     : "Снятие сдач закрыто. Турнир завершён.";
             case CLEAR_DEAL -> "Сдача относится к завершённому турниру. Удаление рук и минимакса закрыто.";

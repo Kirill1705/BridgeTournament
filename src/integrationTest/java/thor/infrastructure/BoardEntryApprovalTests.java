@@ -282,7 +282,7 @@ public class BoardEntryApprovalTests {
         assertTrue(results.getProtocols(td).stream().allMatch(protocol -> protocol.protocol().isEmpty()));
         UUID nodeId = jdbc.queryForObject("SELECT node_id FROM tournament_node_entries WHERE board_entry_id = ?", UUID.class, draft.entryId());
         assertEquals(List.of(1), nodes.getDealsNotPlayed(nodeId));
-        assertTrue(nodes.findNextNodeForPlayer(north, tournamentId).isPresent());
+        assertTrue(nodes.findNextNodeForPlayer(north, tournamentId).isEmpty());
 
         setting(north, SettingKey.SHOW_OWN_PAIR_POINTS, true);
         setting(east, SettingKey.SHOW_OWN_PAIR_POINTS, true);

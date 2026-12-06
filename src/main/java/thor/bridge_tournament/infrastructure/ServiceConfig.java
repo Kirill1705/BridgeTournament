@@ -38,8 +38,8 @@ public class ServiceConfig {
 
     @Bean
     public TournamentEntryOptionsService tournamentEntryOptionsService(CurrentTournamentManager current,
-            PairRepository pairs, TournamentNodeRepository nodes, TransactionalManager transactions) {
-        return new TournamentEntryOptionsServiceImpl(current, pairs, nodes, transactions);
+            PairRepository pairs, TournamentNodeRepository nodes, BoardRepository boards, TransactionalManager transactions) {
+        return new TournamentEntryOptionsServiceImpl(current, pairs, nodes, boards, transactions);
     }
 
     @Bean
@@ -136,7 +136,8 @@ public class ServiceConfig {
 
     @Bean
     public MovementService movementService(TournamentNodeRepository tournamentNodeRepository, TransactionalManager transactionalManager, CurrentTournamentManager currentTournamentManager, MovementRepository movementRepository,
-                                           PairRepository pairRepository, BoardRepository boardRepository, BoardEntryRepository boardEntryRepository) {
+                                           PairRepository pairRepository, BoardRepository boardRepository, BoardEntryRepository boardEntryRepository,
+                                           TournamentTeamRepository teams) {
         return new MovementServiceImpl(
                 currentTournamentManager,
                 tournamentNodeRepository,
@@ -144,7 +145,8 @@ public class ServiceConfig {
                 movementRepository,
                 pairRepository,
                 boardRepository,
-                boardEntryRepository
+                boardEntryRepository,
+                teams
                 );
     }
 
@@ -171,7 +173,7 @@ public class ServiceConfig {
     }
 
     @Bean
-    public TournamentService tournamentService(PairRepository pairRepository, MovementRepository movementRepository, ConfirmationSender confirmationSender, TournamentNodeRepository tournamentNodeRepository, TransactionalManager transactionalManager, BoardRepository boardRepository, CurrentTournamentManager currentTournamentManager, TournamentStatusNotifications notifications, BoardEntryManager boardEntryManager, @Lazy BoardResultSender sender) {
+    public TournamentService tournamentService(PairRepository pairRepository, MovementRepository movementRepository, ConfirmationSender confirmationSender, TournamentNodeRepository tournamentNodeRepository, TransactionalManager transactionalManager, BoardRepository boardRepository, CurrentTournamentManager currentTournamentManager, TournamentStatusNotifications notifications, BoardEntryManager boardEntryManager, @Lazy BoardResultSender sender, TournamentTeamRepository teams) {
         return new TournamentServiceImpl(
                 currentTournamentManager,
                 confirmationSender,
@@ -182,7 +184,8 @@ public class ServiceConfig {
                 pairRepository,
                 notifications,
                 boardEntryManager,
-                sender
+                sender,
+                teams
         );
     }
 

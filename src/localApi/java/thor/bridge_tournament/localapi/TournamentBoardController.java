@@ -125,7 +125,7 @@ public class TournamentBoardController {
 
     @GetMapping(DIRECTOR + "/entry-options")
     public DirectorEntryOptions directorEntryOptions(@ActorId UUID actor) {
-        return new DirectorEntryOptions(options.isDirectorTournamentWithMovement(actor));
+        return new DirectorEntryOptions(options.getDirectorEntryContext(actor).withMovement());
     }
 
     @PostMapping(PLAYER + BOARD + ENTRIES)

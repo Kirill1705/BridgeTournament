@@ -16,16 +16,25 @@ import java.util.UUID;
 public class FreeTournamentEntryBoardState extends AddEntryBoardIdState {
     private final TournamentEntryOptionsService options;
     private final UUID userId;
-    private final boolean director;
+    private final Mode mode;
     private List<PairDto> pairs;
 
     @Override
     protected boolean validateBoard(int number, TelegramClient client, long chatId) throws TelegramApiException {
-        pairs = director ? options.getAvailablePairsByTd(userId, number, null) : options.getAvailableOpponents(userId, number);
-        if (director ? pairs.size() < 2 : pairs.isEmpty()) {
-            TournamentMessages.send(client, chatId, director ? "В турнире должно быть хотя бы две пары для ввода результата."
-                    : "Для этой сдачи нет доступных пар: результат уже введён или нет свободных соперников."
-                    + " Для исправления последнего ввода используйте /fix. Можно ввести другой номер сдачи.");
+        pairs = switch (mode) {
+            case DIRECTOR, DIRECTOR_CORRECTION -> options.getAvailablePairsByTd(userId, number, null);
+            case PLAYER -> options.getAvailableOpponents(userId, number);
+            case OUTSIDE_MOVEMENT -> options.getAvailableOpponentsOutsideMovement(userId, number);
+        };
+        if (director() ? pairs.size() < 2 : pairs.isEmpty()) {
+            String message = switch (mode) {
+                case DIRECTOR -> "В турнире должно быть хотя бы две пары для ввода результата.";
+                case DIRECTOR_CORRECTION -> "На этой сдаче нет сохранённых результатов для исправления. Введите другой номер.";
+                case OUTSIDE_MOVEMENT -> "Для этой сдачи нет свободной встречи вне расписания. Введите другой номер сдачи.";
+                case PLAYER -> "Для этой сдачи нет доступных пар: результат уже введён или нет свободных соперников."
+                        + " Для исправления последнего ввода используйте /fix. Можно ввести другой номер сдачи.";
+            };
+            TournamentMessages.send(client, chatId, message);
             return false;
         }
         return true;
@@ -37,7 +46,13 @@ public class FreeTournamentEntryBoardState extends AddEntryBoardIdState {
         data.setSecondPairPlayer(null);
         data.setOpponent(null);
         data.setPairSide(null);
-        return director ? new FreeTournamentEntryPairsState(options, userId, pairs, this)
+        return director() ? new FreeTournamentEntryPairsState(options, userId, pairs, this, mode == Mode.DIRECTOR_CORRECTION)
                 : new AddTournamentEntryPairSideState(new AddTournamentEntryOpponentState(pairs, this));
     }
+
+    private boolean director() {
+        return mode == Mode.DIRECTOR || mode == Mode.DIRECTOR_CORRECTION;
+    }
+
+    public enum Mode { PLAYER, OUTSIDE_MOVEMENT, DIRECTOR, DIRECTOR_CORRECTION }
 }

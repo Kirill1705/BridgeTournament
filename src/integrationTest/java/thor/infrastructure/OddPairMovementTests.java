@@ -169,8 +169,13 @@ public class OddPairMovementTests {
         for (UUID player : cards.keySet()) {
             assertThrows(TournamentStateException.class, () -> entries.addTournamentBoardEntryForPlayer(player, 1, raw, null));
         }
-        assertThrows(TournamentStateException.class, () -> entries.addTournamentBoardEntryByTd(td, 1, raw,
-                pairs.getFirst().firstPlayer().id(), pairs.getLast().firstPlayer().id()));
+        TournamentNode firstGame = games.getFirst();
+        int firstBoard = firstGame.boards().getFirst();
+        PairBoardResult corrected = entries.addTournamentBoardEntryByTd(td, firstBoard, raw,
+                firstGame.ns().firstPlayer().id(), firstGame.ew().secondPlayer().id());
+        assertEquals(played.get(new PlayedBoard(firstGame.round(), firstGame.table(), firstBoard)), corrected.entryId());
+        assertThrows(TournamentStateException.class, () -> entries.addTournamentBoardEntryByTd(td, firstBoard, raw,
+                firstGame.ns().firstPlayer().id(), firstGame.ns().secondPlayer().id()));
         assertReports(td, boardCount, played);
     }
 

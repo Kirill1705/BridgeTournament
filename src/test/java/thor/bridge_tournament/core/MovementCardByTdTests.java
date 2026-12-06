@@ -22,6 +22,7 @@ import thor.bridge_tournament.core.port.output.repository.PairRepository;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentNodeRepository;
+import thor.bridge_tournament.core.port.output.repository.TournamentTeamRepository;
 import thor.bridge_tournament.core.service.MovementServiceImpl;
 
 import java.util.List;
@@ -40,7 +41,7 @@ public class MovementCardByTdTests {
     private final TournamentNodeRepository nodes = mock(TournamentNodeRepository.class);
     private final MovementServiceImpl service = new MovementServiceImpl(current, nodes,
             mock(TransactionalManager.class), mock(MovementRepository.class),
-            mock(PairRepository.class), mock(BoardRepository.class), mock(BoardEntryRepository.class));
+            mock(PairRepository.class), mock(BoardRepository.class), mock(BoardEntryRepository.class), mock(TournamentTeamRepository.class));
 
     @ParameterizedTest
     @EnumSource(TournamentStatus.class)

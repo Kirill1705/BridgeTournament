@@ -27,6 +27,7 @@ import thor.bridge_tournament.core.port.output.repository.*;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -40,6 +41,7 @@ public class MovementServiceImpl implements MovementService {
     private final PairRepository pairRepository;
     private final BoardRepository boardRepository;
     private final BoardEntryRepository boardEntryRepository;
+    private final TournamentTeamRepository teams;
 
 
     @Override
@@ -60,7 +62,7 @@ public class MovementServiceImpl implements MovementService {
     private List<PairMovementEntryDto> getMovementCard(UUID userId, Tournament tournament) {
         tournament.checkWithMovement();
         List<TournamentNode> nodes = tournamentGamesRepository.getAllMovementsForPlayer(userId, tournament.getUuid());
-        if (nodes.isEmpty()) {
+        if (nodes.isEmpty() && (!tournament.isTeamMovement() || !belongsToTeam(tournament.getUuid(), userId))) {
             return List.of();
         }
         Map<Integer, PairMovementEntryDto> meetings = nodes.stream()
@@ -69,6 +71,13 @@ public class MovementServiceImpl implements MovementService {
         int roundsCount = tournamentGamesRepository.getRoundsCount(tournament.getUuid());
         return java.util.stream.IntStream.rangeClosed(1, roundsCount)
                 .mapToObj(round -> meetings.getOrDefault(round, PairMovementEntryDto.rest(round))).toList();
+    }
+
+    private boolean belongsToTeam(UUID tournamentId, UUID playerId) {
+        List<UUID> registeredPairs = teams.findByTournamentId(tournamentId).stream()
+                .flatMap(team -> java.util.stream.Stream.of(team.firstPairId(), team.secondPairId())).toList();
+        return pairRepository.filterByIds(registeredPairs).stream()
+                .anyMatch(pair -> pair.firstPlayer().id().equals(playerId) || pair.secondPlayer().id().equals(playerId));
     }
 
     @Override
@@ -99,7 +108,9 @@ public class MovementServiceImpl implements MovementService {
         Tournament tournament = currentTournamentManager.getByTd(tdId);
         tournament.checkDirector(tdId);
         tournament.checkBoardCanBeWithdrawn();
-        return pairRepository.filterByIds(currentTournamentManager.getTournamentRepository().getAllPairs(tournament.getUuid()));
+        Set<UUID> scheduled = tournamentGamesRepository.findScheduledPlayerIds(tournament.getUuid());
+        return pairRepository.filterByIds(currentTournamentManager.getTournamentRepository().getAllPairs(tournament.getUuid()))
+                .stream().filter(pair -> scheduled.contains(pair.firstPlayer().id())).toList();
     }
 
     @Override
@@ -110,7 +121,7 @@ public class MovementServiceImpl implements MovementService {
             tournament.checkDirector(tdId);
             tournament.checkBoardCanBeWithdrawn();
             if (boardNumber <= 0) throw new InvalidBoardNumberException(boardNumber);
-            TournamentNode node = tournamentGamesRepository.findNode(playerId, tournament.getUuid(), boardNumber)
+            TournamentNode node = tournamentGamesRepository.findNode(playerId, tournament.getUuid(), boardNumber).filter(meeting -> meeting.round() > 0)
                     .orElseThrow(() -> new BoardEntryStateException(BoardEntryStateException.Reason.NO_MEETING_IN_SCHEDULE));
             tournamentGamesRepository.lock(node.id());
             BoardDto board = boardRepository.findByTournament(tournament.getUuid(), boardNumber)

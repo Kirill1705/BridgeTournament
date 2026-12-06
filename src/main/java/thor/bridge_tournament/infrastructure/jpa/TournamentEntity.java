@@ -42,6 +42,9 @@ public class TournamentEntity extends BaseEntity {
     @Column(name = "with_movement", nullable = false, updatable = false)
     private boolean withMovement = false;
 
+    @Column(name = "team_movement", nullable = false)
+    private boolean teamMovement;
+
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(
             name = "tournament_tds",

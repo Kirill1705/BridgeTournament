@@ -140,6 +140,7 @@ public class TelegramCommandMenuTests {
                 commandNames(context(tournament(status, false), null)));
         var moving = new ArrayList<>(List.of("addtournamententry", "fix", "viewboard", "hand", "handid", "cleardeal", "minimax", "nextround", "movementcard", "help", "settings"));
         if (status == TournamentStatus.CREATED) moving.add("leave");
+        if (status == TournamentStatus.STARTED) moving.add(1, "addentryoutside");
         assertEquals(moving,
                 commandNames(context(tournament(status, true), null)));
     }
@@ -151,6 +152,7 @@ public class TelegramCommandMenuTests {
         if (status == TournamentStatus.PRELIMINARY_RESULTS) {
             expected.addFirst("fix");
             expected.addFirst("addtournamententry");
+            if (movement) expected.add(1, "addentryoutside");
             if (!movement) expected.add("leave");
         }
         assertEquals(expected, commandNames(context(tournament(status, movement), null)));
@@ -210,6 +212,7 @@ public class TelegramCommandMenuTests {
         List<String> commands = commandNames(context(null, tournament(status, true)));
         boolean available = status == TournamentStatus.STARTED || status == TournamentStatus.PRELIMINARY_RESULTS;
         assertEquals(available, commands.contains("removeentry"));
+        assertTrue(commands.contains("addtournamententrybytd"));
         if (available) assertTrue(commands.indexOf("removeentry") < commands.indexOf("addpbn"));
         assertFalse(commandNames(context(tournament(status, true), null)).contains("removeentry"));
     }
@@ -217,7 +220,7 @@ public class TelegramCommandMenuTests {
     @ParameterizedTest
     @EnumSource(value = TournamentStatus.class, names = {"CREATED", "STARTED", "PRELIMINARY_RESULTS"})
     public void bothActiveRolesAreCombinedWithoutDuplicatesOrIdleCommands(TournamentStatus directorStatus) {
-        var expected = new ArrayList<>(List.of("addtournamententry", "fix", "viewboard", "hand", "handid", "cleardeal", "minimax", "nextround", "movementcard"));
+        var expected = new ArrayList<>(List.of("addtournamententry", "addentryoutside", "fix", "viewboard", "hand", "handid", "cleardeal", "minimax", "nextround", "movementcard"));
         expected.addAll(DIRECTOR.stream().filter(name -> !Set.of("viewboard", "hand", "handid", "cleardeal", "minimax").contains(name)).toList());
         List<String> names = commandNames(context(tournament(TournamentStatus.STARTED, true), tournament(directorStatus, false)));
         assertEquals(expected, names);
@@ -226,11 +229,12 @@ public class TelegramCommandMenuTests {
 
     @Test
     public void finishedDirectorRoleDoesNotHideAnActivePlayerRoleAndItsResults() {
-        assertEquals(List.of("addtournamententry", "fix", "viewboard", "hand", "handid", "cleardeal", "minimax", "tournamentresults", "help", "settings", "tournamentsettings", "leave", "addpbn"),
+        assertEquals(List.of("addtournamententry", "fix", "viewboard", "hand", "handid", "cleardeal", "minimax", "addtournamententrybytd", "tournamentresults", "help", "settings", "tournamentsettings", "leave", "addpbn"),
                 commandNames(context(tournament(TournamentStatus.STARTED, false), tournament(TournamentStatus.FINISHED, false))));
         var expected = new ArrayList<>(DIRECTOR);
         expected.addFirst("fix");
         expected.addFirst("addtournamententry");
+        expected.add(1, "addentryoutside");
         assertEquals(expected, commandNames(context(tournament(TournamentStatus.PRELIMINARY_RESULTS, true),
                 tournament(TournamentStatus.STARTED, false))));
     }

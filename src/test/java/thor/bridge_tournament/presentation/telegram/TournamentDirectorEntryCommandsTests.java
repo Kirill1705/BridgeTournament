@@ -25,6 +25,7 @@ import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryConflictDt
 import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.TournamentEntryOptionsService;
+import thor.bridge_tournament.core.port.input.TournamentEntryOptionsService.DirectorEntryContext;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 import thor.bridge_tournament.presentation.telegram.handler.AddTournamentEntryByTdHandler;
@@ -60,7 +61,7 @@ public class TournamentDirectorEntryCommandsTests {
 
     @BeforeEach
     public void defaults() throws Exception {
-        when(options.isDirectorTournamentWithMovement(td.id())).thenReturn(true);
+        when(options.getDirectorEntryContext(td.id())).thenReturn(new DirectorEntryContext(true, false));
         when(tournaments.getTds(td.id())).thenReturn(List.of(td));
         when(tournaments.getAllPlayers(td.id())).thenReturn(new TournamentPlayers(List.of(), List.of(
                 new PairDto(UUID.randomUUID(), first, partner), new PairDto(UUID.randomUUID(), second, user("other")))));
@@ -124,7 +125,7 @@ public class TournamentDirectorEntryCommandsTests {
 
     @Test
     public void freeTournamentAsksBoardFirstAndOffersPairsInsteadOfIndividualPlayers() throws Exception {
-        when(options.isDirectorTournamentWithMovement(td.id())).thenReturn(false);
+        when(options.getDirectorEntryContext(td.id())).thenReturn(new DirectorEntryContext(false, false));
         List<PairDto> pairs = tournaments.getAllPlayers(td.id()).pairs();
         clearInvocations(tournaments);
         when(options.getAvailablePairsByTd(td.id(), 1, null)).thenReturn(pairs);
@@ -185,7 +186,7 @@ public class TournamentDirectorEntryCommandsTests {
     }
 
     private UserSession conflictingSession(TournamentEntryConflictException conflict) throws Exception {
-        when(options.isDirectorTournamentWithMovement(td.id())).thenReturn(false);
+        when(options.getDirectorEntryContext(td.id())).thenReturn(new DirectorEntryContext(false, false));
         List<PairDto> pairs = tournaments.getAllPlayers(td.id()).pairs();
         when(options.getAvailablePairsByTd(td.id(), 1, null)).thenReturn(pairs);
         when(options.getAvailablePairsByTd(td.id(), 1, first.id())).thenReturn(List.of(pairs.getLast()));

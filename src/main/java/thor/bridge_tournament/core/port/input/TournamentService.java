@@ -1,5 +1,7 @@
 package thor.bridge_tournament.core.port.input;
 
+import thor.bridge_tournament.core.port.dto.tournament.TeamTournamentStartDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentStartOptionsDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryContextDto;
 import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
@@ -45,7 +47,15 @@ public interface TournamentService {
 
     TournamentEntryContextDto getBoardEntryContext(UUID playerId);
 
+    TournamentEntryContextDto getOutsideMovementEntryContext(UUID playerId);
+
     void startTournament(UUID ownerId);
+
+    TournamentStartOptionsDto getStartOptions(UUID directorId);
+
+    void startTournament(UUID directorId, UUID tournamentId);
+
+    TeamTournamentStartDto startTeamTournament(UUID directorId, UUID tournamentId);
 
     void addBoardToTournament(int boardId, UUID tdId);
 

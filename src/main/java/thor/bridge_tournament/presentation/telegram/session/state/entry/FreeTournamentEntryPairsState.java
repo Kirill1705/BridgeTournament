@@ -21,20 +21,23 @@ public class FreeTournamentEntryPairsState implements SessionState<AddEntryData>
     private final UUID tdId;
     private List<PairDto> pairs;
     private final SessionState<AddEntryData> boardState;
+    private final boolean correctionOnly;
     private PairSelectionInput input = new PairSelectionInput();
 
     public FreeTournamentEntryPairsState(TournamentEntryOptionsService options, UUID tdId, List<PairDto> pairs,
-                                         SessionState<AddEntryData> boardState) {
+                                         SessionState<AddEntryData> boardState, boolean correctionOnly) {
         this.options = options;
         this.tdId = tdId;
         this.pairs = pairs;
         this.boardState = boardState;
+        this.correctionOnly = correctionOnly;
     }
 
     @Override
     public void sendInfo(TelegramClient client, long chatId, AddEntryData data) throws TelegramApiException {
         input.sendInfo(client, chatId, "Сдача " + data.getBoardNumber() + ". " + (data.getFirstPairPlayer() == null
-                ? "Выберите первую пару. В новой встрече она займёт NS, соперники — EW; у ранее созданной встречи стороны сохраняются."
+                ? (correctionOnly ? "Выберите пару, чей сохранённый результат нужно исправить."
+                    : "Выберите первую пару. В новой встрече она займёт NS, соперники — EW; у ранее созданной встречи стороны сохраняются.")
                 : "Выберите пару соперников."), pairs);
     }
 
@@ -53,7 +56,8 @@ public class FreeTournamentEntryPairsState implements SessionState<AddEntryData>
             List<PairDto> opponents = options.getAvailablePairsByTd(tdId, data.getBoardNumber(), selected.value().firstPlayer().id());
             if (opponents.isEmpty()) {
                 TournamentMessages.send(client, TelegramUtils.getChatId(update),
-                        "В турнире нет другой пары. Добавьте участников и начните ввод заново.");
+                        correctionOnly ? "Для этой пары больше нет сохранённого результата на сдаче. Начните исправление заново."
+                                : "В турнире нет другой пары. Добавьте участников и начните ввод заново.");
                 return false;
             }
             data.setFirstPairPlayer(selected.value().firstPlayer());

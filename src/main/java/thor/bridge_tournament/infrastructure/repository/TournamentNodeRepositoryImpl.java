@@ -29,6 +29,16 @@ public class TournamentNodeRepositoryImpl implements TournamentNodeRepository {
     }
 
     @Override
+    public List<TournamentNode> findRecordedMeetings(UUID tournamentId, int boardNumber) {
+        return repository.findRecordedMeetings(tournamentId, boardNumber).stream().map(mapper::toDto).toList();
+    }
+
+    @Override
+    public Set<UUID> findScheduledPlayerIds(UUID tournamentId) {
+        return repository.findScheduledPlayerIds(tournamentId);
+    }
+
+    @Override
     public Set<UUID> findPlayedPairIds(UUID tournamentId, int boardNumber) {
         return repository.findPlayedPairIds(tournamentId, boardNumber);
     }
