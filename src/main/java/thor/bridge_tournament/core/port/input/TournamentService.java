@@ -61,6 +61,8 @@ public interface TournamentService {
 
     TournamentPlayers getAllPlayers(UUID tdId);
 
+    TournamentPlayers getAllPlayers(UUID tdId, UUID tournamentId);
+
     CurrentTournamentsDto getCurrentTournaments(UUID userId);
 
     TournamentEntryContextDto getBoardEntryContext(UUID playerId);

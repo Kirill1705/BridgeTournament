@@ -20,6 +20,9 @@ public interface UserIdentityService {
     /** Reserves an external username for an existing profile; the real external ID is linked on first contact. */
     void linkByUsername(UUID userId, IdentityProvider provider, String username);
 
+    /** Finds the stable external identity behind an existing profile's current recorded username. */
+    Optional<ExternalIdentity> findLinkedAccount(IdentityProvider provider, String username);
+
     /** Unknown or incomplete profiles are absent from the result; this method never registers users. */
     Map<ExternalIdentity, UserTournamentContextDto> getTournamentContexts(Collection<ExternalIdentity> identities);
 }

@@ -18,6 +18,8 @@ public interface ExternalAccountRepository {
 
     Optional<UUID> findUserIdByUsername(IdentityProvider provider, String username);
 
+    Optional<ExternalIdentity> findIdentityByUsername(IdentityProvider provider, String username);
+
     boolean hasAccount(UUID userId, IdentityProvider provider);
 
     void reserveUsername(UUID userId, IdentityProvider provider, String username);

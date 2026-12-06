@@ -408,6 +408,15 @@ public class TournamentServiceImpl implements TournamentService {
         return new TournamentPlayers(players.playersWithOutPair(), players.pairs(), tournamentId, roster);
     }
 
+    @Override
+    public TournamentPlayers getAllPlayers(UUID tdId, UUID tournamentId) {
+        return transactionalManager.executeTransactional(() -> {
+            Tournament tournament = currentTournamentManager.getSelected(tdId, tournamentId, false);
+            tournament.checkDirector(tdId);
+            return getPlayers(tournamentId);
+        });
+    }
+
     private TournamentPlayers getPlayers(UUID tournamentId) {
         List<UserDto> playersWithoutPairs = currentTournamentManager.getUserRepository().filterByIds(currentTournamentManager.getTournamentRepository().getPlayersWithoutPair(tournamentId));
         List<PairDto> pairs = pairRepository.filterByIds(currentTournamentManager.getTournamentRepository().getAllPairs(tournamentId));

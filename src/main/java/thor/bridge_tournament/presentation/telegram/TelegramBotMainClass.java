@@ -22,6 +22,7 @@ import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
 import thor.bridge_tournament.presentation.telegram.handler.BoardEntryConfirmationHandler;
 import thor.bridge_tournament.presentation.telegram.handler.TournamentCommandMenus;
 import thor.bridge_tournament.presentation.telegram.handler.TournamentCommandMenus.MenuAction;
+import thor.bridge_tournament.presentation.telegram.handler.TelegramPreSessionHandler;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 import thor.bridge_tournament.presentation.telegram.session.AuditedSession;
 
@@ -56,6 +57,7 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
     private final ExceptionHandler exceptionHandler;
     private final TelegramCommandMenu commandMenu;
     private final BoardEntryConfirmationHandler confirmationHandler;
+    private final List<TelegramPreSessionHandler> preSessionHandlers;
 
     private final Map<SessionKey, UserSession> sessions = new ConcurrentHashMap<>();
     private final Set<SessionKey> menuChangingSessions = ConcurrentHashMap.newKeySet();
@@ -73,16 +75,23 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
         this(botToken, handler, exceptionHandler, commandMenu, telegramClient, null);
     }
 
-    @Autowired
     public TelegramBotMainClass(@Value("${bot.token}") String botToken, MainCommandHandler handler, ExceptionHandler exceptionHandler,
                                 TelegramCommandMenu commandMenu, TelegramClient telegramClient,
                                 BoardEntryConfirmationHandler confirmationHandler) {
+        this(botToken, handler, exceptionHandler, commandMenu, telegramClient, confirmationHandler, List.of());
+    }
+
+    @Autowired
+    public TelegramBotMainClass(@Value("${bot.token}") String botToken, MainCommandHandler handler, ExceptionHandler exceptionHandler,
+                                TelegramCommandMenu commandMenu, TelegramClient telegramClient,
+                                BoardEntryConfirmationHandler confirmationHandler, List<TelegramPreSessionHandler> preSessionHandlers) {
         this.handler = handler;
         this.botToken = botToken;
         this.telegramClient = telegramClient;
         this.exceptionHandler = exceptionHandler;
         this.commandMenu = commandMenu;
         this.confirmationHandler = confirmationHandler;
+        this.preSessionHandlers = List.copyOf(preSessionHandlers);
         commandMenu.initialize(telegramClient, handler.getHandlers());
     }
 
@@ -103,6 +112,17 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
         }
         if (!update.hasMessage() && !update.hasCallbackQuery()) {
             return;
+        }
+        for (TelegramPreSessionHandler extension : preSessionHandlers) {
+            if (extension.canHandle(update)) {
+                try {
+                    extension.handle(update, telegramClient);
+                } catch (Exception error) {
+                    log.warn("Не удалось обработать независимый диалог Telegram, updateId={}", update.getUpdateId(), error);
+                    sendMessage(TelegramUtils.getChatId(update), exceptionHandler.handle(error));
+                }
+                return;
+            }
         }
         if (confirmationHandler != null && confirmationHandler.canHandle(update)) {
             try {

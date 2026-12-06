@@ -51,9 +51,13 @@ public class UserIdentityTests {
                 new UserDto(null, null, "Иван", "Иванов", 2d));
         ExternalIdentity identity = telegram(8_000_000_001L);
         identities.linkByUsername(userId, IdentityProvider.TELEGRAM, "local_partner");
+        assertTrue(identities.findLinkedAccount(IdentityProvider.TELEGRAM, "@local_partner").isEmpty());
         assertEquals(userId, identities.resolve(identity, "local_partner").orElseThrow());
+        assertEquals(identity, identities.findLinkedAccount(IdentityProvider.TELEGRAM, "@LOCAL_PARTNER").orElseThrow());
         assertEquals(userId, identities.register(identity, new UserDto(null, "local_partner", "Иван", "Иванов", 3d)));
         assertEquals(userId, identities.resolve(identity, "renamed_local_partner").orElseThrow());
+        assertTrue(identities.findLinkedAccount(IdentityProvider.TELEGRAM, "local_partner").isEmpty());
+        assertEquals(identity, identities.findLinkedAccount(IdentityProvider.TELEGRAM, "renamed_local_partner").orElseThrow());
         entityManager.flush();
         entityManager.clear();
         UserDto saved = userRepository.getById(userId);

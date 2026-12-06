@@ -17,6 +17,8 @@ public interface TournamentResultService {
 
     TournamentResultsDto getResults(UUID userId);
 
+    TournamentResultsDto getResults(UUID userId, UUID tournamentId);
+
     TournamentReportDto getReport(UUID userId, Optional<CountType> scoringOverride);
 
     TournamentReportDto getReport(UUID userId, UUID tournamentId, Optional<CountType> scoringOverride);

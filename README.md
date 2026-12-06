@@ -41,6 +41,9 @@ docker compose --env-file .env -p bridgetournament-dev up -d --build
 Контроллеры и веб-зависимости находятся в Gradle source set `localApi`.
 [Настройка входа и список маршрутов](src/localApi/README.md).
 
+Для проверки пилота MCP запустите `./gradlew bootRunMcp`.
+[Подключение клиента и вход через Telegram](src/mcp/README.md).
+
 ### Окружения и данные
 
 Локальные dev/prod используют один `docker-compose.yml` с разными env-файлами
