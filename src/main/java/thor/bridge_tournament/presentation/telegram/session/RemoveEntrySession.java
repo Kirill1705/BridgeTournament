@@ -9,6 +9,7 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKe
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import thor.bridge_tournament.core.exception.BoardEntryStateException;
 import thor.bridge_tournament.core.exception.BoardWithdrawalConfirmationRequiredException;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
@@ -30,6 +31,7 @@ public class RemoveEntrySession implements UserSession {
     private PairDto selectedPair;
     private Integer boardNumber;
     private BoardEntryDto confirmation;
+    private boolean scheduled;
     private String confirmationToken;
     private boolean completed;
 
@@ -41,7 +43,7 @@ public class RemoveEntrySession implements UserSession {
     }
 
     public void sendPairs(TelegramClient client, List<PairDto> candidates) throws TelegramApiException {
-        pairs.sendInfo(client, chatId, "Выберите пару, с которой нужно снять сдачу.", candidates);
+        pairs.sendInfo(client, chatId, "Выберите пару.", candidates);
     }
 
     @Override
@@ -58,7 +60,7 @@ public class RemoveEntrySession implements UserSession {
                 } else {
                     selectedPair = selection.value();
                     TournamentMessages.send(client, chatId, "Пара: " + PairSelectionInput.label(selectedPair)
-                            + ".\nВведите номер сдачи, которую нужно снять. Отмена: /cancel.");
+                            + ".\nВведите номер сдачи. Отмена: /cancel.");
                 }
                 return false;
             }
@@ -85,12 +87,18 @@ public class RemoveEntrySession implements UserSession {
             boolean deleted = movements.withdrawBoard(tdId, selectedPair.firstPlayer().id(), boardNumber, confirmation);
             completed = true;
             TournamentMessages.send(client, chatId, deleted
-                    ? "Результат сдачи " + boardNumber + " удалён. Сдача убрана из расписания обеих пар и не будет предлагаться для доигрывания."
+                    ? "Результат сдачи " + boardNumber + " удалён." + (scheduled
+                            ? " Сдача убрана из расписания обеих пар и не будет предлагаться для доигрывания." : "")
                     : "Сдача " + boardNumber + " снята с основной очереди обеих пар. Её можно будет доиграть после остальных сдач по расписанию.");
             return true;
         } catch (BoardWithdrawalConfirmationRequiredException e) {
+            BoardEntryDto entry = e.getEntry();
+            if (!e.isScheduled() && !selectedPair.id().equals(entry.ns().id()) && !selectedPair.id().equals(entry.ew().id())) {
+                throw new BoardEntryStateException(BoardEntryStateException.Reason.NO_RESULT_FOR_PAIR);
+            }
+            scheduled = e.isScheduled();
             try {
-                sendConfirmation(client, e.getEntry());
+                sendConfirmation(client, entry);
                 return false;
             } catch (TelegramApiException telegramException) {
                 throw new RuntimeException(telegramException);
@@ -112,7 +120,9 @@ public class RemoveEntrySession implements UserSession {
                         + "У сдачи " + boardNumber + " уже есть результат (" + entry.status() + ").\nNS: "
                         + PairSelectionInput.label(entry.ns()) + "\nEW: " + PairSelectionInput.label(entry.ew())
                         + "\nАвтор: " + TournamentMessages.user(entry.writer())
-                        + "\n\nУдалить результат и убрать сдачу из расписания обеих пар? Для доигрывания она больше предлагаться не будет.")
+                        + (scheduled
+                                ? "\n\nУдалить результат и убрать сдачу из расписания обеих пар? Для доигрывания она больше предлагаться не будет."
+                                : "\n\nУдалить результат?"))
                 .replyMarkup(keyboard).build());
     }
 

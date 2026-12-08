@@ -39,6 +39,11 @@ public class TournamentNodeRepositoryImpl implements TournamentNodeRepository {
     }
 
     @Override
+    public List<UUID> findPairsWithFreeResults(UUID tournamentId) {
+        return repository.findPairsWithFreeResults(tournamentId);
+    }
+
+    @Override
     public Set<UUID> findPlayedPairIds(UUID tournamentId, int boardNumber) {
         return repository.findPlayedPairIds(tournamentId, boardNumber);
     }

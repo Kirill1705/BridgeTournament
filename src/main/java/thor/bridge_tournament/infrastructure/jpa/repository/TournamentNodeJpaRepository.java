@@ -75,6 +75,16 @@ public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNod
     Set<UUID> findScheduledPlayerIds(UUID tournamentId);
 
     @Query(value = """
+        SELECT DISTINCT participant.pair_id FROM tournament_nodes tn
+        JOIN tournament_node_entries tne ON tne.node_id = tn.id
+        JOIN board_entries be ON be.id = tne.board_entry_id
+        CROSS JOIN LATERAL (VALUES (tn.ns), (tn.ew)) AS participant(pair_id)
+        WHERE tn.tournament_id = :tournamentId AND tn.round = 0 AND be.removed = false
+            AND participant.pair_id IS NOT NULL
+        """, nativeQuery = true)
+    List<UUID> findPairsWithFreeResults(UUID tournamentId);
+
+    @Query(value = """
         SELECT DISTINCT pair_id FROM tournament_nodes tn
         CROSS JOIN LATERAL (VALUES (tn.ns), (tn.ew)) AS participant(pair_id)
         JOIN tournament_node_entries tne ON tne.node_id = tn.id

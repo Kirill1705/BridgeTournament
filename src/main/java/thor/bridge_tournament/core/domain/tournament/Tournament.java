@@ -168,7 +168,6 @@ public class Tournament {
     }
 
     public void checkBoardCanBeWithdrawn() {
-        checkWithMovement();
         if (status != TournamentStatus.STARTED && status != TournamentStatus.PRELIMINARY_RESULTS) {
             throw invalidState(Operation.WITHDRAW_BOARD);
         }

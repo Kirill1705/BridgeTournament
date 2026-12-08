@@ -120,12 +120,11 @@ public class TournamentStatusTests {
     }
 
     @ParameterizedTest
-    @CsvSource({"CREATED,false,false", "STARTED,false,false", "PRELIMINARY_RESULTS,false,false", "FINISHED,false,false",
+    @CsvSource({"CREATED,false,false", "STARTED,false,true", "PRELIMINARY_RESULTS,false,true", "FINISHED,false,false",
             "CREATED,true,false", "STARTED,true,true", "PRELIMINARY_RESULTS,true,true", "FINISHED,true,false"})
-    public void withdrawalIsLimitedToStartedOrPreliminaryMovingTournaments(TournamentStatus status, boolean moving, boolean allowed) {
+    public void withdrawalIsLimitedToStartedOrPreliminaryTournaments(TournamentStatus status, boolean moving, boolean allowed) {
         var tournament = new Tournament(director, 4, 2, "Турнир", UUID.randomUUID(), Set.of(director), CountType.MP, status, moving);
         if (allowed) assertDoesNotThrow(tournament::checkBoardCanBeWithdrawn);
-        else if (moving) assertThrows(TournamentStateException.class, tournament::checkBoardCanBeWithdrawn);
-        else assertThrows(TournamentModeException.class, tournament::checkBoardCanBeWithdrawn);
+        else assertThrows(TournamentStateException.class, tournament::checkBoardCanBeWithdrawn);
     }
 }
