@@ -307,16 +307,25 @@ public class TelegramCommandMenuTests {
             return Map.of(identity(PLAYER_ID), context(tournament(status, true), null), identity(TD_ID), context(null, tournament(status, true)));
         });
         doAnswer(call -> { published.set(true); return null; }).when(tournaments).setPreliminaryResultsStatus(directorId);
-        var dispatcher = new MainCommandHandler(handlers(new SetPreliminaryResultsStatusHandler(tournaments)), identities);
+        MainCommandHandler dispatcher = new MainCommandHandler(handlers(
+                new SetPreliminaryResultsStatusHandler(tournaments), new CancelTournamentStartHandler(tournaments)), identities);
         try (MockedConstruction<OkHttpTelegramClient> clients = mockConstruction(OkHttpTelegramClient.class)) {
             var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler(), new TelegramCommandMenu(identities));
             bot.consume(update("/help", PLAYER_ID, 100L, "private"));
             bot.consume(update("/preliminaryresults", TD_ID, 101L, "private"));
 
             ArgumentCaptor<SetMyCommands> requests = ArgumentCaptor.forClass(SetMyCommands.class);
-            verify(clients.constructed().getFirst(), times(4)).execute(requests.capture());
-            SetMyCommands last = requests.getAllValues().getLast();
-            assertEquals("100", assertInstanceOf(BotCommandScopeChat.class, last.getScope()).getChatId());
+            verify(clients.constructed().getFirst(), times(5)).execute(requests.capture());
+            List<SetMyCommands> playerMenus = requests.getAllValues().stream()
+                    .filter(request -> request.getScope() instanceof BotCommandScopeChat chat && chat.getChatId().equals("100"))
+                    .toList();
+            SetMyCommands last = playerMenus.getLast();
+            List<SetMyCommands> directorMenus = requests.getAllValues().stream()
+                    .filter(request -> request.getScope() instanceof BotCommandScopeChat chat && chat.getChatId().equals("101"))
+                    .toList();
+            String cancelStart = TelegramCommand.CANCEL_TOURNAMENT_START.getName();
+            assertTrue(names(directorMenus.getFirst()).contains(cancelStart));
+            assertFalse(names(directorMenus.getLast()).contains(cancelStart));
             assertEquals(List.of("addtournamententry", "fix", "viewboard", "hand", "handid", "cleardeal", "minimax", "tournamentresults", "help", "settings", "joinwithoutpartner", "join", "create"), names(last));
             verify(identities, times(1)).getTournamentContexts(argThat(requested -> requested.size() == 2));
         }
@@ -374,6 +383,7 @@ public class TelegramCommandMenuTests {
 
     private List<CommandHandler> handlers(CommandHandler... replacements) throws Exception {
         var names = new ArrayList<>(DIRECTOR);
+        names.add(TelegramCommand.CANCEL_TOURNAMENT_START.getName());
         names.addAll(List.of("register", "joinwithoutpartner", "join", "create", "addtournamententry", "fix", "nextround", "movementcard", "leave"));
         var handlers = new ArrayList<CommandHandler>();
         for (String name : names) {
