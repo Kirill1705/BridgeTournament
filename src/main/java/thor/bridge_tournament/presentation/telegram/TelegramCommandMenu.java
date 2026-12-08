@@ -158,8 +158,8 @@ public class TelegramCommandMenu {
         if (resultsAvailable(player) || resultsAvailable(director)) {
             names.add(TelegramCommand.TOURNAMENT_RESULTS);
         }
-        if (director != null && director.withMovement()
-                && (director.status() == TournamentStatus.STARTED || director.status() == TournamentStatus.PRELIMINARY_RESULTS)) {
+        if (director != null && (director.status() == TournamentStatus.STARTED
+                || director.status() == TournamentStatus.PRELIMINARY_RESULTS)) {
             names.add(TelegramCommand.REMOVE_ENTRY);
         }
         if (director != null && director.withMovement() && director.status() == TournamentStatus.STARTED) {

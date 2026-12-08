@@ -108,6 +108,9 @@ public class MovementServiceImpl implements MovementService {
         Tournament tournament = currentTournamentManager.getByTd(tdId);
         tournament.checkDirector(tdId);
         tournament.checkBoardCanBeWithdrawn();
+        if (!tournament.isWithMovement()) {
+            return pairRepository.filterByIds(tournamentGamesRepository.findPairsWithFreeResults(tournament.getUuid()));
+        }
         Set<UUID> scheduled = tournamentGamesRepository.findScheduledPlayerIds(tournament.getUuid());
         return pairRepository.filterByIds(currentTournamentManager.getTournamentRepository().getAllPairs(tournament.getUuid()))
                 .stream().filter(pair -> scheduled.contains(pair.firstPlayer().id())).toList();
@@ -121,8 +124,12 @@ public class MovementServiceImpl implements MovementService {
             tournament.checkDirector(tdId);
             tournament.checkBoardCanBeWithdrawn();
             if (boardNumber <= 0) throw new InvalidBoardNumberException(boardNumber);
-            TournamentNode node = tournamentGamesRepository.findNode(playerId, tournament.getUuid(), boardNumber).filter(meeting -> meeting.round() > 0)
-                    .orElseThrow(() -> new BoardEntryStateException(BoardEntryStateException.Reason.NO_MEETING_IN_SCHEDULE));
+            boolean scheduled = tournament.isWithMovement();
+            BoardEntryStateException.Reason missingMeeting = scheduled
+                    ? BoardEntryStateException.Reason.NO_MEETING_IN_SCHEDULE : BoardEntryStateException.Reason.NO_RESULT_FOR_PAIR;
+            TournamentNode node = tournamentGamesRepository.findNode(playerId, tournament.getUuid(), boardNumber)
+                    .filter(meeting -> scheduled ? meeting.round() > 0 : meeting.round() == 0)
+                    .orElseThrow(() -> new BoardEntryStateException(missingMeeting));
             tournamentGamesRepository.lock(node.id());
             BoardDto board = boardRepository.findByTournament(tournament.getUuid(), boardNumber)
                     .orElseThrow(() -> new BoardNotFoundException(boardNumber));
@@ -130,7 +137,7 @@ public class MovementServiceImpl implements MovementService {
                     .flatMap(entry -> boardEntryRepository.findByIdForUpdate(entry.id()));
             if (saved.isPresent()) {
                 if (!saved.get().equals(confirmedEntry)) {
-                    throw new BoardWithdrawalConfirmationRequiredException(saved.get());
+                    throw new BoardWithdrawalConfirmationRequiredException(saved.get(), scheduled);
                 }
                 boardEntryRepository.softDelete(saved.get().id());
                 tournamentGamesRepository.removeBoard(node.id(), boardNumber);
@@ -139,6 +146,9 @@ public class MovementServiceImpl implements MovementService {
             }
             if (confirmedEntry != null) {
                 throw new BoardEntryStateException(BoardEntryStateException.Reason.WITHDRAWAL_CHANGED);
+            }
+            if (!scheduled) {
+                throw new BoardEntryStateException(BoardEntryStateException.Reason.NO_RESULT_FOR_PAIR);
             }
             tournamentGamesRepository.withdrawBoard(node.id(), boardNumber);
             log.info("Director {} deferred board {} in meeting {} in tournament {}", tdId, boardNumber, node.id(), tournament.getUuid());

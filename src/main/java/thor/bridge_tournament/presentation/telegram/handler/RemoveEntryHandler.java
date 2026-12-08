@@ -11,6 +11,8 @@ import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.presentation.telegram.session.RemoveEntrySession;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 import thor.bridge_tournament.presentation.telegram.TelegramCommand;
+import thor.bridge_tournament.presentation.telegram.TelegramUtils;
+import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -26,6 +28,10 @@ public class RemoveEntryHandler implements CommandHandler {
     @Override
     public Optional<UserSession> handle(Update update, TelegramClient client, UUID userId) throws TelegramApiException {
         List<PairDto> pairs = movements.getPairsForWithdrawal(userId);
+        if (pairs.isEmpty()) {
+            TournamentMessages.send(client, TelegramUtils.getChatId(update), "Нет пар, для которых можно удалить результат или снять сдачу.");
+            return Optional.empty();
+        }
         var session = new RemoveEntrySession(movements, userId, update);
         session.sendPairs(client, pairs);
         return Optional.of(session);
@@ -33,6 +39,6 @@ public class RemoveEntryHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Снять сдачу с пары";
+        return "Удалить результат или снять сдачу";
     }
 }

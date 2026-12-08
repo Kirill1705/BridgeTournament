@@ -15,6 +15,8 @@ public interface TournamentNodeRepository {
 
     Set<UUID> findScheduledPlayerIds(UUID tournamentId);
 
+    List<UUID> findPairsWithFreeResults(UUID tournamentId);
+
     Set<UUID> findPlayedPairIds(UUID tournamentId, int boardNumber);
 
     void addNodes(List<TournamentNode> nodes);
