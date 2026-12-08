@@ -19,6 +19,10 @@ public interface TournamentNodeRepository {
 
     void addNodes(List<TournamentNode> nodes);
 
+    boolean hasActiveEntries(UUID tournamentId);
+
+    void deleteSchedule(UUID tournamentId);
+
     TournamentNode saveNode(TournamentNode node);
 
     void removeBoard(UUID nodeId, int boardNumber);

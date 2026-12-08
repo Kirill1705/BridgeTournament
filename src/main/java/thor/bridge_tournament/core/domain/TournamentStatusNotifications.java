@@ -55,7 +55,7 @@ public class TournamentStatusNotifications {
             case PRELIMINARY_RESULTS -> "Опубликованы предварительные результаты."
                     + " Доступна команда /tournamentresults.";
             case FINISHED -> "Турнир завершён. Ввод и коррекция результатов завершены.";
-            case CREATED -> throw new IllegalStateException("Creation is not a status transition notification");
+            case CREATED -> "Старт турнира отменён. Судья сообщит о новом старте.";
         };
     }
 }
