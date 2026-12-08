@@ -169,13 +169,16 @@ git add <файлы-релиза>
 | `VPS_SSH_KNOWN_HOSTS` | Проверенный ключ SSH-сервера |
 
 На сервер передаются `image.tar.gz`, `docker-compose.yml`, `deploy.sh`,
-`telegram-profiles.json` и `sync-telegram-profile.py`.
+`mcp-certbot.py`, `telegram-profiles.json` и `sync-telegram-profile.py`.
 Образ бота содержит JRE, `app-mcp.jar` под именем `app.jar` и нативную DDS. Образ распознавателя содержит Python,
 ONNX Runtime и обученные веса `models/hand.onnx`, которые проверяются по SHA-256 при сборке.
-Telegram использует исходящий HTTPS long polling. MCP работает в том же процессе,
-а проверка готовности запрашивает его OAuth-метаданные по HTTP.
-Порт `8082` привязан к `127.0.0.1` на VPS. Подключение без домена описано
-в [инструкции MCP](src/mcp/README.md).
+Telegram использует исходящий HTTPS long polling. MCP работает в том же процессе и
+доступен по HTTPS на публичном порту `443`. При первом деплое Certbot получает
+сертификат на IPv4 из `VPS_HOST` через входящий порт `80`. Состояние Certbot и
+TLS-файлы хранятся в отдельных постоянных томах. Certbot проверяет необходимость
+продления каждые 12 часов. Tomcat перечитывает обновлённый сертификат при его замене.
+Внешняя проверка в Actions обращается к OAuth-метаданным MCP с проверкой
+сертификата. [Подключение MCP](src/mcp/README.md#доступ-к-vps-без-домена)
 
 По умолчанию в профиле `vps` используются 3 соединения Hikari, heap 80 МБ,
 Serial GC и до 32 МБ кэша DDS. Лимит `app` составляет 320 МБ RAM и 384 МБ
@@ -197,8 +200,8 @@ cd /opt/bridge-tournament
 revision=$(basename "$(readlink -f current)")
 export BRIDGE_IMAGE="bridge-tournament:$revision"
 export BRIDGE_HAND_RECOGNITION_IMAGE="bridge-hand-recognition:$revision"
-docker compose --env-file .env -p bridgetournament-vps -f current/docker-compose.yml ps
-docker compose --env-file .env -p bridgetournament-vps -f current/docker-compose.yml logs --tail 100 app hand-recognition
+docker compose --env-file .env --env-file current/mcp-public.env -p bridgetournament-vps -f current/docker-compose.yml ps
+docker compose --env-file .env --env-file current/mcp-public.env -p bridgetournament-vps -f current/docker-compose.yml logs --tail 100 app hand-recognition certbot
 ```
 
 После переноса prod на VPS локальный экземпляр с боевым токеном должен

@@ -47,6 +47,31 @@ services:
         max-size: 10m
         max-file: "3"
 
+  certbot:
+    image: certbot/certbot:v5.10.0@sha256:c5698da859429ccee0fcc299a8000368198222d1f9e789ab6e388b491e8ce06d
+    restart: unless-stopped
+    entrypoint: ["python3", "/opt/bridge/mcp-certbot.py"]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - "80:80"
+    environment:
+      MCP_PUBLIC_IP: "${MCP_PUBLIC_IP:?Set MCP_PUBLIC_IP from the deployment target}"
+    volumes:
+      - ./mcp-certbot.py:/opt/bridge/mcp-certbot.py:ro
+      - mcp_acme:/etc/letsencrypt
+      - mcp_tls:/tls
+    healthcheck:
+      test: ["CMD", "python3", "/opt/bridge/mcp-certbot.py", "health"]
+      interval: 5s
+      timeout: 4s
+      start_period: 160s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
   app:
     image: ${BRIDGE_IMAGE:?Set BRIDGE_IMAGE to the built image}
     pull_policy: never
@@ -60,21 +85,26 @@ services:
     tmpfs:
       - /tmp:size=32m,mode=1777
     ports:
-      - "127.0.0.1:8082:8082"
+      - "443:8443"
     depends_on:
       postgres:
         condition: service_healthy
       hand-recognition:
         condition: service_healthy
+      certbot:
+        condition: service_healthy
     environment:
-      SPRING_PROFILES_ACTIVE: vps,mcp
+      SPRING_PROFILES_ACTIVE: vps,mcp,mcp-https
       SPRING_MAIN_WEB_APPLICATION_TYPE: servlet
       MCP_BIND_ADDRESS: 0.0.0.0
-      MCP_ISSUER: "${MCP_ISSUER:-http://127.0.0.1:8082}"
+      MCP_PORT: "8443"
+      MCP_PUBLIC_IP: "${MCP_PUBLIC_IP}"
+      MCP_TLS_DIRECTORY: "/run/bridge-tls/${MCP_PUBLIC_IP}"
+      MCP_ISSUER: "https://${MCP_PUBLIC_IP}"
       MCP_CLIENT_ID: "${MCP_CLIENT_ID:-bridge-mcp-pilot}"
       MCP_CLIENT_NAME: "${MCP_CLIENT_NAME:-MCP Inspector}"
       MCP_REDIRECT_URIS: "${MCP_REDIRECT_URIS:-http://127.0.0.1:6276/oauth/callback}"
-      MCP_SECURE_COOKIE: "${MCP_SECURE_COOKIE:-false}"
+      MCP_SECURE_COOKIE: "true"
       MCP_LOGIN_TIMEOUT: "${MCP_LOGIN_TIMEOUT:-1h}"
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
@@ -96,6 +126,7 @@ services:
       JDK_JAVA_OPTIONS: ${JDK_JAVA_OPTIONS:--Xms32m -Xmx80m -Xss512k -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=32m -XX:MaxMetaspaceSize=128m -XX:MaxDirectMemorySize=16m -XX:+ExitOnOutOfMemoryError}
     volumes:
       - hand-photo-archive:/var/lib/bridge/hand-photos
+      - mcp_tls:/run/bridge-tls:ro
     healthcheck:
       test:
         - CMD
@@ -103,9 +134,9 @@ services:
         - -ec
         - |
           test -f /tmp/bridge-ready
-          exec 3<>/dev/tcp/127.0.0.1/8082
-          printf 'GET /.well-known/oauth-protected-resource HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
-          read -r version status reason <&3
+          reply=$$(printf 'GET /.well-known/oauth-protected-resource HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n' "$$MCP_PUBLIC_IP" \
+            | openssl s_client -quiet -ignore_unexpected_eof -connect 127.0.0.1:8443 -verify_ip "$$MCP_PUBLIC_IP" -verify_return_error)
+          read -r version status reason <<< "$$reply"
           test "$$status" = 200
       interval: 10s
       timeout: 3s
@@ -127,3 +158,5 @@ volumes:
   pgdata:
     name: ${POSTGRES_VOLUME:-bridgetournament_vps_pgdata}
   hand-photo-archive:
+  mcp_acme:
+  mcp_tls:
