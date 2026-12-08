@@ -42,7 +42,7 @@ import java.util.concurrent.ExecutorService;
 public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSingleThreadUpdateConsumer {
     private static final Set<TelegramCommand> MENU_CHANGING_COMMANDS = Set.of(TelegramCommand.START, TelegramCommand.REGISTER, TelegramCommand.REGISTER_USER, TelegramCommand.LINK_TG, TelegramCommand.CREATE, TelegramCommand.JOIN, TelegramCommand.JOIN_WITHOUT_PARTNER, TelegramCommand.LEAVE,
             TelegramCommand.ADD_TD, TelegramCommand.ADD_TOURNAMENT_PAIR, TelegramCommand.REMOVE_PLAYER, TelegramCommand.CHANGE_PLAYER, TelegramCommand.START_TOURNAMENT, TelegramCommand.PRELIMINARY_RESULTS, TelegramCommand.FINISH_TOURNAMENT,
-            TelegramCommand.TOURNAMENT_SETTINGS);
+            TelegramCommand.TOURNAMENT_SETTINGS, TelegramCommand.CANCEL_TOURNAMENT_START);
 
     private final String botToken;
     private final TelegramClient telegramClient;

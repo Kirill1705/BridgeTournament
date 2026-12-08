@@ -162,6 +162,9 @@ public class TelegramCommandMenu {
                 && (director.status() == TournamentStatus.STARTED || director.status() == TournamentStatus.PRELIMINARY_RESULTS)) {
             names.add(TelegramCommand.REMOVE_ENTRY);
         }
+        if (director != null && director.withMovement() && director.status() == TournamentStatus.STARTED) {
+            names.add(TelegramCommand.CANCEL_TOURNAMENT_START);
+        }
         if (director != null) names.addAll(List.of(TelegramCommand.ADD_PBN, TelegramCommand.TOURNAMENT_SETTINGS));
         if (player != null && player.supportsTeams()) {
             if (player.canChangeTeams() && player.hasPair() && player.status() != TournamentStatus.FINISHED) {

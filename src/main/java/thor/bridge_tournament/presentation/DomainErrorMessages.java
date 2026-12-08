@@ -111,6 +111,7 @@ public final class DomainErrorMessages {
         TournamentStatus status = error.getStatus();
         return switch (error.getOperation()) {
             case START -> status == TournamentStatus.FINISHED ? TOURNAMENT_ALREADY_FINISHED : "Турнир уже начался.";
+            case CANCEL_START -> "Отменить старт можно только в начавшемся турнире с движением до публикации результатов.";
             case PUBLISH_RESULTS -> switch (status) {
                 case CREATED -> "Сначала запустите турнир.";
                 case FINISHED -> TOURNAMENT_ALREADY_FINISHED;

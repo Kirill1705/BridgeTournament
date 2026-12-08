@@ -50,6 +50,19 @@ public class TournamentNodeRepositoryImpl implements TournamentNodeRepository {
     }
 
     @Override
+    public boolean hasActiveEntries(UUID tournamentId) {
+        return repository.hasActiveEntries(tournamentId);
+    }
+
+    @Override
+    @Transactional
+    public void deleteSchedule(UUID tournamentId) {
+        repository.deleteEntryLinks(tournamentId);
+        repository.deleteBoardLinks(tournamentId);
+        repository.deleteSchedule(tournamentId);
+    }
+
+    @Override
     @Transactional
     public TournamentNode saveNode(TournamentNode node) {
         return mapper.toDto(repository.save(mapper.toJpa(node)));

@@ -7,6 +7,7 @@ import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementNextRoundInfo;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentTeamDto;
 import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.dto.tournament.TeamTournamentStartDto;
@@ -89,6 +90,16 @@ public final class TournamentMessages {
         sortedUsers(players.playersWithOutPair()).forEach(player -> lines.add("• " + user(player)));
         if (players.playersWithOutPair().isEmpty()) {
             lines.add("Игроков без пары нет.");
+        }
+        lines.add("\nКоманды: " + players.teams().size());
+        for (TournamentTeamDto team : players.teams()) {
+            lines.add("• " + team.name());
+            if (team.firstPair() != null) {
+                lines.add("  " + user(team.firstPair().firstPlayer()) + " — " + user(team.firstPair().secondPlayer()));
+            }
+            if (team.secondPair() != null) {
+                lines.add("  " + user(team.secondPair().firstPlayer()) + " — " + user(team.secondPair().secondPlayer()));
+            }
         }
     }
 

@@ -14,6 +14,36 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNodeEntity, UUID> {
+    @Query(value = """
+        SELECT EXISTS (
+            SELECT 1 FROM tournament_node_entries tne
+            JOIN tournament_nodes tn ON tn.id = tne.node_id
+            JOIN board_entries be ON be.id = tne.board_entry_id
+            WHERE tn.tournament_id = :tournamentId AND be.removed = false
+        )
+        """, nativeQuery = true)
+    boolean hasActiveEntries(UUID tournamentId);
+
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+        DELETE FROM tournament_node_entries WHERE node_id IN (
+            SELECT id FROM tournament_nodes WHERE tournament_id = :tournamentId
+        )
+        """, nativeQuery = true)
+    void deleteEntryLinks(UUID tournamentId);
+
+    @Modifying
+    @Query(value = """
+        DELETE FROM tournament_node_boards WHERE node_id IN (
+            SELECT id FROM tournament_nodes WHERE tournament_id = :tournamentId
+        )
+        """, nativeQuery = true)
+    void deleteBoardLinks(UUID tournamentId);
+
+    @Modifying
+    @Query(value = "DELETE FROM tournament_nodes WHERE tournament_id = :tournamentId", nativeQuery = true)
+    void deleteSchedule(UUID tournamentId);
+
     @Query("SELECT coalesce(max(tn.round), 0) FROM TournamentNodeEntity tn WHERE tn.tournamentId = :tournamentId")
     int getRoundsCount(UUID tournamentId);
 

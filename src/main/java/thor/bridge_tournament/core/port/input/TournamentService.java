@@ -57,6 +57,8 @@ public interface TournamentService {
 
     TeamTournamentStartDto startTeamTournament(UUID directorId, UUID tournamentId);
 
+    void cancelTournamentStart(UUID directorId);
+
     void addBoardToTournament(int boardId, UUID tdId);
 
     void setPreliminaryResultsStatus(UUID tdId);

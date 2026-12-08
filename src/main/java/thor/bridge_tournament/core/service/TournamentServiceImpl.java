@@ -31,6 +31,7 @@ import thor.bridge_tournament.core.port.dto.movement.MovementDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentTeamDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryContextDto;
 import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentSummaryDto;
@@ -320,7 +321,19 @@ public class TournamentServiceImpl implements TournamentService {
     @Override
     public TournamentPlayers getAllPlayers(UUID tdId) {
         Tournament tournament = currentTournamentManager.getByTd(tdId);
-        return getPlayers(tournament.getUuid());
+        return getRoster(tournament.getUuid());
+    }
+
+    private TournamentPlayers getRoster(UUID tournamentId) {
+        TournamentPlayers players = getPlayers(tournamentId);
+        List<Team> registered = teams.findByTournamentId(tournamentId);
+        if (registered.isEmpty()) {
+            return players;
+        }
+        Map<UUID, PairDto> pairsById = players.pairs().stream().collect(Collectors.toMap(PairDto::id, pair -> pair));
+        List<TournamentTeamDto> roster = registered.stream().map(team -> new TournamentTeamDto(
+                team.id(), team.name(), pairsById.get(team.firstPairId()), pairsById.get(team.secondPairId()))).toList();
+        return new TournamentPlayers(players.playersWithOutPair(), players.pairs(), tournamentId, roster);
     }
 
     private TournamentPlayers getPlayers(UUID tournamentId) {
@@ -352,7 +365,7 @@ public class TournamentServiceImpl implements TournamentService {
             Map<UUID, CurrentTournamentsDto.TournamentDetails> cache) {
         try {
             return cache.computeIfAbsent(tournamentId, id -> new CurrentTournamentsDto.TournamentDetails(
-                    currentTournamentManager.getTournamentRepository().getById(id), getPlayers(id)));
+                    currentTournamentManager.getTournamentRepository().getById(id), getRoster(id)));
         } catch (ResourceNotFoundException _) {
             return null;
         }
@@ -471,6 +484,21 @@ public class TournamentServiceImpl implements TournamentService {
             }
             return new TeamTournamentStartDto(TeamBoardRelay.forSchedule(nodes), pairs.size() - playing.size(),
                     repository.getPlayersWithoutPair(tournamentId).size());
+        });
+    }
+
+    @Override
+    public void cancelTournamentStart(UUID directorId) {
+        transactionalManager.executeTransactional(() -> {
+            Tournament tournament = lockTournamentForStart(directorId, null);
+            TournamentStatus previousStatus = tournament.getStatus();
+            tournament.cancelStart();
+            UUID tournamentId = tournament.getUuid();
+            if (tournamentGamesRepository.hasActiveEntries(tournamentId)) {
+                throw new DomainValidationException("Старт нельзя отменить, пока в турнире есть результаты или черновики.");
+            }
+            tournamentGamesRepository.deleteSchedule(tournamentId);
+            saveStatus(tournament, directorId, previousStatus);
         });
     }
 

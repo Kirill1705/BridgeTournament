@@ -41,7 +41,9 @@ public class HelpCommandHandler implements CommandHandler {
         for (CommandGroup group : CommandGroup.values()) {
             List<CommandHandler> grouped = commands.stream()
                     .filter(command -> !(command instanceof AdminCommandHandler))
-                    .filter(command -> !command.getCommand().isTeamCommand() || available.contains(command.getCommand()))
+                    .filter(command -> !(command.getCommand().isTeamCommand()
+                            || command.getCommand() == TelegramCommand.CANCEL_TOURNAMENT_START)
+                            || available.contains(command.getCommand()))
                     .filter(command -> CommandGroup.of(command.getCommand()) == group)
                     .toList();
             if (grouped.isEmpty()) {

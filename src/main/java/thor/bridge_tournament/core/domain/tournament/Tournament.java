@@ -69,6 +69,12 @@ public class Tournament {
         teamMovement = true;
     }
 
+    public void cancelStart() {
+        checkWithMovement();
+        changeStatus(TournamentStatus.CREATED, Operation.CANCEL_START);
+        teamMovement = false;
+    }
+
     public void setPreliminaryResultsStatus() {
         changeStatus(TournamentStatus.PRELIMINARY_RESULTS, Operation.PUBLISH_RESULTS);
     }
@@ -80,7 +86,7 @@ public class Tournament {
     private void changeStatus(TournamentStatus target, Operation operation) {
         boolean allowed = switch (status) {
             case CREATED -> target == TournamentStatus.STARTED;
-            case STARTED -> target == TournamentStatus.PRELIMINARY_RESULTS;
+            case STARTED -> target == TournamentStatus.PRELIMINARY_RESULTS || target == TournamentStatus.CREATED;
             case PRELIMINARY_RESULTS -> target == TournamentStatus.FINISHED;
             case FINISHED -> false;
         };
