@@ -7,6 +7,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.MockedConstruction;
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler;
 import thor.bridge_tournament.presentation.telegram.handler.CommandHandler;
@@ -53,14 +54,18 @@ public class CommandSuggestionsTests {
     public void botShowsSuggestionsWithoutExecutingCommandOrRegisteringTheUser() throws Exception {
         UserIdentityService identities = mock(UserIdentityService.class);
         CommandHandler entry = command("addtournamententry");
-        var dispatcher = new MainCommandHandler(List.of(entry, command("addentry")), identities);
+        var dispatcher = new MainCommandHandler(List.of(entry, command("addentry"), command("addboard")), identities);
         try (MockedConstruction<OkHttpTelegramClient> clients = mockConstruction(OkHttpTelegramClient.class)) {
             var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler(), mock(TelegramCommandMenu.class));
-            bot.consume(message("/ADDTOURNAMNETENTRY@BridgeTournamentBot 7"));
+            bot.consume(message("/ADDBAORD@BridgeTournamentBot 7"));
             ArgumentCaptor<SendMessage> response = ArgumentCaptor.forClass(SendMessage.class);
             verify(clients.constructed().getFirst()).execute(response.capture());
-            assertEquals("Такой команды не существует (пока что)\nВозможно, вы имели в виду:\n/addtournamententry",
+            assertEquals("Такой команды не существует (пока что)\nВозможно, вы имели в виду:\n/addboard",
                     response.getValue().getText());
+            assertThrows(thor.bridge_tournament.presentation.telegram.exception.CommandNotFoundException.class,
+                    () -> dispatcher.handle(message("/addtournamententry"), mock(TelegramClient.class), "addtournamententry"));
+            assertFalse(dispatcher.suggestCommands("addtournamnetentry").contains("addtournamententry"));
+            assertFalse(dispatcher.suggestCommands("addnetry").contains("addentry"));
             verify(entry, never()).handle(any(), any(), any());
             verifyNoInteractions(identities);
         }

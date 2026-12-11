@@ -46,7 +46,7 @@ public class TournamentController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public void create(@ActorId UUID actor, @RequestBody @Valid TournamentInput input) {
-        tournaments.createTournament(actor, input.boards(), input.countType(), input.name(), input.rounds(), input.withMovement());
+        tournaments.createTournament(actor, input.countType(), input.name());
     }
 
     @GetMapping(CURRENT)
@@ -82,8 +82,7 @@ public class TournamentController {
         return tournaments.getBoardEntryContext(actor);
     }
 
-    public record TournamentInput(@NotBlank String name, @NotNull @Pattern(regexp = "IMP|MP") String countType, Integer boards, Integer rounds,
-                                  @NotNull Boolean withMovement) {}
+    public record TournamentInput(@NotBlank String name, @NotNull @Pattern(regexp = "IMP|MP") String countType) {}
 
     public record Registration(UUID partnerId) {}
 }

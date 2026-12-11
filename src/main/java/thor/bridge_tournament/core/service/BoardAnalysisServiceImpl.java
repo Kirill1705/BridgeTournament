@@ -22,7 +22,8 @@ import java.util.UUID;
 
 @RequiredArgsConstructor
 public class BoardAnalysisServiceImpl implements BoardAnalysisService {
-    private static final String CHANGED_DEAL_MESSAGE = "Расклад изменился или сдача удалена. Повторите /minimax.";
+    private static final String RETRY_MINIMAX = " Откройте /boards и выберите «Рассчитать минимакс».";
+    private static final String CHANGED_DEAL_MESSAGE = "Расклад изменился или сдача удалена." + RETRY_MINIMAX;
     private final BoardRepository boards;
     private final TournamentRepository tournaments;
     private final BoardResultSender sender;
@@ -43,7 +44,7 @@ public class BoardAnalysisServiceImpl implements BoardAnalysisService {
             if (request.requestedBy() == null && board.doubleDummy() != null) return;
             if (request.requestedBy() != null && !Objects.equals(board.doubleDummy(), request.board().doubleDummy())
                     && !Objects.equals(board.doubleDummy(), validated)) {
-                notifyRequester(request, "Таблица взяток уже обновлена. Повторите /minimax.");
+                notifyRequester(request, "Таблица взяток уже обновлена." + RETRY_MINIMAX);
                 return;
             }
             boards.saveDetails(Map.of(board.id(), new BoardDetailsDto(board.deal(), validated)));

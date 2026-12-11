@@ -43,3 +43,11 @@ databaseChangeLog:
       file: db/changelog/changeset/021-tournament-teams.sql
   - include:
       file: db/changelog/changeset/022-team-movements.sql
+  - include:
+      file: db/changelog/changeset/023-movement-template-authors.sql
+  - include:
+      file: db/changelog/changeset/024-scheduled-meeting-types.sql
+  - include:
+      file: db/changelog/changeset/025-remove-preloaded-team-templates.sql
+  - include:
+      file: db/changelog/changeset/026-remove-tournament-movement-mode.sql

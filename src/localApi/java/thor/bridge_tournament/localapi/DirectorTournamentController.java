@@ -75,7 +75,7 @@ public class DirectorTournamentController {
     @PostMapping("/start")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void start(@ActorId UUID actor) {
-        tournaments.startTournament(actor);
+        tournaments.startTournament(actor, null);
     }
 
     @PostMapping("/publish-results")

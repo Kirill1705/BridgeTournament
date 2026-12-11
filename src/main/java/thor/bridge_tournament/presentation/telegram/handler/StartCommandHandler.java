@@ -22,7 +22,7 @@ public class StartCommandHandler implements CommandHandler{
     public Optional<UserSession> handle(Update update, TelegramClient telegramClient, UUID userId) throws TelegramApiException {
         SendMessage message = SendMessage.builder()
                 .chatId(TelegramUtils.getChatId(update))
-                .text("Инструкция для игроков:\n1) Зарегестрироваться в боте /register\n2) Присоединиться к турниру /join или /joinwithoutpartner\n3) Вводить результаты /addtournamententry")
+                .text("Инструкция для игроков:\n1) Зарегистрироваться в боте /register\n2) Присоединиться к турниру через /participation\n3) Вводить результаты через /boards")
                 .build();
         telegramClient.execute(message);
         return Optional.empty();

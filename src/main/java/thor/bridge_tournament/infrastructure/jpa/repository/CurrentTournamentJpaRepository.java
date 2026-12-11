@@ -13,5 +13,10 @@ public interface CurrentTournamentJpaRepository extends JpaRepository<CurrentTou
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Transactional
     @Query("UPDATE CurrentTournamentEntity ct SET ct.playerId = null WHERE ct.playerId = :tournamentId AND ct.id IN (:playerIds)")
-    void clearPlayers(UUID tournamentId, List<UUID> playerIds);
+    int clearPlayers(UUID tournamentId, List<UUID> playerIds);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Transactional
+    @Query("UPDATE CurrentTournamentEntity ct SET ct.tdId = null WHERE ct.tdId = :tournamentId AND ct.id = :tdId")
+    int clearTd(UUID tournamentId, UUID tdId);
 }

@@ -5,6 +5,9 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
+import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
+import thor.bridge_tournament.core.domain.movement.ScheduledBoard;
+import thor.bridge_tournament.core.domain.movement.ScheduledBoard.Placement;
 import thor.bridge_tournament.core.port.output.repository.TournamentNodeRepository;
 import thor.bridge_tournament.infrastructure.jpa.repository.TournamentNodeJpaRepository;
 import thor.bridge_tournament.infrastructure.mapping.TournamentNodeMapper;
@@ -24,6 +27,20 @@ public class TournamentNodeRepositoryImpl implements TournamentNodeRepository {
     private final TournamentNodeMapper mapper;
 
     @Override
+    public List<ScheduledBoard> getSchedule(UUID tournamentId) {
+        return repository.getSchedule(tournamentId).stream().map(row -> new ScheduledBoard(
+                new Placement((int) row[1], (int) row[2], (int) row[3], (UUID) row[4], (UUID) row[5], (boolean) row[6]),
+                (UUID) row[0], (UUID) row[7], (Integer) row[8],
+                row[9] == null ? null : BoardEntryStatus.valueOf((String) row[9]), (boolean) row[10],
+                List.of((UUID) row[11], (UUID) row[12], (UUID) row[13], (UUID) row[14]))).toList();
+    }
+
+    @Override
+    public void moveEntry(UUID entryId, UUID fromNodeId, UUID toNodeId) {
+        repository.moveEntry(entryId, fromNodeId, toNodeId);
+    }
+
+    @Override
     public List<TournamentNode> findByBoardNumber(UUID tournamentId, int boardNumber) {
         return repository.findByBoardNumber(tournamentId, boardNumber).stream().map(mapper::toDto).toList();
     }
@@ -39,8 +56,13 @@ public class TournamentNodeRepositoryImpl implements TournamentNodeRepository {
     }
 
     @Override
-    public List<UUID> findPairsWithFreeResults(UUID tournamentId) {
-        return repository.findPairsWithFreeResults(tournamentId);
+    public List<UUID> findPairsForWithdrawal(UUID tournamentId) {
+        return repository.findPairsForWithdrawal(tournamentId);
+    }
+
+    @Override
+    public List<Integer> findScheduledRounds(UUID tournamentId) {
+        return repository.findScheduledRounds(tournamentId);
     }
 
     @Override
@@ -78,6 +100,13 @@ public class TournamentNodeRepositoryImpl implements TournamentNodeRepository {
     public void removeBoard(UUID nodeId, int boardNumber) {
         // Delete exactly one link: rewriting the collection would lose other boards' withdrawal flags.
         repository.removeBoard(nodeId, boardNumber);
+    }
+
+    @Override
+    @Transactional
+    public void removeUnplayedBoardsForPair(UUID tournamentId, UUID pairId) {
+        repository.removeUnplayedBoardsForPair(tournamentId, pairId);
+        repository.deleteEmptyMeetingsForPair(tournamentId, pairId);
     }
 
     @Override

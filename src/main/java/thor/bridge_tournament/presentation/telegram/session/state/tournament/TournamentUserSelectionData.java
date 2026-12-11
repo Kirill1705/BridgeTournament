@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentSummaryDto;
+import thor.bridge_tournament.core.port.input.TournamentService.PlayerRemoval;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -25,16 +26,20 @@ public class TournamentUserSelectionData {
     @Setter
     private boolean cancelled;
     @Setter
+    private boolean bindingRestored;
+    @Setter
     private UUID registrationTournamentId;
     @Setter
     private UserDto newPartner;
+    @Setter
+    private PlayerRemoval playerRemoval;
 
     public int requiredUsers() {
         return action == Action.PAIR || action == Action.DIRECTOR_PAIR || action == Action.CHANGE_PLAYER ? 2 : 1;
     }
 
     public boolean isComplete() {
-        return cancelled || (selected.size() == requiredUsers()
+        return cancelled || bindingRestored || (selected.size() == requiredUsers()
                 && (action != Action.PLAYER && action != Action.PAIR || hasTournament()));
     }
 

@@ -1,5 +1,11 @@
 package thor.bridge_tournament.presentation.telegram;
 
+import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentContextDto;
+import thor.bridge_tournament.presentation.telegram.handler.TournamentCommandMenus;
+import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
+import thor.bridge_tournament.core.domain.identity.IdentityProvider;
+import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -39,6 +45,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.dispatcherForMenu;
+import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.menuAction;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.callback;
@@ -82,8 +90,13 @@ public class TournamentDirectorEntryCommandsTests {
     public void commandResolvesDirectorAndBothRepresentativesThenUsesSharedEntryWizard(boolean leadWarning) throws Exception {
         if (leadWarning) when(entries.addTournamentBoardEntryByTd(eq(td.id()), eq(1), any(), eq(first.id()), eq(second.id())))
                 .thenReturn(new PairBoardResult(UUID.randomUUID(), "MP", 420, 50, Map.of(), null, "Карта cK отсутствует в руке E"));
-        var dispatcher = new MainCommandHandler(List.of(handler()), identities);
-        UserSession session = dispatcher.handle(message("/addtournamententrybytd"), client, "addtournamententrybytd").orElseThrow();
+        UserTournamentContextDto context = new UserTournamentContextDto(td.id(), null,
+                new TournamentContextDto(UUID.randomUUID(), TournamentStatus.STARTED, true));
+        when(identities.getTournamentContexts(any())).thenReturn(Map.of(
+                new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), context));
+        MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::entriesByTdMenu, handler());
+        UserSession session = dispatcher.handle(message("/entriesbytd"), client, "entriesbytd").orElseThrow();
+        assertFalse(session.handleMessage(menuAction(client, "addtournamententrybytd"), client));
         assertFalse(session.handleMessage(select(first), client));
         assertFalse(session.handleMessage(select(second), client));
         assertFalse(session.handleMessage(message("1"), client));

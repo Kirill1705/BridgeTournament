@@ -6,9 +6,8 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.input.TournamentService;
-import thor.bridge_tournament.presentation.telegram.session.state.tournament.TournamentCreationMovementState;
+import thor.bridge_tournament.presentation.telegram.session.state.tournament.TournamentCreationCountTypeState;
 import thor.bridge_tournament.presentation.telegram.session.state.tournament.TournamentCreationData;
-import thor.bridge_tournament.presentation.telegram.session.state.tournament.TournamentCreationRoundsState;
 
 import java.util.UUID;
 
@@ -17,7 +16,7 @@ public class TournamentCreationSession extends AbstractSessionWithState<Tourname
     private final UUID userId;
 
     public TournamentCreationSession(TournamentService tournamentService, Update update, TelegramClient client, UUID userId) {
-        super(new TournamentCreationMovementState(), update, client, new TournamentCreationData());
+        super(new TournamentCreationCountTypeState(), update, client, new TournamentCreationData());
         this.tournamentService = tournamentService;
         this.userId = userId;
     }
@@ -37,8 +36,7 @@ public class TournamentCreationSession extends AbstractSessionWithState<Tourname
 
     @Override
     public void finishInteractiveChain(long chatId, TelegramClient client) throws TelegramApiException {
-        tournamentService.createTournament(userId, getData().getBoards(), getData().getCountType(), getData().getName(),
-                getData().getRounds(), getData().isWithMovement());
+        tournamentService.createTournament(userId, getData().getCountType(), getData().getName());
         SendMessage message = SendMessage.builder()
                 .chatId(chatId)
                 .text("Турнир создан успешно")

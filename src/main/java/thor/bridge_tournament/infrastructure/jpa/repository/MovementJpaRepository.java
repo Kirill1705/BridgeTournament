@@ -5,7 +5,9 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 import thor.bridge_tournament.infrastructure.jpa.MovementEntity;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Repository
@@ -14,11 +16,22 @@ public interface MovementJpaRepository extends JpaRepository<MovementEntity, UUI
         SELECT m.* FROM movements m
         JOIN UNNEST(:rounds) WITH ORDINALITY AS r(value, idx)
         ON m.rounds_count = r.value
-        WHERE m.type = :type AND m.pairs_count = :pairsCount
+        WHERE m.type = :type AND m.pairs_count = :pairsCount AND m.author_id IS NULL AND m.author_label IS NULL AND m.description IS NULL
         ORDER BY r.idx
         LIMIT 1
         """, nativeQuery = true)
     Optional<MovementEntity> findMovement(String type, int pairsCount, Integer[] rounds);
 
-    Optional<MovementEntity> findByPairsCountAndRoundsCountAndType(int pairsCount, int roundsCount, String type);
+    Optional<MovementEntity> findFirstByPairsCountAndRoundsCountAndTypeAndAuthorIdIsNullAndAuthorLabelIsNullAndDescriptionIsNull(
+            int pairsCount, int roundsCount, String type);
+
+    @Query(value = """
+        SELECT m.* FROM movements m
+        WHERE (m.author_id IS NULL OR m.author_id IN (:authors))
+            AND mod(:boardCount, m.rounds_count) = 0
+            AND ((m.type = 'howell' AND m.pairs_count = :pairSlots)
+                OR (m.type = 'team_round_robin' AND m.pairs_count = :teamPairSlots))
+        ORDER BY m.rounds_count, m.type, m.author_id NULLS FIRST, m.id
+        """, nativeQuery = true)
+    List<MovementEntity> findTemplates(Set<UUID> authors, int boardCount, int pairSlots, int teamPairSlots);
 }

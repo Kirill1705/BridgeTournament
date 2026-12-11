@@ -47,6 +47,12 @@ public class TournamentSettingsServiceImpl implements TournamentSettingsService 
                 }));
     }
 
+    @Override
+    public List<UserSettingDto<?>> readSettings(UUID userId, UUID tournamentId) {
+        current.getSelected(userId, tournamentId, false);
+        return registry.getSettings().stream().<UserSettingDto<?>>map(setting -> getValue(tournamentId, setting)).toList();
+    }
+
     private void checkSelection(UUID selected, UUID expected) {
         if (!expected.equals(selected)) {
             throw new TournamentSelectionChangedException(expected, selected);

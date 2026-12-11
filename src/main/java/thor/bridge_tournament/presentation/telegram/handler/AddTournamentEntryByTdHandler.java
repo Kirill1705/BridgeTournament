@@ -36,6 +36,6 @@ public class AddTournamentEntryByTdHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Судье ввести или править результат";
+        return "Ввести или исправить";
     }
 }

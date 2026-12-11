@@ -1,5 +1,11 @@
 package thor.bridge_tournament.presentation.telegram;
 
+import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentContextDto;
+import thor.bridge_tournament.presentation.telegram.handler.TournamentCommandMenus;
+import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
+import thor.bridge_tournament.core.domain.identity.IdentityProvider;
+import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -34,7 +40,6 @@ import thor.bridge_tournament.core.port.output.HandPhotoArchive.Outcome;
 import thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler;
 import thor.bridge_tournament.presentation.telegram.handler.ClearDealHandler;
 import thor.bridge_tournament.presentation.telegram.handler.HandHandler;
-import thor.bridge_tournament.presentation.telegram.handler.HandIdHandler;
 import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
 import thor.bridge_tournament.presentation.telegram.handler.RestoreHandHandler;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
@@ -56,6 +61,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
+import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.dispatcherForMenu;
+import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.menuAction;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.callback;
@@ -415,10 +422,15 @@ public class HandCommandsTests {
             if (response.getText().contains("Распознанная рука")) sent.countDown();
             return null;
         });
-        var dispatcher = new MainCommandHandler(List.of(new HandHandler(service, photos)), identity);
+        UserTournamentContextDto context = new UserTournamentContextDto(user, new TournamentContextDto(tournament, TournamentStatus.STARTED, false), null);
+        when(identity.getTournamentContexts(any())).thenReturn(Map.of(
+                new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), context));
+        MainCommandHandler dispatcher = dispatcherForMenu(identity, true, TournamentCommandMenus::boardsMenu, new HandHandler(service, photos));
         var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler(), mock(TelegramCommandMenu.class), client);
         try {
-            bot.consume(photo("/hand@BridgeTournamentBot"));
+            bot.consume(photo("/boards@BridgeTournamentBot"));
+            bot.consume(menuAction(client, "number"));
+            bot.consume(menuAction(client, "hand"));
             bot.consume(message("1"));
             bot.consume(callback(button(0)));
             assertTrue(sent.await(3, TimeUnit.SECONDS));
@@ -500,12 +512,10 @@ public class HandCommandsTests {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     public void clearDealUsesTheExplicitLookupModeBeforeMutating(boolean byId) throws Exception {
-        UserSession session = new ClearDealHandler(service).handle(message("/cleardeal"), client, user).orElseThrow();
-        String method = button(byId ? 0 : 1);
-        assertFalse(session.handleMessage(message("47"), client));
-        verifyNoInteractions(service);
-        assertFalse(session.handleMessage(callback(method), client));
+        BoardLookupMode mode = byId ? BoardLookupMode.INTERNAL_ID : BoardLookupMode.TOURNAMENT_NUMBER;
+        UserSession session = new ClearDealHandler(service).handle(message("/boards"), client, user, mode).orElseThrow();
         assertTrue(lastMessage().getText().contains(byId ? "внутренний ID" : "номер сдачи"));
+        assertNull(lastMessage().getReplyMarkup());
         assertTrue(session.handleMessage(message("47"), client));
         assertTrue(lastMessage().getText().contains("Расклад и минимакс"));
         if (byId) verify(service).clearDealById(user, 47);
@@ -521,9 +531,7 @@ public class HandCommandsTests {
         UUID directorTournament = UUID.randomUUID();
         when(service.getTournamentChoices(user)).thenReturn(List.of(new TournamentChoiceDto(tournament, "Клуб", false),
                 new TournamentChoiceDto(directorTournament, "Кубок", true)));
-        UserSession session = new ClearDealHandler(service).handle(message("/cleardeal"), client, user).orElseThrow();
-        verifyNoInteractions(service);
-        assertFalse(session.handleMessage(callback(button(1)), client));
+        UserSession session = new ClearDealHandler(service).handle(message("/boards"), client, user).orElseThrow();
         assertTrue(lastMessage().getText().contains("Выберите турнир"));
         assertFalse(session.handleMessage(message("47"), client));
         assertFalse(session.handleMessage(callback(button(1)), client));
@@ -557,17 +565,15 @@ public class HandCommandsTests {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    public void restoreHandUsesTournamentNumberOrTheInternalIdButton(boolean byId) throws Exception {
+    public void restoreHandUsesTheLookupModeFromTheMenu(boolean byId) throws Exception {
         when(service.getHandContext(user)).thenReturn(new BoardHandContextDto(tournament, "Турнир", false));
         BoardHandResultDto restored = new BoardHandResultDto(Direction.W, HAND);
         when(service.restoreHand(user, tournament, 47)).thenReturn(restored);
         when(service.restoreHand(user, 47)).thenReturn(restored);
-        UserSession session = new RestoreHandHandler(service).handle(message("/restorehand"), client, user).orElseThrow();
-        assertTrue(lastMessage().getText().contains("Введите номер сдачи"));
-        if (byId) {
-            assertFalse(session.handleMessage(callback(button(0)), client));
-            assertTrue(lastMessage().getText().contains("Введите внутренний ID"));
-        }
+        BoardLookupMode mode = byId ? BoardLookupMode.INTERNAL_ID : BoardLookupMode.TOURNAMENT_NUMBER;
+        UserSession session = new RestoreHandHandler(service).handle(message("/boards"), client, user, mode).orElseThrow();
+        assertTrue(lastMessage().getText().contains(byId ? "Введите внутренний ID" : "Введите номер сдачи"));
+        assertNull(lastMessage().getReplyMarkup());
         assertTrue(session.handleMessage(message("47"), client));
         assertTrue(lastMessage().getText().contains(byId ? "Рука W сдачи с ID 47" : "Рука W сдачи 47"));
         if (byId) verify(service).restoreHand(user, 47);
@@ -585,16 +591,13 @@ public class HandCommandsTests {
         assertTrue(session.handleMessage(message(HAND), client));
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    public void internalIdWorksThroughDedicatedCommandOrWithoutATournamentAndPreservesOverwriteConfirmation(boolean dedicatedCommand) throws Exception {
-        when(service.getHandContext(user)).thenReturn(new BoardHandContextDto(null, null, false));
-        UserSession session = dedicatedCommand
-                ? new HandIdHandler(service, photos).handle(message("/handid"), client, user).orElseThrow()
-                : new HandHandler(service, photos).handle(message("/hand"), client, user).orElseThrow();
+    @Test
+    public void internalIdModePreservesOverwriteConfirmation() throws Exception {
+        UserSession session = new HandHandler(service, photos)
+                .handle(message("/boards"), client, user, BoardLookupMode.INTERNAL_ID).orElseThrow();
         assertTrue(lastMessage().getText().contains("внутренний ID"));
         assertNull(lastMessage().getReplyMarkup());
-        if (dedicatedCommand) verify(service, never()).getHandContext(any());
+        verifyNoInteractions(service);
         assertFalse(session.handleMessage(message("bad"), client));
         when(service.getHandForEntry(user, 47, Direction.N)).thenReturn("old-hand");
         session.handleMessage(message("47"), client);

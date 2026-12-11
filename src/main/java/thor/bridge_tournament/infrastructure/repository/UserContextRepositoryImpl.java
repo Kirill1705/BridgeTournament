@@ -45,12 +45,16 @@ public class UserContextRepositoryImpl implements UserContextRepository {
         }
         String query = """
                 SELECT ea.provider, ea.external_id, u.id AS user_id, u.name, u.surname,
-                       player.id AS player_id, player.status AS player_status, player.with_movement AS player_movement,
+                       player.id AS player_id, player.status AS player_status, EXISTS (SELECT 1 FROM tournament_nodes tn JOIN tournament_node_boards tnb ON tnb.node_id = tn.id
+                               WHERE tn.tournament_id = player.id AND tn.round > 0) AS player_movement,
                        player_team.value = 'true'::jsonb AS player_teams, paired.has_pair AS player_paired,
-                       player.team_movement AS player_team_movement,
-                       director.id AS director_id, director.status AS director_status, director.with_movement AS director_movement,
+                       EXISTS (SELECT 1 FROM tournament_nodes tn JOIN tournament_node_boards tnb ON tnb.node_id = tn.id
+                               WHERE tn.tournament_id = player.id AND tn.round > 0 AND tn.team_movement) AS player_team_movement,
+                       director.id AS director_id, director.status AS director_status, EXISTS (SELECT 1 FROM tournament_nodes tn JOIN tournament_node_boards tnb ON tnb.node_id = tn.id
+                               WHERE tn.tournament_id = director.id AND tn.round > 0) AS director_movement,
                        director_team.value = 'true'::jsonb AS director_teams, false AS director_paired,
-                       director.team_movement AS director_team_movement
+                       EXISTS (SELECT 1 FROM tournament_nodes tn JOIN tournament_node_boards tnb ON tnb.node_id = tn.id
+                               WHERE tn.tournament_id = director.id AND tn.round > 0 AND tn.team_movement) AS director_team_movement
                 FROM external_accounts ea
                 JOIN users u ON u.id = ea.user_id AND u.removed = false
                 LEFT JOIN users_current uc ON uc.user_id = u.id

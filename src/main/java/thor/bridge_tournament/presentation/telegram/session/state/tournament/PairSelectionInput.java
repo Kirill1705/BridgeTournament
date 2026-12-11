@@ -61,6 +61,11 @@ public class PairSelectionInput {
     }
 
     private static String shortName(UserDto user) {
-        return user.surname() + " " + user.name().substring(0, 1) + ".";
+        String name = user.name();
+        String surname = user.surname();
+        if (name == null || name.isBlank() || surname == null || surname.isBlank()) {
+            return TournamentMessages.user(user);
+        }
+        return surname + " " + name.substring(0, name.offsetByCodePoints(0, 1)) + ".";
     }
 }

@@ -66,7 +66,7 @@ public class TournamentTeamServiceImpl implements TournamentTeamService {
         UUID tournamentId = tournament.getUuid();
         List<PairDto> participants = participants(tournamentId);
         if (role == Role.DIRECTOR) {
-            return new RegistrationOptions(tournamentId, null, participants);
+            return new RegistrationOptions(tournamentId, null, participants, tournament.isTeamMovement());
         }
         UUID ownPairId = pairOf(participants, tournamentId, userId).id();
         Set<UUID> registered = teams.findByTournamentId(tournamentId).stream()
@@ -75,7 +75,7 @@ public class TournamentTeamServiceImpl implements TournamentTeamService {
             throw new TeamMembershipException(tournamentId, TeamMembershipException.Reason.ALREADY_REGISTERED);
         }
         return new RegistrationOptions(tournamentId, ownPairId, participants.stream()
-                .filter(pair -> !pair.id().equals(ownPairId) && !registered.contains(pair.id())).toList());
+                .filter(pair -> !pair.id().equals(ownPairId) && !registered.contains(pair.id())).toList(), false);
     }
 
     @Override
@@ -130,16 +130,14 @@ public class TournamentTeamServiceImpl implements TournamentTeamService {
     @Override
     public DissolutionOptions dissolutionOptions(UUID directorId) {
         Tournament tournament = currentTournament(directorId, Role.DIRECTOR);
-        checkTeamRosterCanChange(tournament);
         tournament.checkParticipantsCanBeChanged();
-        return new DissolutionOptions(tournament.getUuid(), tournamentTeams(tournament.getUuid()));
+        return new DissolutionOptions(tournament.getUuid(), tournamentTeams(tournament.getUuid()), tournament.isTeamMovement());
     }
 
     @Override
     public TournamentTeamDto dissolve(UUID directorId, UUID tournamentId, UUID teamId) {
         return transactions.executeTransactional(() -> {
             Tournament tournament = lockCurrentTournament(directorId, Role.DIRECTOR, tournamentId);
-            checkTeamRosterCanChange(tournament);
             tournament.checkParticipantsCanBeChanged();
             Team team = teams.findByTournamentId(tournamentId).stream().filter(candidate -> candidate.id().equals(teamId))
                     .findFirst().orElseThrow(() -> new TeamMembershipException(tournamentId, TeamMembershipException.Reason.TEAM_DISSOLVED));
@@ -161,7 +159,21 @@ public class TournamentTeamServiceImpl implements TournamentTeamService {
     public TeamTournamentReportDto getReport(UUID userId, UUID tournamentId, Optional<CountType> scoringOverride) {
         Tournament tournament = current.getSelected(userId, tournamentId, false);
         checkSupportsTeams(tournament);
+        return buildReport(userId, tournament, scoringOverride);
+    }
+
+    @Override
+    public TeamTournamentReportDto getReportIfTeamsEnabled(UUID userId, UUID tournamentId, Optional<CountType> scoringOverride) {
+        Tournament tournament = current.getSelected(userId, tournamentId, false);
+        if (!teamsEnabled(tournamentId)) {
+            throw new TournamentModeException(tournamentId, TournamentModeException.Requirement.TEAMS_ENABLED);
+        }
+        return buildReport(userId, tournament, scoringOverride);
+    }
+
+    private TeamTournamentReportDto buildReport(UUID userId, Tournament tournament, Optional<CountType> scoringOverride) {
         tournament.checkResultsAvailable(userId);
+        UUID tournamentId = tournament.getUuid();
         CountType countType = scoringOverride.orElseGet(tournament::getCountType);
         List<TournamentTeamDto> selectedTeams = tournamentTeams(tournamentId);
         Map<BoardEntryDto, Double> protocol = BoardEntryResults.calculateProtocol(entries.findByTournamentId(tournamentId),
@@ -174,7 +186,7 @@ public class TournamentTeamServiceImpl implements TournamentTeamService {
     @Override
     public Map<UUID, TeamBoardProtocolDto> boardProtocols(TournamentDto tournament, TournamentProtocolDto protocol,
                                                           Set<UUID> viewers) {
-        if (viewers.isEmpty() || !supportsTeams(tournament.id(), tournament.withMovement(), tournament.teamMovement(), tournament.status())) {
+        if (viewers.isEmpty() || !supportsTeams(tournament.id(), tournament.teamMovement())) {
             return Map.of();
         }
         List<TournamentTeamDto> roster = tournamentTeams(tournament.id());
@@ -275,31 +287,31 @@ public class TournamentTeamServiceImpl implements TournamentTeamService {
     }
 
     private void checkRegistrationAvailable(Tournament tournament, Role role) {
-        checkTeamRosterCanChange(tournament);
         if (role == Role.PLAYER) {
+            checkTeamRosterCanChange(tournament);
             tournament.checkParticipantsCanBeChanged();
         }
     }
 
     private void checkTeamRosterCanChange(Tournament tournament) {
         if (tournament.isTeamMovement()) {
-            throw new DomainValidationException("Состав команд зафиксирован после запуска командного движения.");
+            throw new DomainValidationException("Игроки не могут менять состав команд после планирования командного движения.");
         }
     }
 
     private boolean supportsTeams(Tournament tournament) {
-        return supportsTeams(tournament.getUuid(), tournament.isWithMovement(), tournament.isTeamMovement(), tournament.getStatus());
+        return supportsTeams(tournament.getUuid(), tournament.isTeamMovement());
     }
 
-    private boolean supportsTeams(UUID tournamentId, boolean withMovement, boolean teamMovement, TournamentStatus status) {
-        return teamMovement || (!withMovement || status == TournamentStatus.CREATED)
-                && settings.find(tournamentId, TournamentSettings.TEAMS_ENABLED).orElse(TournamentSettings.TEAMS_ENABLED.defaultValue());
+    private boolean supportsTeams(UUID tournamentId, boolean teamMovement) {
+        return teamMovement || teamsEnabled(tournamentId);
+    }
+
+    private boolean teamsEnabled(UUID tournamentId) {
+        return settings.find(tournamentId, TournamentSettings.TEAMS_ENABLED).orElse(TournamentSettings.TEAMS_ENABLED.defaultValue());
     }
 
     private void checkSupportsTeams(Tournament tournament) {
-        if (tournament.isWithMovement() && !tournament.isTeamMovement() && tournament.getStatus() != TournamentStatus.CREATED) {
-            throw new TournamentModeException(tournament.getUuid(), TournamentModeException.Requirement.TEAM_MOVEMENT);
-        }
         if (!supportsTeams(tournament)) {
             throw new TournamentModeException(tournament.getUuid(), TournamentModeException.Requirement.TEAMS_ENABLED);
         }

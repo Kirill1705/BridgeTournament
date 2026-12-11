@@ -15,6 +15,35 @@ import java.util.UUID;
 
 public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNodeEntity, UUID> {
     @Query(value = """
+        SELECT tn.id, tnb.board_number, tn.round, tn."table", tn.ns, tn.ew, tn.team_movement,
+               be.id, be.revision, be.status, tnb.withdrawn,
+               ns.first_player_id, ns.second_player_id, ew.first_player_id, ew.second_player_id
+        FROM tournament_nodes tn
+        JOIN tournament_node_boards tnb ON tnb.node_id = tn.id
+        JOIN pairs ns ON ns.id = tn.ns
+        JOIN pairs ew ON ew.id = tn.ew
+        LEFT JOIN LATERAL (
+            SELECT e.id, e.revision, e.status
+            FROM tournament_node_entries tne
+            JOIN board_entries e ON e.id = tne.board_entry_id
+            JOIN boards b ON b.id = e.board_id
+            WHERE tne.node_id = tn.id AND NOT e.removed AND b.number = tnb.board_number
+            ORDER BY e.status = 'APPROVED' DESC, e.id
+            LIMIT 1
+        ) be ON true
+        WHERE tn.tournament_id = :tournamentId AND (tn.round > 0 OR be.id IS NOT NULL)
+        ORDER BY tn.round, tn."table", tn.id, tnb.board_number
+        """, nativeQuery = true)
+    List<Object[]> getSchedule(UUID tournamentId);
+
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+        UPDATE tournament_node_entries SET node_id = :toNodeId
+        WHERE node_id = :fromNodeId AND board_entry_id = :entryId
+        """, nativeQuery = true)
+    void moveEntry(UUID entryId, UUID fromNodeId, UUID toNodeId);
+
+    @Query(value = """
         SELECT EXISTS (
             SELECT 1 FROM tournament_node_entries tne
             JOIN tournament_nodes tn ON tn.id = tne.node_id
@@ -44,7 +73,7 @@ public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNod
     @Query(value = "DELETE FROM tournament_nodes WHERE tournament_id = :tournamentId", nativeQuery = true)
     void deleteSchedule(UUID tournamentId);
 
-    @Query("SELECT coalesce(max(tn.round), 0) FROM TournamentNodeEntity tn WHERE tn.tournamentId = :tournamentId")
+    @Query("SELECT coalesce(max(tn.round), 0) FROM TournamentNodeEntity tn WHERE tn.tournamentId = :tournamentId AND tn.boards IS NOT EMPTY")
     int getRoundsCount(UUID tournamentId);
 
     @EntityGraph(attributePaths = {
@@ -71,18 +100,24 @@ public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNod
         JOIN pairs p ON p.id IN (tn.ns, tn.ew)
         CROSS JOIN LATERAL (VALUES (p.first_player_id), (p.second_player_id)) AS member(player_id)
         WHERE tn.tournament_id = :tournamentId AND tn.round > 0
+            AND EXISTS (SELECT 1 FROM tournament_node_boards tnb WHERE tnb.node_id = tn.id)
         """, nativeQuery = true)
     Set<UUID> findScheduledPlayerIds(UUID tournamentId);
 
     @Query(value = """
         SELECT DISTINCT participant.pair_id FROM tournament_nodes tn
-        JOIN tournament_node_entries tne ON tne.node_id = tn.id
-        JOIN board_entries be ON be.id = tne.board_entry_id
         CROSS JOIN LATERAL (VALUES (tn.ns), (tn.ew)) AS participant(pair_id)
-        WHERE tn.tournament_id = :tournamentId AND tn.round = 0 AND be.removed = false
-            AND participant.pair_id IS NOT NULL
+        WHERE tn.tournament_id = :tournamentId AND participant.pair_id IS NOT NULL AND (
+            (tn.round > 0 AND EXISTS (SELECT 1 FROM tournament_node_boards tnb WHERE tnb.node_id = tn.id))
+            OR EXISTS (SELECT 1 FROM tournament_node_entries tne JOIN board_entries be ON be.id = tne.board_entry_id
+                       WHERE tne.node_id = tn.id AND NOT be.removed)
+        )
         """, nativeQuery = true)
-    List<UUID> findPairsWithFreeResults(UUID tournamentId);
+    List<UUID> findPairsForWithdrawal(UUID tournamentId);
+
+    @Query("SELECT DISTINCT tn.round FROM TournamentNodeEntity tn WHERE tn.tournamentId = :tournamentId"
+            + " AND tn.round > 0 AND tn.boards IS NOT EMPTY ORDER BY tn.round")
+    List<Integer> findScheduledRounds(UUID tournamentId);
 
     @Query(value = """
         SELECT DISTINCT pair_id FROM tournament_nodes tn
@@ -103,8 +138,8 @@ public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNod
         LEFT JOIN FETCH pew.firstPlayer
         LEFT JOIN FETCH pew.secondPlayer
         LEFT JOIN FETCH tn.boards
-        WHERE (pns.firstPlayer.id = :playerId OR pns.secondPlayer.id = :playerId OR pew.firstPlayer.id = :playerId OR pew.secondPlayer.id = :playerId) AND tn.tournamentId = :tournamentId AND tn.round > 0
-        ORDER BY tn.round
+        WHERE (pns.firstPlayer.id = :playerId OR pns.secondPlayer.id = :playerId OR pew.firstPlayer.id = :playerId OR pew.secondPlayer.id = :playerId) AND tn.tournamentId = :tournamentId AND tn.round > 0 AND tn.boards IS NOT EMPTY
+        ORDER BY tn.round, tn.table, tn.id
         """)
     List<TournamentNodeEntity> findByPlayersAndTournament(UUID playerId, UUID tournamentId);
 
@@ -185,6 +220,30 @@ public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNod
     @Transactional
     @Query(value = "DELETE FROM tournament_node_boards WHERE node_id = :nodeId AND board_number = :boardNumber", nativeQuery = true)
     void removeBoard(UUID nodeId, int boardNumber);
+
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+        DELETE FROM tournament_node_boards tnb
+        USING tournament_nodes tn
+        WHERE tn.id = tnb.node_id AND tn.tournament_id = :tournamentId AND tn.round > 0
+            AND (tn.ns = :pairId OR tn.ew = :pairId)
+            AND NOT EXISTS (
+                SELECT 1 FROM tournament_node_entries tne
+                JOIN board_entries be ON be.id = tne.board_entry_id
+                JOIN boards b ON b.id = be.board_id
+                WHERE tne.node_id = tn.id AND NOT be.removed AND b.number = tnb.board_number
+            )
+        """, nativeQuery = true)
+    void removeUnplayedBoardsForPair(UUID tournamentId, UUID pairId);
+
+    @Modifying(clearAutomatically = true)
+    @Query(value = """
+        DELETE FROM tournament_nodes tn
+        WHERE tn.tournament_id = :tournamentId AND tn.round > 0 AND (tn.ns = :pairId OR tn.ew = :pairId)
+            AND NOT EXISTS (SELECT 1 FROM tournament_node_boards tnb WHERE tnb.node_id = tn.id)
+            AND NOT EXISTS (SELECT 1 FROM tournament_node_entries tne WHERE tne.node_id = tn.id)
+        """, nativeQuery = true)
+    void deleteEmptyMeetingsForPair(UUID tournamentId, UUID pairId);
 
     @Modifying
     @Transactional

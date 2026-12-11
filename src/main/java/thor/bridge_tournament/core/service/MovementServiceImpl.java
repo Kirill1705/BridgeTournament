@@ -11,12 +11,14 @@ import thor.bridge_tournament.core.exception.BoardEntryStateException;
 import thor.bridge_tournament.core.exception.BoardNotFoundException;
 import thor.bridge_tournament.core.exception.BoardWithdrawalConfirmationRequiredException;
 import thor.bridge_tournament.core.exception.InvalidBoardNumberException;
+import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.mapping.MovementMapper;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.movement.MovementDto;
+import thor.bridge_tournament.core.port.dto.movement.MovementTemplateDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementNextRoundInfo;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
@@ -27,7 +29,6 @@ import thor.bridge_tournament.core.port.output.repository.*;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -60,17 +61,15 @@ public class MovementServiceImpl implements MovementService {
     }
 
     private List<PairMovementEntryDto> getMovementCard(UUID userId, Tournament tournament) {
-        tournament.checkWithMovement();
         List<TournamentNode> nodes = tournamentGamesRepository.getAllMovementsForPlayer(userId, tournament.getUuid());
         if (nodes.isEmpty() && (!tournament.isTeamMovement() || !belongsToTeam(tournament.getUuid(), userId))) {
             return List.of();
         }
-        Map<Integer, PairMovementEntryDto> meetings = nodes.stream()
-                .collect(Collectors.toMap(TournamentNode::round, node -> movementEntry(node, userId, node.boards())));
-        // Use the whole tournament: this pair can have a bye in the last round too.
-        int roundsCount = tournamentGamesRepository.getRoundsCount(tournament.getUuid());
-        return java.util.stream.IntStream.rangeClosed(1, roundsCount)
-                .mapToObj(round -> meetings.getOrDefault(round, PairMovementEntryDto.rest(round))).toList();
+        Map<Integer, List<PairMovementEntryDto>> meetings = nodes.stream()
+                .collect(Collectors.groupingBy(TournamentNode::round, Collectors.mapping(
+                        node -> movementEntry(node, userId, node.boards()), Collectors.toList())));
+        return tournamentGamesRepository.findScheduledRounds(tournament.getUuid()).stream()
+                .flatMap(round -> meetings.getOrDefault(round, List.of(PairMovementEntryDto.rest(round))).stream()).toList();
     }
 
     private boolean belongsToTeam(UUID tournamentId, UUID playerId) {
@@ -83,7 +82,6 @@ public class MovementServiceImpl implements MovementService {
     @Override
     public PairMovementNextRoundInfo getMovementNextRound(UUID userId) {
         Tournament tournament = currentTournamentManager.getByPlayerId(userId);
-        tournament.checkWithMovement();
         tournament.checkHasStarted();
         Optional<TournamentNode> scheduled = tournamentGamesRepository.findNextNodeForPlayer(userId, tournament.getUuid());
         if (scheduled.isEmpty()) {
@@ -108,12 +106,7 @@ public class MovementServiceImpl implements MovementService {
         Tournament tournament = currentTournamentManager.getByTd(tdId);
         tournament.checkDirector(tdId);
         tournament.checkBoardCanBeWithdrawn();
-        if (!tournament.isWithMovement()) {
-            return pairRepository.filterByIds(tournamentGamesRepository.findPairsWithFreeResults(tournament.getUuid()));
-        }
-        Set<UUID> scheduled = tournamentGamesRepository.findScheduledPlayerIds(tournament.getUuid());
-        return pairRepository.filterByIds(currentTournamentManager.getTournamentRepository().getAllPairs(tournament.getUuid()))
-                .stream().filter(pair -> scheduled.contains(pair.firstPlayer().id())).toList();
+        return pairRepository.filterByIds(tournamentGamesRepository.findPairsForWithdrawal(tournament.getUuid()));
     }
 
     @Override
@@ -124,12 +117,11 @@ public class MovementServiceImpl implements MovementService {
             tournament.checkDirector(tdId);
             tournament.checkBoardCanBeWithdrawn();
             if (boardNumber <= 0) throw new InvalidBoardNumberException(boardNumber);
-            boolean scheduled = tournament.isWithMovement();
-            BoardEntryStateException.Reason missingMeeting = scheduled
+            BoardEntryStateException.Reason missingMeeting = tournament.hasSchedule()
                     ? BoardEntryStateException.Reason.NO_MEETING_IN_SCHEDULE : BoardEntryStateException.Reason.NO_RESULT_FOR_PAIR;
             TournamentNode node = tournamentGamesRepository.findNode(playerId, tournament.getUuid(), boardNumber)
-                    .filter(meeting -> scheduled ? meeting.round() > 0 : meeting.round() == 0)
                     .orElseThrow(() -> new BoardEntryStateException(missingMeeting));
+            boolean scheduled = node.round() > 0;
             tournamentGamesRepository.lock(node.id());
             BoardDto board = boardRepository.findByTournament(tournament.getUuid(), boardNumber)
                     .orElseThrow(() -> new BoardNotFoundException(boardNumber));
@@ -167,6 +159,26 @@ public class MovementServiceImpl implements MovementService {
             }
             movementRepository.save(MovementMapper.toDto(movement));
         });
+    }
+
+    @Override
+    public void addMovementTemplate(UUID authorId, String authorLabel, String description, MovementDto movementDto) {
+        Movement movement;
+        try {
+            movement = MovementMapper.fromDto(movementDto);
+        } catch (IllegalArgumentException error) {
+            throw new DomainValidationException("Неизвестный тип движения.");
+        }
+        String title = description == null ? "" : description.strip();
+        if (title.codePointCount(0, title.length()) > 100 || title.codePoints().anyMatch(Character::isISOControl)) {
+            throw new DomainValidationException("Описание движения должно помещаться в одну строку до 100 символов.");
+        }
+        String label = authorLabel == null ? null : authorLabel.strip();
+        if (label != null && (label.codePointCount(0, label.length()) > 120 || label.codePoints().anyMatch(Character::isISOControl))) {
+            throw new DomainValidationException("Имя автора шаблона должно помещаться в одну строку до 120 символов.");
+        }
+        transactionalManager.executeTransactional(() -> movementRepository.saveTemplate(
+                new MovementTemplateDto(null, authorId, label, title.isEmpty() ? null : title, MovementMapper.toDto(movement))));
     }
 
     private PairMovementEntryDto movementEntry(TournamentNode node, UUID playerId, List<Integer> boards) {

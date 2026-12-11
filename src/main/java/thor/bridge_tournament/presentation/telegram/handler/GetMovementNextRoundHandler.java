@@ -30,6 +30,6 @@ public class GetMovementNextRoundHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Следующий тур моей пары";
+        return "Следующий тур";
     }
 }

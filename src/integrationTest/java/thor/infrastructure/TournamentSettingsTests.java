@@ -11,6 +11,7 @@ import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.exception.TournamentSelectionChangedException;
 import thor.bridge_tournament.core.port.dto.UserDto;
+import thor.bridge_tournament.core.port.dto.UserSettingDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentReportDto;
 import thor.bridge_tournament.core.port.input.SettingsEditor;
@@ -62,6 +63,9 @@ public class TournamentSettingsTests {
         assertEquals(CountType.MP.name(), current.getTournamentRepository().getById(tournament).countType());
         assertEquals("number", jdbc.queryForObject("SELECT jsonb_typeof(value) FROM tournament_settings WHERE tournament_id = ?",
                 String.class, tournament));
+        assertEquals(List.of(0.125, false), settings.readSettings(player, tournament).stream().map(UserSettingDto::value).toList());
+        assertEquals(List.of(0.125, false), settings.readSettings(judge, tournament).stream().map(UserSettingDto::value).toList());
+        assertThrows(TournamentSelectionChangedException.class, () -> settings.readSettings(otherOwner, tournament));
         assertThrows(TournamentNotFoundException.class, () -> settings.editSettings(player));
     }
 

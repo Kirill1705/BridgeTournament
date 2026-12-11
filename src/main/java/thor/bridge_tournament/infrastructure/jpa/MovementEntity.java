@@ -27,6 +27,15 @@ public class MovementEntity {
     @Column(name = "pairs_count")
     private int pairsCount;
 
+    @Column(name = "author_id")
+    private UUID authorId;
+
+    @Column(name = "author_label")
+    private String authorLabel;
+
+    @Column(name = "description")
+    private String description;
+
     @Column(name = "body")
     private String body;
 }

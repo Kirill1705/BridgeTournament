@@ -30,6 +30,6 @@ public class GetMovementCardHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Моя карточка движения";
+        return "Моя карточка";
     }
 }

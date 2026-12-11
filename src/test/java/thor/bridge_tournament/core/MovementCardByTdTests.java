@@ -11,7 +11,8 @@ import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.exception.TournamentAccessException;
-import thor.bridge_tournament.core.exception.TournamentModeException;
+import thor.bridge_tournament.core.exception.TournamentStateException;
+import thor.bridge_tournament.core.exception.BoardEntryStateException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
@@ -45,15 +46,18 @@ public class MovementCardByTdTests {
 
     @ParameterizedTest
     @EnumSource(TournamentStatus.class)
-    public void everyMovementReadRejectsTournamentWithoutMovementBeforeReadingSchedule(TournamentStatus status) {
+    public void anEmptyScheduleHasNoCardsOrNextRound(TournamentStatus status) {
         UUID player = ns.firstPlayer().id();
         var tournament = new Tournament(tdId, null, null, "Свободная игра", tournamentId, Set.of(tdId), CountType.MP, status, false);
         when(current.getByPlayerId(player)).thenReturn(tournament);
         when(current.getByTd(tdId)).thenReturn(tournament);
-        assertThrows(TournamentModeException.class, () -> service.getMovementCard(player));
-        assertThrows(TournamentModeException.class, () -> service.getMovementCardByTd(tdId, player));
-        assertThrows(TournamentModeException.class, () -> service.getMovementNextRound(player));
-        verifyNoInteractions(nodes);
+        assertTrue(service.getMovementCard(player).isEmpty());
+        assertTrue(service.getMovementCardByTd(tdId, player).isEmpty());
+        if (status == TournamentStatus.CREATED) {
+            assertThrows(TournamentStateException.class, () -> service.getMovementNextRound(player));
+        } else {
+            assertThrows(BoardEntryStateException.class, () -> service.getMovementNextRound(player));
+        }
     }
 
     @ParameterizedTest
@@ -67,7 +71,7 @@ public class MovementCardByTdTests {
                 new TournamentNode(UUID.randomUUID(), tournamentId, 1, 2, List.of(1, 2), ns, ew),
                 new TournamentNode(UUID.randomUUID(), tournamentId, 2, 3, List.of(3, 4),
                         northSouth ? otherOpponents : ew, northSouth ? ns : otherOpponents)));
-        when(nodes.getRoundsCount(tournamentId)).thenReturn(2);
+        when(nodes.findScheduledRounds(tournamentId)).thenReturn(List.of(1, 2));
 
         List<PairMovementEntryDto> card = service.getMovementCardByTd(tdId, playerId);
 
@@ -91,13 +95,13 @@ public class MovementCardByTdTests {
         when(nodes.getAllMovementsForPlayer(player, tournamentId)).thenReturn(List.of(
                 new TournamentNode(UUID.randomUUID(), tournamentId, 2, 1, List.of(1, 2), ns, ew),
                 new TournamentNode(UUID.randomUUID(), tournamentId, 4, 2, List.of(3, 4), ns, ew)));
-        when(nodes.getRoundsCount(tournamentId)).thenReturn(5);
+        when(nodes.findScheduledRounds(tournamentId)).thenReturn(List.of(1, 2, 3, 4, 5));
         List<PairMovementEntryDto> card = service.getMovementCard(player);
         assertEquals(List.of(1, 2, 3, 4, 5), card.stream().map(row -> row.round()).toList());
         assertEquals(List.of(1, 3, 5), card.stream().filter(row -> row.isRest()).map(row -> row.round()).toList());
         assertTrue(card.stream().filter(row -> row.isRest()).allMatch(row -> row.opponents() == null
                 && row.table() == null && row.boards().isEmpty() && row.pairSide() == null));
-        verify(nodes, times(1)).getRoundsCount(tournamentId);
+        verify(nodes, times(1)).findScheduledRounds(tournamentId);
     }
 
     @Test

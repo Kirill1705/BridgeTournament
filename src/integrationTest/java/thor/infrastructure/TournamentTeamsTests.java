@@ -28,7 +28,6 @@ import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
-import thor.bridge_tournament.core.port.dto.tournament.TeamTournamentStartDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentTeamDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TeamBoardProtocolDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TeamTournamentReportDto;
@@ -47,7 +46,11 @@ import thor.bridge_tournament.core.port.output.BoardResultSender;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.MovementRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentNodeRepository;
-import thor.bridge_tournament.core.mapping.MovementMapper;
+import thor.bridge_tournament.core.domain.movement.MovementBodyNode;
+import thor.bridge_tournament.core.port.dto.movement.MovementDto;
+import thor.bridge_tournament.core.port.input.TournamentScheduleService;
+import thor.bridge_tournament.core.port.input.TournamentScheduleService.Edit;
+import thor.bridge_tournament.core.port.input.TournamentScheduleService.TemplateOption;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -71,6 +74,7 @@ public class TournamentTeamsTests {
     @Autowired private TournamentSettingsService settings;
     @Autowired private TournamentTeamService teams;
     @Autowired private MovementService movements;
+    @Autowired private TournamentScheduleService scheduling;
     @Autowired private MovementRepository templates;
     @Autowired private TournamentNodeRepository nodes;
     @Autowired private UserService users;
@@ -143,134 +147,67 @@ public class TournamentTeamsTests {
     }
 
     @Test
-    public void migrationsPreloadValidTeamTemplatesForEverySupportedSizeAndRoundCount() {
+    public void migrationsLeaveTheGlobalTeamCatalogEmpty() {
         for (int slots = 2; slots <= 20; slots += 2) {
-            for (int rounds = 1; rounds < slots; rounds++) {
-                assertEquals(rounds, MovementMapper.fromDto(templates.find(MovementType.TEAM_ROUND_ROBIN, slots * 2,
-                        List.of(rounds)).orElseThrow()).getRoundsCount());
-            }
+            assertTrue(templates.find(MovementType.TEAM_ROUND_ROBIN, slots * 2, IntStream.range(1, slots).boxed().toList()).isEmpty());
         }
-        assertTrue(templates.find(MovementType.HOWELL, 40, List.of(1)).isEmpty());
     }
 
     @ParameterizedTest
-    @CsvSource({"4,12,2", "3,1,1", "5,9,3"})
-    public void startsTeamMovementWithOnePhysicalCopyAndKeepsUnassignedPairsOutsideSchedule(int teamsCount, int boards, int rounds) {
+    @org.junit.jupiter.params.provider.ValueSource(ints = {2, 3, 4})
+    public void teamTemplateIsExplicitlyPlannedAndUsesEachBoardOnOneTablePerRound(int teamsCount) {
         UUID judge = user();
-        tournaments.createTournament(judge, boards, "MP", "Команды с движением", rounds, true);
+        tournaments.createTournament(judge, "MP", "Команды с расписанием");
         UUID tournament = current.getByTd(judge).getUuid();
         settings.editSettings(judge).setSetting(TournamentSettings.TEAMS_ENABLED.key().name(), "true");
         List<PairDto> participants = pairs(judge, teamsCount * 2 + 1);
-        PairDto outsider = participants.getLast();
         for (int index = 0; index < teamsCount; index++) {
             assertTrue(register(judge, tournament, participants.get(index * 2), participants.get(index * 2 + 1), "Команда " + index).isEmpty());
         }
         UUID unpaired = user();
         tournaments.addPlayer(judge, unpaired);
-        assertEquals(teamsCount, tournaments.getStartOptions(judge).teams());
-
-        TeamTournamentStartDto started = tournaments.startTeamTournament(judge, tournament);
-        assertTrue(current.getByTd(judge).isTeamMovement());
-        assertEquals(rounds, started.relay().size());
-        assertEquals(1, started.unassignedPairs());
-        assertEquals(1, started.unpairedPlayers());
-        assertEquals(List.of(unpaired), tournaments.getAllPlayers(judge).playersWithOutPair().stream().map(UserDto::id).toList());
-        assertTrue(movements.getMovementCard(outsider.firstPlayer().id()).isEmpty());
-        assertThrows(DomainValidationException.class, () -> tournaments.removePlayer(judge, participants.getFirst().firstPlayer().id()));
-        assertThrows(DomainValidationException.class, () -> teams.registrationOptions(judge, Role.DIRECTOR));
-
-        Map<Integer, Set<Integer>> tablesByRound = new HashMap<>();
-        Map<Integer, Set<Integer>> boardsByRound = new HashMap<>();
-        for (int index = 0; index < teamsCount * 2; index += 2) {
-            PairDto ns = participants.get(index);
-            PairDto ew = participants.get(index + 1);
-            List<PairMovementEntryDto> first = movements.getMovementCard(ns.firstPlayer().id());
-            List<PairMovementEntryDto> second = movements.getMovementCardByTd(judge, ew.firstPlayer().id());
-            assertEquals(rounds, first.size());
-            assertEquals(rounds, second.size());
-            for (int round = 0; round < rounds; round++) {
-                PairMovementEntryDto home = first.get(round);
-                PairMovementEntryDto away = second.get(round);
-                assertEquals(home.isRest(), away.isRest());
-                if (home.isRest()) continue;
-                assertEquals(PairSide.NS, home.pairSide());
-                assertEquals(PairSide.EW, away.pairSide());
-                assertEquals(home.boards().stream().sorted().toList(), away.boards().stream().sorted().toList());
-                tablesByRound.computeIfAbsent(home.round(), ignored -> new HashSet<>()).add(home.table() + 1);
-                boardsByRound.computeIfAbsent(home.round(), ignored -> new HashSet<>()).addAll(home.boards());
+        int slots = teamsCount + teamsCount % 2;
+        int boards = 2 * slots;
+        List<MovementBodyNode> schedule = new ArrayList<>();
+        for (int round = 0; round < slots; round++) {
+            for (int table = 0; table < slots; table++) {
+                int opponent = table ^ 1;
+                schedule.add(new MovementBodyNode(2 * table + 1, 2 * opponent + 2, (table + round) % slots + 1, round + 1, table));
             }
         }
-        for (TeamTournamentStartDto.RelayRound round : started.relay()) {
-            assertEquals(teamsCount - teamsCount % 2, tablesByRound.get(round.round()).size());
-            assertEquals(tablesByRound.get(round.round()), round.tables().stream().map(TeamTournamentStartDto.Table::number).collect(Collectors.toSet()));
-            assertRelayUsesEachBoardOnceAtEveryTable(round, boardsByRound.get(round.round()));
-        }
+        String title = "Командный шаблон для проверки";
+        movements.addMovementTemplate(judge, title, new MovementDto("team_round_robin", slots, 2 * slots, schedule));
+        TemplateOption template = scheduling.templates(judge, tournament, boards).stream()
+                .filter(option -> option.label().contains(title)).findFirst().orElseThrow();
 
+        Edit proposal = scheduling.planTemplate(judge, tournament, boards, template.id());
+        assertTrue(proposal.repeatedOpponents());
+        assertTrue(proposal.conflicts().isEmpty());
+        assertEquals(proposal.additions().size(), proposal.additions().stream().map(slot -> List.of(slot.round(), slot.board())).distinct().count());
+        scheduling.apply(judge, proposal, false);
+        assertEquals(TournamentStatus.CREATED, current.getByTd(judge).getStatus());
+        tournaments.startTournament(judge, tournament);
+
+        assertTrue(current.getByTd(judge).isTeamMovement());
+        assertEquals(List.of(unpaired), tournaments.getAllPlayers(judge).playersWithOutPair().stream().map(UserDto::id).toList());
+        assertTrue(movements.getMovementCard(participants.getLast().firstPlayer().id()).isEmpty());
+        assertThrows(DomainValidationException.class, () -> tournaments.removePlayer(judge, participants.getFirst().firstPlayer().id()));
+        assertTrue(teams.registrationOptions(judge, Role.DIRECTOR).teamMovement());
+        assertThrows(DomainValidationException.class, () -> teams.registrationOptions(participants.getLast().firstPlayer().id(), Role.PLAYER));
+        assertThrows(DomainValidationException.class, () -> teams.leave(participants.getFirst().firstPlayer().id()));
         nodes.findByBoardNumber(tournament, 1).forEach(meeting -> entries.addTournamentBoardEntryByTd(judge, 1,
                 new RawBoardEntry("pass", null, null, 0), meeting.ns().firstPlayer().id(), meeting.ew().firstPlayer().id()));
         TeamTournamentReportDto report = teams.getReport(judge, tournament, Optional.empty());
-        assertEquals((teamsCount - teamsCount % 2) / 2, report.matches().size());
+        assertEquals(teamsCount / 2, report.matches().size());
         assertTrue(report.matches().stream().allMatch(match -> match.boards().getFirst().scored()));
-    }
 
-    @Test
-    public void missingTeamTemplateKeepsTournamentCreatedAndDoesNotSaveAnyMeetings() {
-        UUID judge = user();
-        tournaments.createTournament(judge, 12, "IMP", "Командное движение", 2, true);
-        UUID tournament = current.getByTd(judge).getUuid();
-        settings.editSettings(judge).setSetting(TournamentSettings.TEAMS_ENABLED.key().name(), "true");
-        List<PairDto> roster = pairs(judge, 4);
-        register(judge, tournament, roster.get(0), roster.get(1), "Первая");
-        register(judge, tournament, roster.get(2), roster.get(3), "Вторая");
-        assertThrows(DomainValidationException.class, () -> tournaments.startTeamTournament(judge, tournament));
-        assertEquals(TournamentStatus.CREATED, current.getByTd(judge).getStatus());
-        assertFalse(current.getByTd(judge).isTeamMovement());
-        assertEquals(0, nodes.getRoundsCount(tournament));
-    }
-
-    private void assertRelayUsesEachBoardOnceAtEveryTable(TeamTournamentStartDto.RelayRound round, Set<Integer> expected) {
-        List<Integer> positions = new ArrayList<>(round.tables().stream().map(TeamTournamentStartDto.Table::firstBoard).toList());
-        positions.addAll(round.reserve().reversed());
-        assertEquals(round.steps(), positions.size());
-        assertEquals(expected.size(), positions.stream().filter(java.util.Objects::nonNull).count());
-        List<Set<Integer>> played = round.tables().stream().<Set<Integer>>map(table -> new HashSet<>()).toList();
-        for (int step = 0; step < round.steps(); step++) {
-            for (int table = 0; table < played.size(); table++) {
-                Integer board = positions.get(table);
-                if (board != null) assertTrue(played.get(table).add(board));
-            }
-            Collections.rotate(positions, 1);
-        }
-        played.forEach(atTable -> assertEquals(expected, atTable));
-    }
-
-    @Test
-    public void reportUsesApprovedResultsOfTheTwoTablesAndHonorsScoringOverride() {
-        UUID judge = user();
-        UUID tournament = create(judge, false);
-        List<PairDto> pairs = pairs(judge, 4);
-        PairDto first = pairs.get(0);
-        PairDto second = pairs.get(1);
-        PairDto third = pairs.get(2);
-        PairDto fourth = pairs.get(3);
-        register(judge, tournament, first, second, "Первая");
-        register(judge, tournament, third, fourth, "Вторая");
-        tournaments.startTournament(judge);
-        entries.addTournamentBoardEntryForPlayer(first.firstPlayer().id(), 1, new RawBoardEntry("4S", "N", "hA", 0),
-                third.firstPlayer().id(), PairSide.NS);
-        entries.addTournamentBoardEntryForPlayer(fourth.firstPlayer().id(), 1, new RawBoardEntry("pass", null, null, 0),
-                second.firstPlayer().id(), PairSide.NS);
-        entries.addTournamentBoardEntryForPlayer(first.firstPlayer().id(), 2, new RawBoardEntry("pass", null, null, 0),
-                third.firstPlayer().id(), PairSide.NS);
-        tournaments.setPreliminaryResultsStatus(judge);
-
-        TeamTournamentReportDto mp = teams.getReport(first.firstPlayer().id(), tournament, Optional.empty());
-        TeamTournamentReportDto imp = teams.getReport(judge, tournament, Optional.of(CountType.MEDIAN_IMPS));
-        assertEquals(List.of("Первая", "Вторая"), imp.standings().stream().map(row -> row.team().name()).toList());
-        assertEquals(List.of(9, -9), imp.standings().stream().map(TeamTournamentReportDto.Standing::points).toList());
-        assertEquals(List.of(2, 0), mp.standings().stream().map(TeamTournamentReportDto.Standing::points).toList());
-        assertFalse(imp.matches().getFirst().boards().getLast().scored());
-        assertEquals(2, imp.protocols().size());
+        TournamentTeamService.DissolutionOptions options = teams.dissolutionOptions(judge);
+        assertTrue(options.teamMovement());
+        TournamentTeamDto dissolved = teams.dissolve(judge, tournament, options.teams().getFirst().id());
+        assertTrue(register(judge, tournament, dissolved.firstPair(), dissolved.secondPair(), "Перезаписанная команда").isEmpty());
+        assertEquals(proposal.additions().size(), scheduling.schedule(judge).boards().size());
+        settings.editSettings(judge).setSetting(TournamentSettings.TEAMS_ENABLED.key().name(), "false");
+        assertThrows(TournamentModeException.class, () -> teams.getReportIfTeamsEnabled(judge, tournament, Optional.empty()));
     }
 
     @ParameterizedTest

@@ -37,7 +37,7 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
     private TournamentUserSelectionSession(TournamentService tournaments, UserService users, UUID userId, Update update,
                                            TelegramClient client, TournamentUserSelectionData data) {
         super(switch (data.getAction()) {
-            case DIRECTOR -> new TournamentDirectorSelectionState(tournaments, users, userId);
+            case DIRECTOR -> new TournamentDirectorSelectionState(users, userId);
             case PLAYER, PAIR -> new TournamentRegistrationState(tournaments, users);
             case DIRECTOR_PAIR, REMOVE_PLAYER -> new TournamentPairManagementState(tournaments, users, userId);
             case CHANGE_PLAYER -> new TournamentPlayerReplacementState(tournaments, users, userId);
@@ -93,6 +93,10 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
             TournamentMessages.send(client, chatId, "Действие отменено.");
             return;
         }
+        if (data.isBindingRestored()) {
+            TournamentMessages.send(client, chatId, "Привязка турнира восстановлена.");
+            return;
+        }
         UserDto first = data.getSelected().getFirst();
         if (!applied) {
             try {
@@ -112,15 +116,16 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
                         }
                     }
                     case DIRECTOR_PAIR -> tournaments.addPair(userId, first.id(), data.getSelected().getLast().id());
-                    case REMOVE_PLAYER -> removedUsers = tournaments.removePlayer(userId, first.id());
+                    case REMOVE_PLAYER -> removedUsers = tournaments.removePlayer(userId, data.getPlayerRemoval());
                     case CHANGE_PLAYER -> tournaments.changePlayer(userId, first.id(), data.getSelected().getLast().id());
                 }
             } catch (DomainException e) {
                 if (data.getAction() == Action.DIRECTOR) {
                     data.getSelected().clear();
-                    updateState(new TournamentDirectorSelectionState(tournaments, users, userId));
+                    updateState(new TournamentDirectorSelectionState(users, userId));
                 } else if (data.getAction() == Action.DIRECTOR_PAIR || data.getAction() == Action.REMOVE_PLAYER) {
                     data.getSelected().clear();
+                    data.setPlayerRemoval(null);
                     updateState(new TournamentPairManagementState(tournaments, users, userId));
                 } else if (data.getAction() == Action.CHANGE_PLAYER) {
                     data.getSelected().clear();
@@ -139,7 +144,7 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
             applied = true;
         }
         String message = switch (data.getAction()) {
-            case DIRECTOR -> "Судья добавлен: " + TournamentMessages.user(first);
+            case DIRECTOR -> "Турнир привязан для судьи " + TournamentMessages.user(first) + ".";
             case PLAYER -> "Вы записаны в " + registrationTarget(data) + ".";
             case PAIR -> "Вы и " + TournamentMessages.user(data.getSelected().getLast())
                     + " записаны парой в " + registrationTarget(data) + ".";

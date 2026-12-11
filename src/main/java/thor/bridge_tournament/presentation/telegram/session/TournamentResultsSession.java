@@ -37,8 +37,7 @@ public class TournamentResultsSession implements UserSession {
     public TournamentResultsSession(TournamentResultService service, HtmlProtocolCreator creator, UUID userId,
                                     UUID tournamentId, Update update) {
         this(update, "Результаты текущего турнира", "tournament-results.html", (client, chatId, selection) -> {
-            TournamentReportDto report = tournamentId == null ? service.getReport(userId, selection)
-                    : service.getReport(userId, tournamentId, selection);
+            TournamentReportDto report = service.getReport(userId, tournamentId, selection);
             TournamentMessages.results(client, chatId, report.results().ranks());
             return creator.create(report);
         });
@@ -47,7 +46,7 @@ public class TournamentResultsSession implements UserSession {
     public TournamentResultsSession(TournamentTeamService service, HtmlProtocolCreator creator, UUID userId,
                                     UUID tournamentId, Update update) {
         this(update, "Командные результаты текущего турнира", "team-tournament-results.html", (client, chatId, selection) -> {
-            TeamTournamentReportDto report = service.getReport(userId, tournamentId, selection);
+            TeamTournamentReportDto report = service.getReportIfTeamsEnabled(userId, tournamentId, selection);
             TournamentMessages.teamResults(client, chatId, report);
             return creator.create(report);
         });

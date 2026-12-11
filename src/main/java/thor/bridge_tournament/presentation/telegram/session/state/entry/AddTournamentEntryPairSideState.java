@@ -28,8 +28,7 @@ public class AddTournamentEntryPairSideState implements SessionState<AddEntryDat
     public void sendInfo(TelegramClient client, long chatId, AddEntryData data) throws TelegramApiException {
         InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(
                 InlineKeyboardButton.builder().text("NS").callbackData(token + "NS").build(),
-                InlineKeyboardButton.builder().text("EW").callbackData(token + "EW").build()))
-                .keyboardRow(new InlineKeyboardRow(InlineKeyboardButton.builder().text("Отмена").callbackData(token + "cancel").build())).build();
+                InlineKeyboardButton.builder().text("EW").callbackData(token + "EW").build())).build();
         client.execute(SendMessage.builder().chatId(chatId).text("Турнир без движения. Выберите сторону своей пары.\n"
                 + "Соперники займут противоположную сторону. При повторном вводе после отклонения выберите прежнюю сторону.\nОтмена: /cancel.")
                 .replyMarkup(keyboard).build());
@@ -43,10 +42,6 @@ public class AddTournamentEntryPairSideState implements SessionState<AddEntryDat
         CallbackQuery callback = update.getCallbackQuery();
         client.execute(AnswerCallbackQuery.builder().callbackQueryId(callback.getId()).build());
         String value = callback.getData();
-        if ((token + "cancel").equals(value)) {
-            session.getData().setCancelled(true);
-            return true;
-        }
         if (!(token + "NS").equals(value) && !(token + "EW").equals(value)) {
             return false;
         }

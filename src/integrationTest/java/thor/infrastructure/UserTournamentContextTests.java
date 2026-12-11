@@ -98,10 +98,10 @@ public class UserTournamentContextTests {
         assertEquals(actor, actorContext.userId());
         assertEquals(playedId, actorContext.playerTournament().id());
         assertEquals(TournamentStatus.STARTED, actorContext.playerTournament().status());
-        assertTrue(actorContext.playerTournament().withMovement());
+        assertFalse(actorContext.playerTournament().hasSchedule());
         assertEquals(directedId, actorContext.directorTournament().id());
         assertEquals(TournamentStatus.PRELIMINARY_RESULTS, actorContext.directorTournament().status());
-        assertFalse(actorContext.directorTournament().withMovement());
+        assertFalse(actorContext.directorTournament().hasSchedule());
         assertEquals(playedId, contexts.get(director).directorTournament().id());
         assertEquals(new UserTournamentContextDto(stranger, null, null), contexts.get(outsider));
         CurrentTournamentsDto currentTours = tournaments.getCurrentTournaments(actor);
@@ -140,6 +140,25 @@ public class UserTournamentContextTests {
         CurrentTournamentsDto bothRoles = tournaments.getCurrentTournaments(actor);
         assertSame(bothRoles.playerTournament(), bothRoles.directorTournament());
         assertEquals(1, bothRoles.playerTournament().players().pairs().size());
+
+        assertFalse(tournaments.detachPlayer(actor, UUID.randomUUID()));
+        assertTrue(tournaments.detachPlayer(actor, tournamentId));
+        assertFalse(tournaments.detachPlayer(actor, tournamentId));
+        assertNull(tournaments.getCurrentTournaments(actor).playerTournament());
+        assertEquals(tournamentId, current.getByTd(actor).getUuid());
+        assertEquals(tournamentId, current.getByPlayerId(partner).getUuid());
+        assertEquals(1, tournaments.getAllPlayers(td).pairs().size());
+        assertTrue(tournaments.restorePlayerBinding(tournamentId, actor));
+        assertFalse(tournaments.restorePlayerBinding(tournamentId, actor));
+        assertEquals(bothRoles.playerTournament().players().pairs(), tournaments.getCurrentTournaments(actor).playerTournament().players().pairs());
+
+        assertFalse(tournaments.detachDirector(actor, UUID.randomUUID()));
+        assertTrue(tournaments.detachDirector(actor, tournamentId));
+        assertEquals(tournamentId, current.getByPlayerId(actor).getUuid());
+        assertNull(tournaments.getCurrentTournaments(actor).directorTournament());
+        assertTrue(tournaments.getTds(td).stream().anyMatch(user -> actor.equals(user.id())));
+        tournaments.addTournamentDirector(td, actor);
+        assertEquals(tournamentId, current.getByTd(actor).getUuid());
 
         jdbc.update("UPDATE tournaments SET removed = true WHERE id = ?", tournamentId);
         entityManager.clear();

@@ -20,7 +20,7 @@ public class TournamentUserSelectionState implements SessionState<TournamentUser
         List<UserDto> candidates = candidatesForReply == null ? getCandidates(data) : candidatesForReply;
         // Reuse only within this update; the next update must load current participants.
         candidatesForReply = null;
-        buttons.sendInfo(client, chatId, getPrompt(data), candidates);
+        buttons.sendInfo(client, chatId, getPrompt(data), candidates, data.getAction() == TournamentUserSelectionData.Action.REMOVE_PLAYER);
     }
 
     protected String getPrompt(TournamentUserSelectionData data) {

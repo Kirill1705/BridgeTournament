@@ -32,6 +32,7 @@ public class TeamRegistrationSession implements UserSession {
     private final UUID tournamentId;
     private final long telegramUserId;
     private final long chatId;
+    private final boolean teamMovement;
     private List<PairDto> choices;
     private SelectionButtons<PairDto> selection = pairButtons();
     private UUID firstPairId;
@@ -48,6 +49,7 @@ public class TeamRegistrationSession implements UserSession {
         this.tournamentId = options.tournamentId();
         this.telegramUserId = TelegramUtils.getUser(update).getId();
         this.chatId = TelegramUtils.getChatId(update);
+        this.teamMovement = options.teamMovement();
         this.firstPairId = options.ownPairId();
         this.choices = options.pairs().stream().sorted(Comparator.comparing(PairSelectionInput::label, String.CASE_INSENSITIVE_ORDER))
                 .toList();
@@ -93,6 +95,7 @@ public class TeamRegistrationSession implements UserSession {
 
     private void promptPairs(TelegramClient client) throws TelegramApiException {
         String prompt = firstPairId == null ? "Выберите первую пару команды." : "Выберите вторую пару команды.";
+        if (firstPairId == null && teamMovement) prompt = TournamentMessages.TEAM_MOVEMENT_CHANGE_WARNING + prompt;
         selection.sendInfo(client, chatId, prompt, choices);
     }
 

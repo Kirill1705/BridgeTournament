@@ -24,7 +24,7 @@ public class TournamentStatusTests {
     @Test
     public void defaultTournamentHasNoMovementAndAllowsAbsentCounts() {
         var tournament = new Tournament(director, null, null, CountType.MP, "Свободная игра");
-        assertFalse(tournament.isWithMovement());
+        assertFalse(tournament.hasSchedule());
         assertNull(tournament.getBoards());
         assertNull(tournament.getRounds());
         assertThrows(TournamentModeException.class, tournament::getPossibleRoundsQuantity);

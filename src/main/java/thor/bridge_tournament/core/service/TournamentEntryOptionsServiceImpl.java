@@ -5,15 +5,12 @@ import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
-import thor.bridge_tournament.core.exception.BoardNotFoundException;
 import thor.bridge_tournament.core.exception.InvalidBoardNumberException;
-import thor.bridge_tournament.core.exception.TournamentModeException;
 import thor.bridge_tournament.core.exception.TournamentParticipationException;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.input.TournamentEntryOptionsService;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.PairRepository;
-import thor.bridge_tournament.core.port.output.repository.BoardRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentNodeRepository;
 
 import java.util.List;
@@ -27,7 +24,6 @@ public class TournamentEntryOptionsServiceImpl implements TournamentEntryOptions
     private final CurrentTournamentManager current;
     private final PairRepository pairs;
     private final TournamentNodeRepository nodes;
-    private final BoardRepository boards;
     private final TransactionalManager transactions;
 
     @Override
@@ -35,17 +31,17 @@ public class TournamentEntryOptionsServiceImpl implements TournamentEntryOptions
         Tournament tournament = current.getByTd(tdId);
         tournament.checkDirector(tdId);
         tournament.checkHasStarted();
-        return new DirectorEntryContext(tournament.isWithMovement(), tournament.getStatus() == TournamentStatus.FINISHED);
+        return new DirectorEntryContext(tournament.hasSchedule(), tournament.getStatus() == TournamentStatus.FINISHED);
     }
 
     @Override
     public List<PairDto> getAvailableOpponents(UUID playerId, int boardNumber) {
-        return transactions.executeTransactional(() -> available(current.getByPlayerId(playerId), boardNumber, playerId, false));
+        return transactions.executeTransactional(() -> available(current.getByPlayerId(playerId), boardNumber, playerId));
     }
 
     @Override
     public List<PairDto> getAvailableOpponentsOutsideMovement(UUID playerId, int boardNumber) {
-        return transactions.executeTransactional(() -> available(current.getByPlayerId(playerId), boardNumber, playerId, true));
+        return transactions.executeTransactional(() -> available(current.getByPlayerId(playerId), boardNumber, playerId));
     }
 
     @Override
@@ -62,15 +58,17 @@ public class TournamentEntryOptionsServiceImpl implements TournamentEntryOptions
                 }
                 return meetings.stream().map(node -> opponent(node, firstPairPlayerId)).filter(Objects::nonNull).distinct().toList();
             }
-            if (tournament.isWithMovement()) {
-                throw new TournamentModeException(tournament.getUuid(), TournamentModeException.Requirement.FREE_MOVEMENT);
-            }
             List<PairDto> participants = participants(tournament);
             if (firstPairPlayerId == null) {
                 return participants;
             }
             PairDto first = findPair(tournament, participants, firstPairPlayerId);
-            return participants.stream().filter(pair -> !pair.id().equals(first.id())).toList();
+            List<TournamentNode> scheduled = nodes.findByBoardNumber(tournament.getUuid(), boardNumber).stream()
+                    .filter(node -> node.round() > 0).toList();
+            return scheduled.stream().map(node -> opponent(node, firstPairPlayerId)).filter(Objects::nonNull).findFirst()
+                    .map(List::of)
+                    .orElseGet(() -> participants.stream().filter(pair -> !pair.id().equals(first.id()))
+                            .filter(pair -> scheduled.stream().noneMatch(node -> hasPair(node, pair.id()))).toList());
         });
     }
 
@@ -94,17 +92,9 @@ public class TournamentEntryOptionsServiceImpl implements TournamentEntryOptions
                 .orElseThrow(() -> new TournamentParticipationException(tournament.getUuid(), TournamentParticipationException.Reason.PAIR_REQUIRED));
     }
 
-    private List<PairDto> available(Tournament tournament, int boardNumber, UUID firstPlayerId, boolean outsideMovement) {
+    private List<PairDto> available(Tournament tournament, int boardNumber, UUID firstPlayerId) {
         tournament.checkEntryAllowed();
-        if (outsideMovement) tournament.checkWithMovement();
         checkBoardNumber(boardNumber);
-        Set<UUID> scheduled = tournament.isWithMovement() && !outsideMovement ? nodes.findScheduledPlayerIds(tournament.getUuid()) : Set.of();
-        if (scheduled.contains(firstPlayerId)) {
-            throw new TournamentModeException(tournament.getUuid(), TournamentModeException.Requirement.FREE_MOVEMENT);
-        }
-        if (tournament.isWithMovement() && boards.findIdByTournament(tournament.getUuid(), boardNumber).isEmpty()) {
-            throw new BoardNotFoundException(boardNumber);
-        }
         List<PairDto> participants = participants(tournament);
         PairDto own = findPair(tournament, participants, firstPlayerId);
         Set<UUID> occupied = nodes.findPlayedPairIds(tournament.getUuid(), boardNumber);
@@ -113,7 +103,7 @@ public class TournamentEntryOptionsServiceImpl implements TournamentEntryOptions
         }
         // Rejected entries leave the meeting in place: only its original pairs may resubmit it.
         List<TournamentNode> meetings = nodes.findByBoardNumber(tournament.getUuid(), boardNumber);
-        return participants.stream().filter(pair -> !occupied.contains(pair.id()) && !scheduled.contains(pair.firstPlayer().id()))
+        return participants.stream().filter(pair -> !occupied.contains(pair.id()))
                 .filter(pair -> compatible(own, pair, meetings)).toList();
     }
 

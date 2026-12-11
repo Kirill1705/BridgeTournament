@@ -28,6 +28,9 @@ public class TournamentNodeEntity {
     @Column(name = "\"table\"")
     private int table;
 
+    @Column(name = "team_movement", nullable = false)
+    private boolean teamMovement;
+
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "ns")
     private PairEntity ns;

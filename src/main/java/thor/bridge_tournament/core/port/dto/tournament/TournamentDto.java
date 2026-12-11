@@ -13,11 +13,11 @@ public record TournamentDto(
         Integer rounds,
         String name,
         TournamentStatus status,
-        boolean withMovement,
+        boolean hasSchedule,
         boolean teamMovement
 ) {
     public TournamentDto(UUID id, UUID ownerId, List<UUID> tds, String countType, Integer boards, Integer rounds,
-                         String name, TournamentStatus status, boolean withMovement) {
-        this(id, ownerId, tds, countType, boards, rounds, name, status, withMovement, false);
+                         String name, TournamentStatus status, boolean hasSchedule) {
+        this(id, ownerId, tds, countType, boards, rounds, name, status, hasSchedule, false);
     }
 }

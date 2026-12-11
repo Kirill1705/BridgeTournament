@@ -10,12 +10,17 @@ import java.util.List;
 
 public class UserSelectionButtons {
     private final SelectionButtons<UserDto> buttons = new SelectionButtons<>(UserDto::id,
-            user -> TournamentMessages.shorten(TournamentMessages.user(user), 60), "user");
+            TournamentMessages::user, "user");
 
     public record Selection(UserDto user, boolean cancelled) {}
 
     public void sendInfo(TelegramClient client, long chatId, String prompt, List<UserDto> users) throws TelegramApiException {
         buttons.sendInfo(client, chatId, prompt, users);
+    }
+
+    public void sendInfo(TelegramClient client, long chatId, String prompt, List<UserDto> users, boolean includeCancel)
+            throws TelegramApiException {
+        buttons.sendInfo(client, chatId, prompt, users, includeCancel);
     }
 
     public Selection handle(Update update, TelegramClient client, List<UserDto> users) throws TelegramApiException {

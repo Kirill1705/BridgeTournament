@@ -9,6 +9,8 @@ import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.BoardEntryStateException;
+import thor.bridge_tournament.core.exception.BoardWithdrawalConfirmationRequiredException;
+import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.exception.TournamentStateException;
 import thor.bridge_tournament.core.port.dto.UserDto;
@@ -96,7 +98,7 @@ public class TournamentDirectorEntryTests {
         assertThrows(BoardEntryStateException.class, () -> service.addTournamentBoardEntryForPlayer(ns.firstPlayer().id(), 1, original, null));
         assertThrows(BoardEntryStateException.class, () -> service.addTournamentBoardEntryByTd(td, 1, original,
                 ns.firstPlayer().id(), otherEw.firstPlayer().id()));
-        assertThrows(BoardEntryStateException.class, () -> service.addTournamentBoardEntryByTd(td, 1, original,
+        assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryByTd(td, 1, original,
                 ns.firstPlayer().id(), ns.secondPlayer().id()));
         current.getCurrentTournamentRepository().switchTd(tournamentId, ns.firstPlayer().id());
         assertThrows(TournamentAccessException.class, () -> service.addTournamentBoardEntryByTd(ns.firstPlayer().id(), 1, original,
@@ -142,7 +144,9 @@ public class TournamentDirectorEntryTests {
         assertEquals(0, extra.round());
         assertTrue(movements.getMovementCard(latePlayer).isEmpty());
         assertEquals(List.of(1), movements.getMovementNextRound(scheduledPlayer).dealsNotPlayed());
-        assertThrows(BoardEntryStateException.class, () -> movements.withdrawBoard(td, latePlayer, 2));
+        BoardWithdrawalConfirmationRequiredException withdrawal = assertThrows(BoardWithdrawalConfirmationRequiredException.class,
+                () -> movements.withdrawBoard(td, latePlayer, 2));
+        assertFalse(withdrawal.isScheduled());
         service.addTournamentBoardEntryForPlayer(latePlayer, 1, pass, otherLate, PairSide.EW);
         assertEquals(2, nodes.findByBoardNumber(tournamentId, 1).size());
 

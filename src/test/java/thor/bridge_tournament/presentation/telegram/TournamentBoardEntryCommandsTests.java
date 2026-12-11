@@ -1,5 +1,9 @@
 package thor.bridge_tournament.presentation.telegram;
 
+import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentContextDto;
+import thor.bridge_tournament.presentation.telegram.handler.TournamentCommandMenus;
+import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -50,6 +54,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.dispatcherForMenu;
+import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.menuAction;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.callback;
@@ -149,8 +155,7 @@ public class TournamentBoardEntryCommandsTests {
     public void fullWizardKeepsCommandAuthorsUuidAndSavesOnlyAfterConfirmation(String countType) throws Exception {
         when(entries.addTournamentBoardEntryForPlayer(eq(playerId), eq(7), any(), isNull()))
                 .thenReturn(new PairBoardResult(UUID.randomUUID(), countType, 450, 50, Map.of()));
-        MainCommandHandler dispatcher = dispatcher();
-        UserSession session = dispatcher.handle(message("/addtournamententry"), client, "addtournamententry").orElseThrow();
+        UserSession session = startSession();
 
         assertFalse(session.handleMessage(message("7"), client));
         assertTrue(lastEditorMessage().text().contains("Выберите кнопками уровень и масть контракта"));
@@ -206,7 +211,8 @@ public class TournamentBoardEntryCommandsTests {
     @Test
     public void freeTournamentWithoutAnotherPairDoesNotStartEmptyDialog() throws Exception {
         when(tournaments.getBoardEntryContext(playerId)).thenReturn(new TournamentEntryContextDto(false, List.of()));
-        assertTrue(dispatcher().handle(message("/addtournamententry"), client, "addtournamententry").isEmpty());
+        UserSession menu = dispatcher().handle(message("/boards"), client, "boards").orElseThrow();
+        assertTrue(menu.handleMessage(menuAction(client, "addtournamententry"), client));
         verifyNoInteractions(entries, movements);
     }
 
@@ -238,8 +244,18 @@ public class TournamentBoardEntryCommandsTests {
         var result = new PairBoardResult(UUID.randomUUID(), countType, 420, 50, Map.of());
         when(standalone.addBoardEntryImps(eq(playerId), eq(107), any(), eq(0d))).thenReturn(result);
         when(standalone.addBoardEntryMp(eq(playerId), eq(107), any())).thenReturn(result);
-        var dispatcher = new MainCommandHandler(List.of(new AddEntryHandler(standalone)), identities);
-        UserSession session = dispatcher.handle(message("/addentry"), client, "addentry").orElseThrow();
+        ExternalIdentity identity = new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001");
+        TournamentContextDto tournament = new TournamentContextDto(UUID.randomUUID(), TournamentStatus.STARTED, true);
+        when(identities.getTournamentContexts(any())).thenReturn(Map.of(identity, new UserTournamentContextDto(playerId, tournament, null)));
+        MainCommandHandler dispatcher = dispatcherForMenu(identities, true, TournamentCommandMenus::boardsMenu,
+                new AddEntryHandler(standalone), new AddTournamentEntryHandler(entries, movements, tournaments, options));
+        UserSession session = dispatcher.handle(message("/boards"), client, "boards").orElseThrow();
+        assertFalse(session.handleMessage(menuAction(client, "id"), client));
+        assertFalse(TournamentCommandsTests.selectionButtons(client).stream()
+                .anyMatch(button -> button.getCallbackData().endsWith(":addtournamententry")));
+        assertFalse(session.handleMessage(menuAction(client, "addentry"), client));
+        assertThrows(thor.bridge_tournament.presentation.telegram.exception.CommandNotFoundException.class,
+                () -> dispatcher.handle(message("/addentry"), client, "addentry"));
         String countButton = TournamentCommandsTests.selectionButton(client, ":count:" + countType);
         assertFalse(session.handleMessage(callback("old:count:" + countType), client));
         assertFalse(session.handleMessage(callback(countButton), client));
@@ -328,7 +344,8 @@ public class TournamentBoardEntryCommandsTests {
     public void botKeepsWizardAfterBoardNumberAndRoutesSharedChatInputByTelegramSender() throws Exception {
         try (MockedConstruction<OkHttpTelegramClient> clients = mockConstruction(OkHttpTelegramClient.class, (mock, context) -> stubMessages(mock))) {
             var bot = new TelegramBotMainClass("test-token", dispatcher(), new ExceptionHandler(), mock(TelegramCommandMenu.class));
-            bot.consume(message("/addtournamententry"));
+            bot.consume(message("/boards"));
+            bot.consume(menuAction(clients.constructed().getFirst(), "addtournamententry"));
             bot.consume(message("7"));
             Update foreign = button("pass");
             foreign.getCallbackQuery().setFrom(new User(5_000_000_002L, "Another player", false));
@@ -342,11 +359,18 @@ public class TournamentBoardEntryCommandsTests {
     }
 
     private MainCommandHandler dispatcher() {
-        return new MainCommandHandler(List.of(new AddTournamentEntryHandler(entries, movements, tournaments, options)), identities);
+        ExternalIdentity identity = new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001");
+        UserTournamentContextDto context = new UserTournamentContextDto(playerId,
+                new TournamentContextDto(UUID.randomUUID(), TournamentStatus.STARTED, true), null);
+        when(identities.getTournamentContexts(any())).thenReturn(Map.of(identity, context));
+        return dispatcherForMenu(identities, TournamentCommandMenus::boardsMenu,
+                new AddTournamentEntryHandler(entries, movements, tournaments, options));
     }
 
     private UserSession startSession() throws Exception {
-        return dispatcher().handle(message("/addtournamententry"), client, "addtournamententry").orElseThrow();
+        UserSession session = dispatcher().handle(message("/boards"), client, "boards").orElseThrow();
+        assertFalse(session.handleMessage(menuAction(client, "addtournamententry"), client));
+        return session;
     }
 
     private void stubMessages(TelegramClient client) throws Exception {

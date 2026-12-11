@@ -28,7 +28,7 @@ public class AddEntryOutsideMovementHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Ввести результат вне расписания";
+        return "Ввести вне расписания";
     }
 
     @Override

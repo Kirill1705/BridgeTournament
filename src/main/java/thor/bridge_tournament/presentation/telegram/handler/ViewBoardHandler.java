@@ -8,6 +8,7 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.input.BoardProtocolService;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
+import thor.bridge_tournament.presentation.telegram.BoardLookupMode;
 import thor.bridge_tournament.presentation.telegram.BoardResultMessages;
 import thor.bridge_tournament.presentation.telegram.TelegramCommand;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
@@ -18,7 +19,7 @@ import java.util.UUID;
 
 @Component
 @RequiredArgsConstructor
-public class ViewBoardHandler implements CommandHandler {
+public class ViewBoardHandler implements BoardLookupHandler {
     @Getter private final TelegramCommand command = TelegramCommand.VIEW_BOARD;
     private final BoardProtocolService protocols;
     private final HtmlProtocolCreator protocolCreator;
@@ -29,8 +30,9 @@ public class ViewBoardHandler implements CommandHandler {
     }
 
     @Override
-    public Optional<UserSession> handle(Update update, TelegramClient client, UUID userId) throws TelegramApiException {
-        ViewBoardSession session = new ViewBoardSession(protocols, new BoardResultMessages(protocolCreator), userId, update);
+    public Optional<UserSession> handle(Update update, TelegramClient client, UUID userId, BoardLookupMode mode)
+            throws TelegramApiException {
+        ViewBoardSession session = new ViewBoardSession(protocols, new BoardResultMessages(protocolCreator), userId, update, mode);
         session.sendBoardPrompt(client);
         return Optional.of(session);
     }

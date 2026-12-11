@@ -120,7 +120,8 @@ public class AdminController {
     @PostMapping("/movements")
     @ResponseStatus(HttpStatus.CREATED)
     public void addMovement(@RequestBody @Valid MovementInput input) {
-        movements.addMovement(new MovementDto(input.type(), input.roundsCount(), input.pairsCount(), input.body()));
+        movements.addMovementTemplate(null, "Администратор", input.description(),
+                new MovementDto(input.type(), input.roundsCount(), input.pairsCount(), input.body()));
     }
 
     public record Link(@NotNull IdentityProvider provider, @NotBlank String username) {}
@@ -150,5 +151,5 @@ public class AdminController {
     public record AnalysisFailure(@NotNull @Valid AnalysisTarget target, @NotBlank String reason) {}
 
     public record MovementInput(@NotBlank String type, @NotNull @Positive Integer roundsCount,
-                                @NotNull @Positive Integer pairsCount, @NotNull List<@NotNull MovementBodyNode> body) {}
+                                @NotNull @Positive Integer pairsCount, @NotNull List<@NotNull MovementBodyNode> body, String description) {}
 }

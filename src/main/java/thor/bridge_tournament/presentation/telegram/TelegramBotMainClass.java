@@ -11,6 +11,7 @@ import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
 import org.telegram.telegrambots.longpolling.interfaces.LongPollingUpdateConsumer;
 import org.telegram.telegrambots.longpolling.starter.SpringLongPollingBot;
 import org.telegram.telegrambots.longpolling.util.LongPollingSingleThreadUpdateConsumer;
+import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
@@ -19,6 +20,8 @@ import thor.bridge_tournament.presentation.telegram.exception.CommandNotFoundExc
 import thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler;
 import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
 import thor.bridge_tournament.presentation.telegram.handler.BoardEntryConfirmationHandler;
+import thor.bridge_tournament.presentation.telegram.handler.TournamentCommandMenus;
+import thor.bridge_tournament.presentation.telegram.handler.TournamentCommandMenus.MenuAction;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 import thor.bridge_tournament.presentation.telegram.session.AuditedSession;
 
@@ -40,9 +43,10 @@ import java.util.concurrent.ExecutorService;
 @Profile("!local-api")
 @Slf4j
 public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSingleThreadUpdateConsumer {
-    private static final Set<TelegramCommand> MENU_CHANGING_COMMANDS = Set.of(TelegramCommand.START, TelegramCommand.REGISTER, TelegramCommand.REGISTER_USER, TelegramCommand.LINK_TG, TelegramCommand.CREATE, TelegramCommand.JOIN, TelegramCommand.JOIN_WITHOUT_PARTNER, TelegramCommand.LEAVE,
-            TelegramCommand.ADD_TD, TelegramCommand.ADD_TOURNAMENT_PAIR, TelegramCommand.REMOVE_PLAYER, TelegramCommand.CHANGE_PLAYER, TelegramCommand.START_TOURNAMENT, TelegramCommand.PRELIMINARY_RESULTS, TelegramCommand.FINISH_TOURNAMENT,
-            TelegramCommand.TOURNAMENT_SETTINGS, TelegramCommand.CANCEL_TOURNAMENT_START);
+    private static final Set<TelegramCommand> MENU_CHANGING_COMMANDS = Set.of(
+            TelegramCommand.START, TelegramCommand.REGISTER, TelegramCommand.REGISTER_USER, TelegramCommand.LINK_TG,
+            TelegramCommand.TOURNAMENT_SETTINGS, TelegramCommand.TOURNAMENT, TelegramCommand.PARTICIPATION,
+            TelegramCommand.PLAYERS_BY_TD, TelegramCommand.MOVEMENT_BY_TD, TelegramCommand.TEAMS, TelegramCommand.TEAMS_BY_TD);
 
     private final String botToken;
     private final TelegramClient telegramClient;
@@ -112,36 +116,16 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
         Optional<String> text = getText(update);
         long chatId = TelegramUtils.getChatId(update);
         SessionKey sessionKey = new SessionKey(chatId, TelegramUtils.getUser(update).getId());
-        if (text.isPresent() && text.get().startsWith("/")) {
+        if (TournamentCommandMenus.isMenuCallback(update)) {
+            handleMenuCallback(update, sessionKey);
+        } else if (text.isPresent() && text.get().startsWith("/")) {
             String command = text.get().substring(1);
             if (!handler.isAddressedToThisBot(command)) {
                 return;
             }
-            commandMenu.refresh(update, telegramClient);
             String name = command.strip().split("\\s+", 2)[0].split("@", 2)[0].toLowerCase(Locale.ROOT);
             boolean changesMenu = TelegramCommand.fromName(name).map(MENU_CHANGING_COMMANDS::contains).orElse(false);
-            try {
-                UserSession previous = sessions.remove(sessionKey);
-                if (previous instanceof AuditedSession audited) {
-                    audited.cancel(update);
-                }
-                menuChangingSessions.remove(sessionKey);
-                Optional<UserSession> session = handler.handle(update, telegramClient, command);
-                session.ifPresent(userSession -> sessions.put(sessionKey, userSession));
-                if (changesMenu && session.isPresent()) {
-                    menuChangingSessions.add(sessionKey);
-                }
-            } catch (CommandNotFoundException e) {
-                sendUnknownCommandMessage(chatId, e.getCommand());
-            }
-            catch (Exception e) {
-                sendMessage(chatId, exceptionHandler.handle(e));
-                throw new RuntimeException(e);
-            } finally {
-                if (changesMenu && !sessions.containsKey(sessionKey)) {
-                    commandMenu.refreshAll(telegramClient);
-                }
-            }
+            startSession(update, sessionKey, changesMenu, () -> handler.handle(update, telegramClient, command));
         }
         else if (sessions.containsKey(sessionKey)) {
             commandMenu.refresh(update, telegramClient);
@@ -168,6 +152,52 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
             commandMenu.refresh(update, telegramClient);
             sendSessionNotFoundMessage(chatId);
         }
+    }
+
+    private void handleMenuCallback(Update update, SessionKey sessionKey) {
+        Optional<MenuAction> selected = handler.findMenuAction(update);
+        try {
+            AnswerCallbackQuery.AnswerCallbackQueryBuilder<?, ?> answer = AnswerCallbackQuery.builder()
+                    .callbackQueryId(update.getCallbackQuery().getId());
+            if (selected.isEmpty()) answer.text("Эта кнопка недоступна. Откройте меню заново.");
+            telegramClient.execute(answer.build());
+        } catch (TelegramApiException error) {
+            log.debug("Не удалось подтвердить нажатие кнопки меню", error);
+        }
+        if (selected.isEmpty()) return;
+        MenuAction action = selected.get();
+        startSession(update, sessionKey, MENU_CHANGING_COMMANDS.contains(action.command()),
+                () -> handler.handleMenuAction(update, telegramClient, action));
+    }
+
+    private void startSession(Update update, SessionKey sessionKey, boolean changesMenu, SessionOpener opener) {
+        commandMenu.refresh(update, telegramClient);
+        try {
+            UserSession previous = sessions.remove(sessionKey);
+            if (previous instanceof AuditedSession audited) {
+                audited.cancel(update);
+            }
+            menuChangingSessions.remove(sessionKey);
+            Optional<UserSession> session = opener.open();
+            session.ifPresent(userSession -> sessions.put(sessionKey, userSession));
+            if (changesMenu && session.isPresent()) {
+                menuChangingSessions.add(sessionKey);
+            }
+        } catch (CommandNotFoundException e) {
+            sendUnknownCommandMessage(sessionKey.chatId(), e.getCommand());
+        } catch (Exception e) {
+            sendMessage(sessionKey.chatId(), exceptionHandler.handle(e));
+            throw new RuntimeException(e);
+        } finally {
+            if (changesMenu && !sessions.containsKey(sessionKey)) {
+                commandMenu.refreshAll(telegramClient);
+            }
+        }
+    }
+
+    @FunctionalInterface
+    private interface SessionOpener {
+        public Optional<UserSession> open() throws TelegramApiException;
     }
 
     private void handleSession(Update update, SessionKey sessionKey, UserSession session, boolean background) {
@@ -229,7 +259,7 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
         String caption = update.getMessage().getCaption();
         if (update.getMessage().hasPhoto() && caption != null && caption.stripLeading().startsWith("/")) {
             String name = caption.strip().substring(1).split("[\\s@]", 2)[0];
-            if (TelegramCommand.HAND.matches(name) || TelegramCommand.HAND_ID.matches(name)) return Optional.of(caption.strip());
+            if (TelegramCommand.BOARDS.matches(name)) return Optional.of(caption.strip());
         }
         return Optional.empty();
     }

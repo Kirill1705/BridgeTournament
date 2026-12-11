@@ -36,6 +36,6 @@ public class LeaveTournamentHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Покинуть турнир вместе с партнёром";
+        return "Покинуть турнир";
     }
 }

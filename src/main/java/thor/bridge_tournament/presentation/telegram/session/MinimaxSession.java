@@ -5,6 +5,7 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.board.BoardHandContextDto;
 import thor.bridge_tournament.core.port.input.BoardMinimaxService;
+import thor.bridge_tournament.presentation.telegram.BoardLookupMode;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 
@@ -20,13 +21,14 @@ public class MinimaxSession implements UserSession {
     private final BoardSelectionInput boardInput;
     private boolean finished;
 
-    public MinimaxSession(BoardMinimaxService service, UUID userId, BoardHandContextDto context, Update update) {
+    public MinimaxSession(BoardMinimaxService service, UUID userId, BoardHandContextDto context, Update update,
+                            BoardLookupMode mode) {
         this.service = service;
         this.userId = userId;
         this.context = context;
         this.telegramUserId = TelegramUtils.getUser(update).getId();
         this.chatId = TelegramUtils.getChatId(update);
-        this.boardInput = new BoardSelectionInput(context, chatId);
+        this.boardInput = new BoardSelectionInput(context, chatId, mode);
     }
 
     public void sendBoardPrompt(TelegramClient client) throws TelegramApiException {

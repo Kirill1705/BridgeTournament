@@ -5,7 +5,6 @@ import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
-import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
@@ -17,14 +16,13 @@ import java.util.UUID;
 
 @RequiredArgsConstructor
 public class TournamentDirectorSelectionState implements SessionState<TournamentUserSelectionData> {
-    private final TournamentService tournaments;
     private final UserService users;
     private final UUID directorId;
     private final UserLookupInput lookup = new UserLookupInput();
 
     @Override
     public void sendInfo(TelegramClient client, long chatId, TournamentUserSelectionData data) throws TelegramApiException {
-        lookup.sendInfo(client, chatId, "Укажите нового судью вашего турнира. Предварительное участие в турнире не требуется.");
+        lookup.sendInfo(client, chatId, "Укажите судью вашего турнира. Для действующего судьи будет восстановлена привязка.");
     }
 
     @Override
@@ -45,8 +43,8 @@ public class TournamentDirectorSelectionState implements SessionState<Tournament
         if (selected == null) {
             return false;
         }
-        if (tournaments.getTds(directorId).stream().anyMatch(user -> user.id().equals(selected.id()))) {
-            TournamentMessages.send(client, TelegramUtils.getChatId(update), "Этот пользователь уже является судьёй вашего турнира. Укажите другого.");
+        if (directorId.equals(selected.id())) {
+            TournamentMessages.send(client, TelegramUtils.getChatId(update), "Вы уже судите этот турнир. Укажите другого судью.");
             return false;
         }
         lookup.reset();

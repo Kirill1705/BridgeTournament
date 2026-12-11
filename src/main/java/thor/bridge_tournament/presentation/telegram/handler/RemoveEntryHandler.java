@@ -39,6 +39,6 @@ public class RemoveEntryHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Удалить результат или снять сдачу";
+        return "Снять сдачу";
     }
 }

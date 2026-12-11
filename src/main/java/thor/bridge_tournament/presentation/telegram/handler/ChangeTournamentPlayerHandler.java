@@ -31,6 +31,6 @@ public class ChangeTournamentPlayerHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Заменить игрока в турнире";
+        return "Заменить игрока";
     }
 }

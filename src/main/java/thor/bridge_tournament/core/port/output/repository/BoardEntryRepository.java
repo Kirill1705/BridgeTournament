@@ -35,4 +35,6 @@ public interface BoardEntryRepository {
     void lockStandalone(UUID writerId, int boardId);
 
     void softDelete(UUID entryId);
+
+    void swapApprovedSides(UUID entryId);
 }

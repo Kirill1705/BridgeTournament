@@ -32,13 +32,15 @@ public class UserSettingsTests {
         String confirmation = SettingKey.REQUEST_RESULT_CONFIRMATION.name();
         String notification = SettingKey.NOTIFY_OWN_BOARD_RESULTS.name();
         String ownPairPoints = SettingKey.SHOW_OWN_PAIR_POINTS.name();
+        String lookupMode = SettingKey.ASK_BOARD_LOOKUP_MODE.name();
         assertEquals(List.of(SettingKey.REQUEST_RESULT_CONFIRMATION, SettingKey.NOTIFY_OWN_BOARD_RESULTS,
-                        SettingKey.NOTIFY_TOURNAMENT_STATUS, SettingKey.SHOW_OWN_PAIR_POINTS),
+                        SettingKey.NOTIFY_TOURNAMENT_STATUS, SettingKey.SHOW_OWN_PAIR_POINTS, SettingKey.ASK_BOARD_LOOKUP_MODE),
                 settings.getSettings().stream().map(UserSetting::key).toList());
         assertEquals(false, settings.getSetting(first, confirmation).value());
         assertEquals(false, settings.getSetting(first, notification).value());
         assertEquals(true, settings.getSetting(first, SettingKey.NOTIFY_TOURNAMENT_STATUS.name()).value());
         assertEquals(false, settings.getSetting(first, ownPairPoints).value());
+        assertEquals(false, settings.getSetting(first, lookupMode).value());
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM user_settings", Integer.class));
 
         settings.setSetting(first, confirmation, "true");
@@ -63,6 +65,10 @@ public class UserSettingsTests {
         assertEquals(false, settings.getSetting(second, ownPairPoints).value());
         settings.setSetting(first, ownPairPoints, "false");
         assertEquals(false, settings.getSetting(first, ownPairPoints).value());
+        settings.setSetting(first, lookupMode, "true");
+        entityManager.clear();
+        assertEquals(true, settings.getSetting(first, lookupMode).value());
+        assertEquals(false, settings.getSetting(second, lookupMode).value());
     }
 
     @Test

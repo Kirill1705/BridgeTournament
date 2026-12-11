@@ -83,7 +83,9 @@ public class TournamentRegistrationState implements SessionState<TournamentUserS
             }
             if (selection.value() == null) return false;
             TournamentPlayers participants = tournaments.getRegistrationPlayers(selection.value().id());
-            if (!checkInitiator(participants, data, client, TelegramUtils.getChatId(update))) return false;
+            if (!checkInitiator(participants, selection.value().id(), data, client, TelegramUtils.getChatId(update))) {
+                return data.isBindingRestored();
+            }
             data.setTournament(selection.value());
             data.setRegistrationTournamentId(selection.value().id());
             lookup.reset();
@@ -115,7 +117,7 @@ public class TournamentRegistrationState implements SessionState<TournamentUserS
             TournamentMessages.send(client, chatId, "У указанного пользователя нет текущего турнира в роли судьи. Укажите другого судью или создателя турнира.");
             return false;
         }
-        if (!checkInitiator(participants, data, client, chatId)) return false;
+        if (!checkInitiator(participants, participants.tournamentId(), data, client, chatId)) return data.isBindingRestored();
         if (selectingDirector) {
             data.setDirector(selected);
             data.setRegistrationTournamentId(participants.tournamentId());
@@ -130,18 +132,20 @@ public class TournamentRegistrationState implements SessionState<TournamentUserS
         return data.isComplete();
     }
 
-    private boolean checkInitiator(TournamentPlayers participants, TournamentUserSelectionData data,
+    private boolean checkInitiator(TournamentPlayers participants, UUID tournamentId, TournamentUserSelectionData data,
                                    TelegramClient client, long chatId) throws TelegramApiException {
         UUID initiatorId = data.getSelected().getFirst().id();
-        if (isPaired(participants, initiatorId)) {
-            TournamentMessages.send(client, chatId, "Вы уже состоите в паре этого турнира. Повторная запись не нужна.");
-            return false;
+        boolean paired = isPaired(participants, initiatorId);
+        boolean waiting = participants.playersWithOutPair().stream().anyMatch(user -> user.id().equals(initiatorId));
+        if (!paired && !waiting) return true;
+        if (tournamentId != null && tournaments.restorePlayerBinding(tournamentId, initiatorId)) {
+            data.setBindingRestored(true);
+        } else {
+            if (!paired && data.getAction() == Action.PAIR) return true;
+            TournamentMessages.send(client, chatId, paired ? "Вы уже состоите в паре этого турнира. Повторная запись не нужна."
+                    : "Вы уже записаны в этот турнир без пары. Чтобы записаться с партнёром, откройте /participation и выберите «Записаться парой».");
         }
-        if (data.getAction() == Action.PLAYER && participants.playersWithOutPair().stream().anyMatch(user -> user.id().equals(initiatorId))) {
-            TournamentMessages.send(client, chatId, "Вы уже записаны в этот турнир без пары. Чтобы записаться с партнёром, используйте /join.");
-            return false;
-        }
-        return true;
+        return false;
     }
 
     private boolean isPaired(TournamentPlayers participants, UUID userId) {

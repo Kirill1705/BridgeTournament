@@ -75,8 +75,20 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
 
     @Override
     public TournamentProtocolDto getByNumber(UUID userId, int boardNumber) {
+        return protocolByNumber(userId, boardNumber, false);
+    }
+
+    @Override
+    public TournamentProtocolDto getByNumberWithDirectorFallback(UUID userId, int boardNumber) {
+        return protocolByNumber(userId, boardNumber, true);
+    }
+
+    private TournamentProtocolDto protocolByNumber(UUID userId, int boardNumber, boolean allowDirectorFallback) {
         return transactions.executeTransactional(() -> {
-            UUID tournamentId = currentPlayerTournament(userId).orElseThrow(() -> new TournamentNotFoundException(userId));
+            UUID tournamentId = currentPlayerTournament(userId)
+                    .or(() -> allowDirectorFallback && userId != null
+                            ? current.getCurrentTournamentRepository().getTournamentIdByTd(userId) : Optional.empty())
+                    .orElseThrow(() -> new TournamentNotFoundException(userId));
             BoardDto board = boards.findByTournament(tournamentId, boardNumber)
                     .orElseThrow(() -> new BoardNotFoundException(boardNumber));
             List<TournamentDto> tournaments = linkedTournaments(board);

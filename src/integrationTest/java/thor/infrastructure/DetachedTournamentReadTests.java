@@ -329,7 +329,7 @@ public class DetachedTournamentReadTests {
                 tournaments.addPair(td, first, second);
             }
             List<PairDto> participants = tournaments.getAllPlayers(td).pairs();
-            tournaments.startTournament(td);
+            tournaments.startTournament(td, null);
             tournamentEntries.addTournamentBoardEntryByTd(td, 1, new RawBoardEntry("pass", null, null, 0),
                     participants.get(0).firstPlayer().id(), participants.get(1).firstPlayer().id());
             return td;

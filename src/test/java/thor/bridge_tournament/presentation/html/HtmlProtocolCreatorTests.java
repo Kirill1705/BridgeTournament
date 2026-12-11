@@ -317,7 +317,7 @@ public class HtmlProtocolCreatorTests {
         Document document = read(creator.create(new TournamentResultsDto(tournament,
                 List.of(new PairTournamentResultDto(1, rankedPair, 62.5, countType, 4)))));
         assertEquals(tournament.name(), document.selectFirst("h2").text());
-        assertEquals(List.of("Завершён", "С движением", countType.equals("MP") ? "MP (%)" : "IMP", "16", "8"), document.select("dd").eachText());
+        assertEquals(List.of("Завершён", countType.equals("MP") ? "MP (%)" : "IMP", "Запланировано", "16", "8"), document.select("dd").eachText());
         assertEquals(List.of("Место", "Пара", countType.equals("MP") ? "MP (%)" : "IMP", "МБ"), document.select("th").eachText());
         assertEquals(List.of("1", "Игрок <script>alert(1)</script> — Иванова Анна", "62.50", "4"), document.select("td").eachText());
         assertTrue(document.select("script, img").isEmpty(), "User text must not become executable HTML");
@@ -328,8 +328,8 @@ public class HtmlProtocolCreatorTests {
         var tournament = new TournamentDto(UUID.randomUUID(), named.id(), List.of(named.id()), "MP", null, null,
                 "Свободная игра", TournamentStatus.FINISHED, false);
         Document document = read(creator.create(new TournamentResultsDto(tournament, List.of())));
-        assertEquals(List.of("Состояние", "Движение", "Подсчёт"), document.select("dt").eachText());
-        assertEquals(List.of("Завершён", "Без движения", "MP (%)"), document.select("dd").eachText());
+        assertEquals(List.of("Состояние", "Подсчёт", "Расписание"), document.select("dt").eachText());
+        assertEquals(List.of("Завершён", "MP (%)", "Пусто"), document.select("dd").eachText());
     }
 
     @Test

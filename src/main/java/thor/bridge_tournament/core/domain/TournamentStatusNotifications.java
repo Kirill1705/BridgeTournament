@@ -51,7 +51,7 @@ public class TournamentStatusNotifications {
 
     private String message(Tournament tournament) {
         return switch (tournament.getStatus()) {
-            case STARTED -> "Турнир начался. Можно начинать вводить результаты: /addtournamententry.";
+            case STARTED -> "Турнир начался. Можно начинать вводить результаты: /boards → «Ввести результат».";
             case PRELIMINARY_RESULTS -> "Опубликованы предварительные результаты."
                     + " Доступна команда /tournamentresults.";
             case FINISHED -> "Турнир завершён. Ввод и коррекция результатов завершены.";
