@@ -13,19 +13,23 @@ import org.telegram.telegrambots.meta.api.objects.commands.scope.BotCommandScope
 import org.telegram.telegrambots.meta.api.objects.commands.scope.BotCommandScopeDefault;
 import org.telegram.telegrambots.meta.api.objects.message.MaybeInaccessibleMessage;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
+import thor.bridge_tournament.core.domain.identity.LinkedExternalAccount;
 import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentContextDto;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.telegram.handler.CommandHandler;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -33,11 +37,14 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor(onConstructor_ = @Autowired)
 public class TelegramCommandMenu {
     private static final List<TelegramCommand> ADMIN_COMMANDS = List.of(TelegramCommand.REGISTER_USER, TelegramCommand.LINK_TG, TelegramCommand.ADD_MOVEMENT);
+    private static final int STARTUP_PAGE_SIZE = 100;
+    private static final int STARTUP_REQUEST_INTERVAL_MILLIS = 100;
+    private static final int TOO_MANY_REQUESTS = 429;
     private final UserIdentityService identities;
     private final TelegramAdminAccess admins;
     private final Set<ExternalIdentity> adminUsers = ConcurrentHashMap.newKeySet();
     private final Set<MenuTarget> targets = ConcurrentHashMap.newKeySet();
-    private final Map<MenuTarget, List<TelegramCommand>> applied = new ConcurrentHashMap<>();
+    private final Map<MenuTarget, MenuState> menus = new ConcurrentHashMap<>();
     private Map<TelegramCommand, String> descriptions = Map.of();
 
     public TelegramCommandMenu(UserIdentityService identities) {
@@ -73,6 +80,59 @@ public class TelegramCommandMenu {
         refresh(List.copyOf(targets), client);
     }
 
+    public void refreshRegisteredUsers(TelegramClient client) {
+        String afterExternalId = "";
+        try {
+            while (!Thread.currentThread().isInterrupted()) {
+                List<LinkedExternalAccount> accounts =
+                        identities.listLinkedAccounts(IdentityProvider.TELEGRAM, afterExternalId, STARTUP_PAGE_SIZE);
+                if (accounts.isEmpty()) return;
+                Map<ExternalIdentity, UserTournamentContextDto> contexts = identities.getTournamentContexts(
+                        accounts.stream().map(LinkedExternalAccount::identity).toList());
+                for (LinkedExternalAccount account : accounts) {
+                    if (Thread.currentThread().isInterrupted()) return;
+                    UserTournamentContextDto context = contexts.get(account.identity());
+                    if (context == null || context.userId() == null) continue;
+                    long userId;
+                    try {
+                        userId = Long.parseLong(account.identity().externalId());
+                    } catch (NumberFormatException ignored) {
+                        continue;
+                    }
+                    if (userId > 0) {
+                        refreshAtStartup(new MenuTarget(userId, userId, true), context, admins.isAdmin(account.username()), client);
+                        TimeUnit.MILLISECONDS.sleep(STARTUP_REQUEST_INTERVAL_MILLIS);
+                    }
+                }
+                if (accounts.size() < STARTUP_PAGE_SIZE) return;
+                afterExternalId = accounts.getLast().identity().externalId();
+            }
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException error) {
+            log.warn("Не удалось обновить личные меню при запуске бота", error);
+        }
+    }
+
+    private void refreshAtStartup(MenuTarget target, UserTournamentContextDto context, boolean admin, TelegramClient client)
+            throws InterruptedException {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                applyMenu(target, context, admin, true, client);
+                return;
+            } catch (TelegramApiException error) {
+                if (error instanceof TelegramApiRequestException response
+                        && Integer.valueOf(TOO_MANY_REQUESTS).equals(response.getErrorCode())) {
+                    Integer retryAfter = response.getParameters() == null ? null : response.getParameters().getRetryAfter();
+                    TimeUnit.SECONDS.sleep(retryAfter == null ? 1 : Math.max(1, retryAfter));
+                    if (attempt == 0) continue;
+                }
+                log.warn("Не удалось обновить меню команд для чата {} и пользователя {}", target.chatId(), target.userId(), error);
+                return;
+            }
+        }
+    }
+
     private void refresh(Collection<MenuTarget> selected, TelegramClient client) {
         if (selected.isEmpty()) {
             return;
@@ -84,21 +144,31 @@ public class TelegramCommandMenu {
             log.warn("Не удалось загрузить контексты для меню команд", e);
             return;
         }
-        for (TelegramCommandMenu.MenuTarget target : selected) {
-            var names = new java.util.ArrayList<>(commandNames(contexts.getOrDefault(target.identity(), UserTournamentContextDto.unregistered())));
-            if (adminUsers.contains(target.identity())) names.addAll(ADMIN_COMMANDS);
-            if (names.equals(applied.get(target))) {
-                continue;
-            }
-            BotCommandScope scope = target.privateChat()
-                    ? new BotCommandScopeChat(Long.toString(target.chatId()))
-                    : new BotCommandScopeChatMember(Long.toString(target.chatId()), target.userId());
+        for (MenuTarget target : selected) {
             try {
-                client.execute(SetMyCommands.builder().commands(commands(names)).scope(scope).build());
-                applied.put(target, names);
+                applyMenu(target, contexts.getOrDefault(target.identity(), UserTournamentContextDto.unregistered()),
+                        adminUsers.contains(target.identity()), false, client);
             } catch (TelegramApiException e) {
                 log.warn("Не удалось обновить меню команд для чата {} и пользователя {}", target.chatId(), target.userId(), e);
             }
+        }
+    }
+
+    private void applyMenu(MenuTarget target, UserTournamentContextDto context, boolean admin, boolean startup, TelegramClient client)
+            throws TelegramApiException {
+        List<TelegramCommand> names = new ArrayList<>(commandNames(context));
+        if (admin) names.addAll(ADMIN_COMMANDS);
+        MenuState menu = menus.computeIfAbsent(target, ignored -> new MenuState());
+        synchronized (menu) {
+            if (startup && menu.refreshedInteractively) return;
+            if (!names.equals(menu.applied)) {
+                BotCommandScope scope = target.privateChat()
+                        ? new BotCommandScopeChat(Long.toString(target.chatId()))
+                        : new BotCommandScopeChatMember(Long.toString(target.chatId()), target.userId());
+                client.execute(SetMyCommands.builder().commands(commands(names)).scope(scope).build());
+                menu.applied = names;
+            }
+            if (!startup) menu.refreshedInteractively = true;
         }
     }
 
@@ -110,7 +180,7 @@ public class TelegramCommandMenu {
         if (context.userId() == null) {
             return List.of(TelegramCommand.HELP, TelegramCommand.REGISTER, TelegramCommand.BOARDS, TelegramCommand.CURRENT);
         }
-        List<TelegramCommand> names = new java.util.ArrayList<>();
+        List<TelegramCommand> names = new ArrayList<>();
         for (TournamentMenu menu : TournamentMenu.values()) {
             if (!menu.actions(context).isEmpty()) names.add(menu.getCommand());
         }
@@ -127,5 +197,10 @@ public class TelegramCommandMenu {
         private ExternalIdentity identity() {
             return new ExternalIdentity(IdentityProvider.TELEGRAM, Long.toString(userId));
         }
+    }
+
+    private static final class MenuState {
+        private List<TelegramCommand> applied = List.of();
+        private boolean refreshedInteractively;
     }
 }

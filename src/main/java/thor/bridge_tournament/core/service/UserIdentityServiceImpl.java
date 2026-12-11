@@ -3,6 +3,7 @@ package thor.bridge_tournament.core.service;
 import lombok.AllArgsConstructor;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
+import thor.bridge_tournament.core.domain.identity.LinkedExternalAccount;
 import thor.bridge_tournament.core.exception.AccountLinkException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.domain.player.User;
@@ -44,6 +45,12 @@ public class UserIdentityServiceImpl implements UserIdentityService {
     @Override
     public Optional<ExternalIdentity> findLinkedAccount(UUID userId, IdentityProvider provider) {
         return transactionalManager.executeTransactional(() -> externalAccountRepository.findIdentityByUserId(userId, provider));
+    }
+
+    @Override
+    public List<LinkedExternalAccount> listLinkedAccounts(IdentityProvider provider, String afterExternalId, int limit) {
+        return transactionalManager.executeTransactional(
+                () -> externalAccountRepository.findLinkedAccounts(provider, afterExternalId, limit));
     }
 
     @Override

@@ -113,7 +113,7 @@ public class McpMutationCatalog implements McpExtendedCatalog {
     }
 
     private boolean confirmsChanges(UUID actor) {
-        return !Boolean.FALSE.equals(settings.getSetting(actor, SettingKey.CONFIRM_MCP_CHANGES.name()).value());
+        return Boolean.TRUE.equals(settings.getSetting(actor, SettingKey.CONFIRM_MCP_CHANGES.name()).value());
     }
 
     private Preview plan(UUID actor, Action action, Parameters args, boolean lock) {

@@ -2,6 +2,7 @@ package thor.bridge_tournament.core.port.output.repository;
 
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
+import thor.bridge_tournament.core.domain.identity.LinkedExternalAccount;
 
 import java.util.Optional;
 import java.util.List;
@@ -20,6 +21,8 @@ public interface ExternalAccountRepository {
 
     Optional<ExternalIdentity> findIdentityByUsername(IdentityProvider provider, String username);
     Optional<ExternalIdentity> findIdentityByUserId(UUID userId, IdentityProvider provider);
+
+    List<LinkedExternalAccount> findLinkedAccounts(IdentityProvider provider, String afterExternalId, int limit);
 
     boolean hasAccount(UUID userId, IdentityProvider provider);
 

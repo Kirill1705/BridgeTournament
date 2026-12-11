@@ -2,10 +2,12 @@ package thor.bridge_tournament.core.port.input;
 
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
+import thor.bridge_tournament.core.domain.identity.LinkedExternalAccount;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,6 +25,8 @@ public interface UserIdentityService {
     /** Finds the stable external identity behind an existing profile's current recorded username. */
     Optional<ExternalIdentity> findLinkedAccount(IdentityProvider provider, String username);
     Optional<ExternalIdentity> findLinkedAccount(UUID userId, IdentityProvider provider);
+
+    List<LinkedExternalAccount> listLinkedAccounts(IdentityProvider provider, String afterExternalId, int limit);
 
     /** Unknown or incomplete profiles are absent from the result; this method never registers users. */
     Map<ExternalIdentity, UserTournamentContextDto> getTournamentContexts(Collection<ExternalIdentity> identities);

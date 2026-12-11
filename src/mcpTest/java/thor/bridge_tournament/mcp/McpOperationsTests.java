@@ -78,6 +78,7 @@ public class McpOperationsTests {
     @Test
     public void writeScopeAndTelegramApprovalAreBothRequiredAndApprovedRetryDoesNotApplyTwice() throws Exception {
         Actor actor = register();
+        settings.setSetting(actor.id(), SettingKey.CONFIRM_MCP_CHANGES.name(), "true");
         String reader = token(actor.id().toString(), false);
         String writer = token(actor.id().toString(), true);
         Map<String, Object> initial = Map.of("name", "Проверка запуска", "scoring", "IMP", "idempotency_key", "replay");
@@ -113,6 +114,7 @@ public class McpOperationsTests {
     @Test
     public void changingTheRosterInvalidatesAnApprovedPlan() throws Exception {
         Actor actor = register();
+        settings.setSetting(actor.id(), SettingKey.CONFIRM_MCP_CHANGES.name(), "true");
         Actor participant = register();
         tournaments.createTournament(actor.id(), null, "MP", "Изменение состава", null, false);
         UUID tournament = tournaments.getCurrentTournaments(actor.id()).directorTournament().tournament().id();
@@ -134,15 +136,17 @@ public class McpOperationsTests {
         String writer = token(actor.id().toString(), true);
         String reader = token(actor.id().toString(), false);
         String key = SettingKey.CONFIRM_MCP_CHANGES.name();
-        assertEquals(true, settings.getSetting(actor.id(), key).value());
-        assertTrue(callTool(writer, "set_my_setting", Map.of("key", "confirm_mcp_changes", "value", false))
+        assertEquals(false, settings.getSetting(actor.id(), key).value());
+        assertTrue(callTool(writer, "set_my_setting", Map.of("key", "confirm_mcp_changes", "value", true))
                 .path("isError").asBoolean());
-        assertEquals(true, settings.getSetting(actor.id(), key).value());
+        assertEquals(false, settings.getSetting(actor.id(), key).value());
 
         tournaments.createTournament(actor.id(), null, "IMP", "Управление подтверждением MCP", null, false);
         UUID tournament = tournaments.getCurrentTournaments(actor.id()).directorTournament().tournament().id();
         Map<String, Object> target = Map.of("tournament_id", tournament);
         Map<String, Object> previewStart = Map.of("operation", "start_tournament", "arguments", target);
+        assertFalse(tool(writer, "preview_change", previewStart).path("confirmationRequired").asBoolean());
+        settings.setSetting(actor.id(), key, "true");
         JsonNode pending = tool(writer, "preview_change", previewStart);
         assertTrue(pending.path("confirmationRequired").asBoolean());
 
@@ -196,6 +200,7 @@ public class McpOperationsTests {
         assertTrue(invalidDecision.path("content").get(0).path("text").asText().contains("/decision"));
         Map<String, Object> correction = new LinkedHashMap<>(initial);
         correction.put("entry", Map.of("contract", "4S", "declarer", "N", "lead", "CK", "result", 0));
+        settings.setSetting(director.id(), SettingKey.CONFIRM_MCP_CHANGES.name(), "true");
         JsonNode preview = tool(writer, "preview_change", Map.of("operation", "save_director_result", "arguments", correction));
         assertTrue(preview.path("confirmationRequired").asBoolean(), preview::toString);
         UUID confirmation = UUID.fromString(preview.path("confirmation_token").asText());
@@ -243,6 +248,7 @@ public class McpOperationsTests {
                 "type", "team_round_robin", "pairs_count", 4, "rounds_count", 2, "description", "Ответные столы по турам",
                 "meetings", List.of(templateSeat(1, 3, 1, 1, 0), templateSeat(4, 2, 2, 1, 1),
                         templateSeat(1, 3, 2, 2, 0), templateSeat(4, 2, 1, 2, 1))));
+        settings.setSetting(director.id(), SettingKey.CONFIRM_MCP_CHANGES.name(), "true");
         JsonNode preview = tool(writer, "preview_change", Map.of("operation", "save_my_movement_template", "arguments", template));
         assertTrue(preview.path("confirmationRequired").asBoolean(), preview::toString);
         assertTrue(preview.path("summary").asText().contains("повторно"), preview::toString);
