@@ -13,12 +13,18 @@ public class MovementValidator {
         validate(MovementType.HOWELL, pairsCount, roundsCount, nodes);
     }
 
-    public void validate(MovementType type, int pairsCount, int roundsCount, List<MovementBodyNode> nodes) {
+    public int validate(MovementType type, int pairsCount, int roundsCount, List<MovementBodyNode> nodes) {
         if (pairsCount < 2 || pairsCount % 2 != 0) {
             throw new DomainValidationException("В шаблоне движения должно быть чётное число пар, не менее двух");
         }
         if (roundsCount <= 0) {
             throw new DomainValidationException("Количество туров должно быть положительным");
+        }
+        if (type == MovementType.TEAM_ROUND_ROBIN) {
+            int boardSetCount = validateTeamLayout(pairsCount, roundsCount, nodes);
+            validate(nodes);
+            validateTeamMatches(nodes);
+            return boardSetCount;
         }
         int tablesCount = pairsCount / 2;
         if (nodes == null || nodes.size() != (long) roundsCount * tablesCount) {
@@ -26,9 +32,7 @@ public class MovementValidator {
         }
         for (int i = 0; i < nodes.size(); i++) {
             MovementBodyNode node = nodes.get(i);
-            if (node == null || node.ns() <= 0 || node.ew() <= 0 || node.ns() > pairsCount || node.ew() > pairsCount) {
-                throw new DomainValidationException("Номер пары должен быть от 1 до количества пар");
-            }
+            validatePairNumbers(node, pairsCount);
             if (node.boardSetNumber() <= 0 || node.boardSetNumber() > roundsCount) {
                 throw new DomainValidationException("Номер набора сдач должен быть от 1 до количества туров");
             }
@@ -36,11 +40,49 @@ public class MovementValidator {
                 throw new DomainValidationException("Встречи должны идти по турам и столам; столы нумеруются с 0");
             }
         }
-        if (type == MovementType.TEAM_ROUND_ROBIN && tablesCount % 2 != 0) {
-            throw new DomainValidationException("Командный шаблон требует чётное число мест для команд.");
-        }
         validate(nodes);
-        if (type == MovementType.TEAM_ROUND_ROBIN) validateTeamMatches(nodes);
+        return roundsCount;
+    }
+
+    private int validateTeamLayout(int pairsCount, int roundsCount, List<MovementBodyNode> nodes) {
+        if (pairsCount < 4 || nodes == null || nodes.isEmpty()) {
+            throw new DomainValidationException("В командном шаблоне нужны минимум две команды и хотя бы одна встреча.");
+        }
+        Set<Integer> boardSets = new HashSet<>();
+        Set<Integer> rounds = new HashSet<>();
+        Set<Integer> pairs = new HashSet<>();
+        int boardSetCount = 0;
+        for (MovementBodyNode node : nodes) {
+            validatePairNumbers(node, pairsCount);
+            if (node.roundNumber() <= 0 || node.roundNumber() > roundsCount
+                    || node.tableNumber() < 0 || node.tableNumber() >= pairsCount / 2) {
+                throw new DomainValidationException("Номер тура или стола выходит за пределы шаблона.");
+            }
+            if (node.boardSetNumber() <= 0) {
+                throw new DomainValidationException("Номер набора сдач должен быть положительным.");
+            }
+            boardSetCount = Math.max(boardSetCount, node.boardSetNumber());
+            boardSets.add(node.boardSetNumber());
+            rounds.add(node.roundNumber());
+            pairs.add(node.ns());
+            pairs.add(node.ew());
+        }
+        if (boardSets.size() != boardSetCount) {
+            throw new DomainValidationException("Наборы сдач должны нумероваться с 1 без пропусков.");
+        }
+        if (rounds.size() != roundsCount) {
+            throw new DomainValidationException("В каждом туре шаблона нужна хотя бы одна встреча.");
+        }
+        if (pairs.size() != pairsCount) {
+            throw new DomainValidationException("Каждая пара должна сыграть хотя бы в одной встрече шаблона.");
+        }
+        return boardSetCount;
+    }
+
+    private void validatePairNumbers(MovementBodyNode node, int pairsCount) {
+        if (node == null || node.ns() <= 0 || node.ew() <= 0 || node.ns() > pairsCount || node.ew() > pairsCount) {
+            throw new DomainValidationException("Номер пары должен быть от 1 до количества пар");
+        }
     }
 
     private void validateTeamMatches(List<MovementBodyNode> nodes) {

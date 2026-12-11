@@ -5,11 +5,11 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.domain.tournament.CountType;
-import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
+import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
 import thor.bridge_tournament.core.port.dto.tournament_result.PersonalTournamentResultsDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TeamTournamentReportDto;
@@ -18,6 +18,7 @@ import thor.bridge_tournament.core.port.dto.tournament_result.TournamentReportDt
 import thor.bridge_tournament.core.port.input.BoardEntryEditService;
 import thor.bridge_tournament.core.port.input.MovementService;
 import thor.bridge_tournament.core.port.input.TournamentEntryOptionsService;
+import thor.bridge_tournament.core.port.input.TournamentEntryOptionsService.DirectorEntryContext;
 import thor.bridge_tournament.core.port.input.TournamentResultService;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.TournamentTeamService;
@@ -26,6 +27,7 @@ import thor.bridge_tournament.core.port.input.UserSettingsService;
 import thor.bridge_tournament.core.service.access.TournamentOperationsAccess;
 import thor.bridge_tournament.core.service.access.TournamentOperationsAccess.Role;
 import thor.bridge_tournament.core.service.access.TournamentOperationsQueries;
+import thor.bridge_tournament.core.service.access.TournamentOperationsQueries.ScheduledMeeting;
 import thor.bridge_tournament.core.service.access.TournamentOperationsQueries.BoardReference;
 import thor.bridge_tournament.mcp.McpToolCatalog.Field;
 import thor.bridge_tournament.mcp.McpToolCatalog.Parameters;
@@ -97,9 +99,8 @@ public class McpQueryTools implements McpExtendedCatalog {
                 read("get_my_context", "Мой профиль, текущие турниры, моя пара и команда.", (actor, args) -> queries.myContext(actor)),
                 read("list_registration_tournaments", "Турниры, открытые для записи в течение последнего часа.",
                         (actor, args) -> page(queries.registrationTournaments().stream()
-                                .filter(tournament -> args.value("mode") == null || tournament.withMovement() == "movement".equals(args.value("mode")))
                                 .filter(tournament -> tournament.status() != TournamentStatus.FINISHED).toList(), args),
-                        choice("mode", false, "movement", "free"), LIMIT, CURSOR),
+                        LIMIT, CURSOR),
                 read("get_tournament_context", "Текущий этап, настройки, роль и доступность результатов.",
                         (actor, args) -> queries.context(actor, args.id(TOURNAMENT)), TOURNAMENT_ID),
                 read("search_players", "Поиск игроков по точной фамилии или Telegram username.",
@@ -112,8 +113,7 @@ public class McpQueryTools implements McpExtendedCatalog {
                 read("get_team_registration_options", "Пары, доступные для записи команды в указанной роли.",
                         this::teamOptions, TOURNAMENT_ID, ROLE),
                 read("get_tournament_readiness", "Условия старта, публикации или завершения турнира.",
-                        this::readiness, TOURNAMENT_ID, choice("transition", true, "start", "publish_preliminary", "finish"),
-                        optional("team_movement", "boolean")),
+                        this::readiness, TOURNAMENT_ID, choice("transition", true, "start", "publish_preliminary", "finish")),
                 read("get_movement_card", "Карточка движения своей пары или пары, выбранной судьёй.",
                         this::movementCard, TOURNAMENT_ID, uuid(PAIR, false)),
                 read("get_next_round", "Следующая встреча и сдачи, ожидающие игры.",
@@ -139,7 +139,7 @@ public class McpQueryTools implements McpExtendedCatalog {
                         this::diagnose, TOURNAMENT_ID, BOARD_NUMBER, TEAM, OPPONENT_TEAM),
                 read("get_board_deal", "Состояние расклада, разрешённые карты и минимакс.",
                         this::deal, BOARD_REF, choice("direction", false, "N", "E", "S", "W"), optional("include_cards", "boolean")),
-                read("get_my_settings", "Мои настройки уведомлений и результатов.",
+                read("get_my_settings", "Мои настройки уведомлений, результатов и выбора сдачи.",
                         (actor, args) -> Map.of("settings", settings.getSettings().stream()
                                 .map(setting -> settings.getSetting(actor, setting.key().name())).toList())));
     }
@@ -166,7 +166,7 @@ public class McpQueryTools implements McpExtendedCatalog {
                         .flatMap(pair -> java.util.stream.Stream.of(pair.firstPlayer(), pair.secondPlayer()))).toList(), args);
             }
             case "unpaired" -> page(queries.roster(actor, id).playersWithOutPair(), args);
-            default -> page(queries.roster(actor, id).pairs(), args);
+            default -> page(queries.pairs(actor, id), args);
         };
     }
 
@@ -177,14 +177,15 @@ public class McpQueryTools implements McpExtendedCatalog {
                 () -> teams.registrationOptions(actor,
                         role == Role.DIRECTOR ? TournamentTeamService.Role.DIRECTOR : TournamentTeamService.Role.PLAYER));
         if (role == Role.PLAYER) return options;
-        return Map.of("tournamentId", id, "pairs", options.pairs(), "teams", queries.teams(actor, id));
+        return Map.of("tournamentId", id, "pairs", options.pairs(), "teams", queries.teams(actor, id),
+                "teamMovement", options.teamMovement());
     }
 
     private Object readiness(UUID actor, Parameters args) {
         TournamentOperationsQueries.Readiness plan = queries.readiness(actor, args.id(TOURNAMENT),
-                args.text("transition"), args.bool("team_movement", false));
+                args.text("transition"));
         return new Readiness(plan.blockers().isEmpty(), plan.blockers().stream().map(DomainErrorMessages::describe).toList(),
-                plan.warnings(), plan.template(), plan.roster());
+                plan.warnings(), plan.roster());
     }
 
     private Object movementCard(UUID actor, Parameters args) {
@@ -218,19 +219,23 @@ public class McpQueryTools implements McpExtendedCatalog {
     }
 
     private Object entryOptions(UUID actor, Parameters args, UUID id, int board, Role role) {
-        Tournament tournament = access.require(actor, id, role);
         if (role == Role.DIRECTOR) {
             UUID pair = args.optionalId("first_pair_id");
-            if (tournament.isWithMovement() || tournament.getStatus() == TournamentStatus.FINISHED) {
-                return Map.of("context", entryOptions.getDirectorEntryContext(actor),
-                        "meetings", queries.meetingsForDirector(actor, id, board, pair));
-            }
-            return Map.of("context", entryOptions.getDirectorEntryContext(actor), "pairs",
-                    entryOptions.getAvailablePairsByTd(actor, board, pair == null ? null : queries.pair(id, pair).firstPlayer().id()));
+            DirectorEntryContext context = entryOptions.getDirectorEntryContext(actor);
+            List<ScheduledMeeting> meetings = queries.meetingsForDirector(actor, id, board, pair);
+            List<PairDto> available = pair == null
+                    ? entryOptions.getAvailablePairsByTd(actor, board, null)
+                    : entryOptions.getAvailablePairsByTd(actor, board,
+                            entryOptions.getAvailablePairsByTd(actor, board, null).stream()
+                                    .filter(option -> option.id().equals(pair)).findFirst()
+                                    .orElseThrow(() -> new ToolError("PAIR_UNAVAILABLE", "Пара недоступна на этой сдаче."))
+                                    .firstPlayer().id());
+            return Map.of("context", context, "meetings", meetings, "pairs", available);
         }
-        if (tournament.isWithMovement()) return Map.of("schedule", movement.getMovementCard(actor).stream()
-                .filter(row -> row.boards().contains(board)).toList());
-        return Map.of("opponents", entryOptions.getAvailableOpponents(actor, board), "sides", List.of("NS", "EW"));
+        List<PairMovementEntryDto> schedule = movement.getMovementCard(actor).stream()
+                .filter(row -> row.boards().contains(board)).toList();
+        return Map.of("schedule", schedule, "opponents", entryOptions.getAvailableOpponents(actor, board),
+                "sides", List.of("NS", "EW"));
     }
 
     private Object pending(UUID actor, Parameters args) {
@@ -263,7 +268,7 @@ public class McpQueryTools implements McpExtendedCatalog {
     }
 
     private Object teamResults(UUID actor, Parameters args) {
-        TeamTournamentReportDto report = teams.getReport(actor, args.id(TOURNAMENT), scoring(args));
+        TeamTournamentReportDto report = teams.getReportIfTeamsEnabled(actor, args.id(TOURNAMENT), scoring(args));
         UUID team = args.optionalId("team_id");
         UUID opponent = args.optionalId("opponent_team_id");
         List<TeamTournamentReportDto.Match> matches = filteredMatches(report, team, opponent);
@@ -275,7 +280,7 @@ public class McpQueryTools implements McpExtendedCatalog {
     private Object diagnose(UUID actor, Parameters args) {
         UUID tournamentId = args.id(TOURNAMENT);
         int number = args.number(BOARD);
-        TeamTournamentReportDto report = teams.getReport(actor, tournamentId, Optional.empty());
+        TeamTournamentReportDto report = teams.getReportIfTeamsEnabled(actor, tournamentId, Optional.empty());
         List<TeamTournamentReportDto.Board> detail = filteredMatches(report, args.optionalId("team_id"), args.optionalId("opponent_team_id"))
                 .stream().flatMap(match -> match.boards().stream()).filter(board -> board.board().number() == number).toList();
         long scored = detail.stream().filter(TeamTournamentReportDto.Board::scored).count();
@@ -353,7 +358,7 @@ public class McpQueryTools implements McpExtendedCatalog {
     public record Page<T>(List<T> items, String next_cursor) {}
     public record Protocol(BoardDto board, String scoring, List<ProtocolRow> rows, Object teamComparison) {}
     public record ProtocolRow(BoardEntryDto result, double score) {}
-    public record Readiness(boolean ready, List<String> blockers, List<String> warnings, Object schedule, Object roster) {}
+    public record Readiness(boolean ready, List<String> blockers, List<String> warnings, Object roster) {}
     public record DealView(int boardId, int number, List<String> filled, Map<String, String> hands,
                            boolean minimaxAvailable, Object minimax) {}
 }

@@ -122,7 +122,7 @@ public class McpReadTools {
     }
 
     private static Tournament tournament(TournamentDto dto) {
-        return new Tournament(dto.id(), dto.name(), dto.status(), dto.countType(), dto.boards(), dto.rounds(), dto.withMovement());
+        return new Tournament(dto.id(), dto.name(), dto.status(), dto.countType(), dto.boards(), dto.rounds(), dto.hasSchedule(), dto.teamMovement());
     }
 
     private static Person person(UserDto user) {
@@ -154,7 +154,7 @@ public class McpReadTools {
     public record Players(UUID tournamentId, List<Pair> pairs, List<Person> withoutPair) {}
     public record Results(Tournament tournament, List<Standing> standings) {}
     public record Tournament(UUID id, String name, TournamentStatus status, String scoring, Integer boards,
-                             Integer rounds, boolean withMovement) {}
+                             Integer rounds, boolean hasSchedule, boolean teamMovement) {}
     public record Person(String name, String surname) {}
     public record Pair(UUID id, Person first, Person second) {}
     public record Standing(int rank, Pair pair, double points, String unit, int masterPoints) {}

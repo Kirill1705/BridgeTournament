@@ -80,7 +80,7 @@ public class McpOperationsTests {
         Actor actor = register();
         String reader = token(actor.id().toString(), false);
         String writer = token(actor.id().toString(), true);
-        Map<String, Object> initial = Map.of("name", "Проверка запуска", "mode", "free", "scoring", "IMP", "idempotency_key", "replay");
+        Map<String, Object> initial = Map.of("name", "Проверка запуска", "scoring", "IMP", "idempotency_key", "replay");
         assertEquals("WRITE_SCOPE_REQUIRED", tool(reader, "create_tournament", initial).path("code").asText());
         JsonNode created = tool(writer, "create_tournament", initial);
         assertEquals("CREATED", created.path("status").asText(), created::toString);
@@ -211,6 +211,87 @@ public class McpOperationsTests {
         assertTrue(board.path("id").isIntegralNumber(), protocol::toString);
         assertEquals("PARTICIPANT_REQUIRED", tool(token(outsider.id().toString(), false), "get_board_protocol",
                 Map.of("board_ref", Map.of("board_id", board.path("id").asInt()))).path("code").asText());
+
+        settings.setSetting(director.id(), SettingKey.CONFIRM_MCP_CHANGES.name(), "false");
+        JsonNode swapped = tool(writer, "swap_board_axes", Map.of("tournament_id", tournament, "board_number", 1,
+                "first_pair_id", ns.id(), "second_pair_id", ew.id()));
+        assertTrue(swapped.path("result_changed").asBoolean(), swapped::toString);
+        assertFalse(swapped.path("schedule_changed").asBoolean());
+        assertTrue(tool(writer, "withdraw_board_from_movement", Map.of("tournament_id", tournament, "board_number", 1,
+                "pair_id", ns.id())).path("removedExistingResult").asBoolean());
+    }
+
+    @Test
+    public void teamTemplateCanBePlannedThroughMcpBeforeStartAndViewedInBothRoles() throws Exception {
+        Actor director = register();
+        String writer = token(director.id().toString(), true);
+        UUID tournament = UUID.fromString(tool(writer, "create_tournament", Map.of(
+                "name", "Командное движение MCP", "scoring", "IMP")).path("id").asText());
+        Map<String, Object> target = Map.of("tournament_id", tournament);
+        for (int i = 0; i < 4; i++) {
+            tournaments.addPair(director.id(), register().id(), register().id());
+        }
+        List<PairDto> pairs = tournaments.getAllPlayers(director.id(), tournament).pairs();
+        tool(writer, "set_tournament_setting", Map.of("tournament_id", tournament, "key", "teams_enabled", "value", true));
+        for (int index = 0; index < pairs.size(); index += 2) {
+            JsonNode team = tool(writer, "register_team_as_director", Map.of("tournament_id", tournament,
+                    "first_pair_id", pairs.get(index).id(), "second_pair_id", pairs.get(index + 1).id(), "name", "Команда " + index));
+            assertTrue(team.isArray(), team::toString);
+        }
+
+        Map<String, Object> template = Map.of("template", Map.of(
+                "type", "team_round_robin", "pairs_count", 4, "rounds_count", 2, "description", "Ответные столы по турам",
+                "meetings", List.of(templateSeat(1, 3, 1, 1, 0), templateSeat(4, 2, 2, 1, 1),
+                        templateSeat(1, 3, 2, 2, 0), templateSeat(4, 2, 1, 2, 1))));
+        JsonNode preview = tool(writer, "preview_change", Map.of("operation", "save_my_movement_template", "arguments", template));
+        assertTrue(preview.path("confirmationRequired").asBoolean(), preview::toString);
+        assertTrue(preview.path("summary").asText().contains("повторно"), preview::toString);
+
+        settings.setSetting(director.id(), SettingKey.CONFIRM_MCP_CHANGES.name(), "false");
+        assertTrue(tool(writer, "save_my_movement_template", template).path("saved").asBoolean());
+        JsonNode templates = tool(writer, "list_movement_templates", Map.of("tournament_id", tournament, "board_count", 2)).path("templates");
+        assertEquals(1, templates.size(), templates::toString);
+        JsonNode option = templates.get(0);
+        assertEquals("team_round_robin", option.path("type").asText());
+        assertEquals("Ответные столы по турам", option.path("description").asText());
+        assertEquals("Иван Тестов", option.path("author").asText());
+        JsonNode planned = tool(writer, "plan_tournament_movement", Map.of("tournament_id", tournament,
+                "board_count", 2, "template_id", option.path("id").asText()));
+        assertEquals(4, planned.path("added").size(), planned::toString);
+        assertTrue(planned.path("repeated_opponents").asBoolean());
+        assertEquals("CREATED", tool(writer, "get_tournament_context", target).path("tournament").path("status").asText());
+
+        JsonNode full = tool(writer, "get_tournament_schedule", target);
+        assertEquals(4, full.path("assignments").size(), full::toString);
+        assertTrue(tool(writer, "get_tournament_schedule", Map.of("tournament_id", tournament, "format", "html"))
+                .path("html").asText().contains("Командное движение MCP"));
+        String player = token(pairs.getFirst().firstPlayer().id().toString(), false);
+        assertEquals("DIRECTOR_REQUIRED", tool(player, "get_tournament_schedule", target).path("code").asText());
+        JsonNode slot = full.path("assignments").get(0);
+        JsonNode meetings = tool(player, "find_scheduled_meetings", Map.of("tournament_id", tournament,
+                "ns_pair_id", slot.path("ns_pair_id").asText(), "ew_pair_id", slot.path("ew_pair_id").asText()));
+        assertEquals(2, meetings.path("meetings").size(), meetings::toString);
+        assertEquals(1, meetings.path("meetings").get(0).path("table").asInt());
+        assertEquals("STARTED", tool(writer, "start_tournament", target).path("tournament").path("status").asText());
+        assertEquals(full, tool(writer, "get_tournament_schedule", target));
+        String scorer = token(pairs.stream().filter(pair -> pair.id().toString().equals(slot.path("ns_pair_id").asText()))
+                .findFirst().orElseThrow().firstPlayer().id().toString(), true);
+        assertTrue(tool(scorer, "detach_tournament_as_player", target).path("detached").asBoolean());
+        JsonNode rejoined = tool(scorer, "join_tournament", target);
+        assertEquals(slot.path("ns_pair_id").asText(), rejoined.path("pair").path("id").asText(), rejoined::toString);
+
+        Map<String, Object> pass = Map.of("contract", "pass", "result", 0);
+        JsonNode result = tool(scorer, "submit_board_result", Map.of(
+                "board_ref", Map.of("tournament_id", tournament, "board_number", slot.path("board_number").asInt()), "entry", pass));
+        assertTrue(result.hasNonNull("entry_id"), result::toString);
+        JsonNode standalone = tool(scorer, "create_standalone_board", Map.of("board_number", 9));
+        JsonNode standaloneResult = tool(scorer, "submit_board_result",
+                Map.of("board_ref", standalone, "scoring", "IMP", "entry", pass));
+        assertTrue(standaloneResult.hasNonNull("entry_id"), standaloneResult::toString);
+    }
+
+    private static Map<String, Integer> templateSeat(int ns, int ew, int boardSet, int round, int table) {
+        return Map.of("ns", ns, "ew", ew, "board_set_number", boardSet, "round_number", round, "table_number", table);
     }
 
     private Actor register() {

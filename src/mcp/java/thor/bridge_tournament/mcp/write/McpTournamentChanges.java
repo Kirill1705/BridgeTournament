@@ -9,12 +9,12 @@ import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.input.SettingsEditor;
 import thor.bridge_tournament.core.port.input.TournamentService;
+import thor.bridge_tournament.core.port.input.TournamentService.PlayerRemoval;
 import thor.bridge_tournament.core.port.input.TournamentSettingsService;
 import thor.bridge_tournament.core.port.input.TournamentTeamService;
 import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.core.port.input.UserSettingsService;
-import thor.bridge_tournament.core.port.output.repository.TournamentTeamRepository;
 import thor.bridge_tournament.core.service.access.TournamentOperationsAccess.Role;
 import thor.bridge_tournament.core.service.access.TournamentOperationsPlans;
 import thor.bridge_tournament.core.service.access.TournamentOperationsPlans.Preview;
@@ -26,7 +26,6 @@ import thor.bridge_tournament.mcp.McpToolCatalog.ToolError;
 import thor.bridge_tournament.mcp.auth.McpPendingProfile;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -55,23 +54,28 @@ public record McpTournamentChanges(TournamentService tournaments, TournamentSett
         return List.of(
                 action("save_my_profile", "Зарегистрироваться или обновить имя, фамилию и разряд своего профиля.", null, null, this::saveProfile,
                         FIRST_NAME, SURNAME, SPORT_CATEGORY),
-                action("set_my_setting", "Изменить личную настройку результата или уведомлений.", null, null,
+                action("set_my_setting", "Изменить личную настройку результатов, уведомлений или выбора сдачи.", null, null,
                         (actor, args, detail) -> {
                             settings.setSetting(actor, args.text("key"), Boolean.toString(args.bool("value", false)));
                             return settings.getSetting(actor, args.text("key"));
                         }, choice("key", true, "request_result_confirmation", "notify_own_board_results",
-                                "notify_tournament_status", "show_own_pair_points"), required("value", "boolean")),
+                                "notify_tournament_status", "show_own_pair_points", "ask_board_lookup_mode"), required("value", "boolean")),
                 action("create_tournament", "Создать турнир и назначить себя судьёй.", null, null, this::createTournament,
-                        NAME, choice("mode", true, "movement", "free"), choice("scoring", true, "IMP", "MP"),
-                        optional("board_count", "integer"), optional("round_count", "integer")),
+                        NAME, choice("scoring", true, "IMP", "MP")),
                 action("set_tournament_setting", "Изменить поддержку команд или процент отсечения ИМПов.", Role.DIRECTOR,
                         this::settingPreview, this::setSetting, TOURNAMENT_ID, choice("key", true, "teams_enabled", "imp_trim_percent"),
                         new Field("value", Map.of("type", List.of("boolean", "number")), true)),
-                action("join_tournament", "Записаться без пары, с существующим или с новым партнёром.", null, null, this::join,
+                action("join_tournament", "Записаться в турнир или восстановить привязку существующего участника.", null, null, this::join,
                         TOURNAMENT_ID, object("partner", false, uuid("player_id", false), profileField("new_profile", false))),
                 action("leave_tournament", "Выйти из турнира с сохранением сыгранных результатов.", Role.PLAYER,
                         (actor, args, lock) -> plans.participant(actor, args.id(TOURNAMENT), Role.PLAYER, actor, null, "leave_tournament"),
                         (actor, args, detail) -> Map.of("removed", tournaments.leaveTournament(actor)), TOURNAMENT_ID),
+                action("detach_tournament_as_player", "Отвязаться от текущего турнира, сохранив участие и результаты.",
+                        Role.PLAYER, null, (actor, args, detail) -> Map.of("detached", tournaments.detachPlayer(actor, args.id(TOURNAMENT))),
+                        TOURNAMENT_ID),
+                action("detach_tournament_as_director", "Отвязаться от текущего турнира, сохранив права судьи.",
+                        Role.DIRECTOR, null, (actor, args, detail) -> Map.of("detached", tournaments.detachDirector(actor, args.id(TOURNAMENT))),
+                        TOURNAMENT_ID),
                 action("add_participant_as_director", "Записать игрока или готовую пару судьёй.", Role.DIRECTOR, null, this::addParticipant,
                         TOURNAMENT_ID, PLAYER, PARTNER),
                 action("add_tournament_director", "Назначить игрока судьёй турнира.", Role.DIRECTOR,
@@ -91,19 +95,19 @@ public record McpTournamentChanges(TournamentService tournaments, TournamentSett
                 action("remove_tournament_participant", "Снять игрока или его пару судьёй.", Role.DIRECTOR,
                         (actor, args, lock) -> plans.participant(actor, args.id(TOURNAMENT), Role.DIRECTOR,
                                 args.id("player_id"), null, "remove_tournament_participant"),
-                        (actor, args, detail) -> Map.of("removed", tournaments.removePlayer(actor, args.id("player_id"))),
+                        (actor, args, detail) -> Map.of("removed", tournaments.removePlayer(actor, (PlayerRemoval) detail)),
                         TOURNAMENT_ID, PLAYER),
-                action("start_tournament", "Запустить турнир и при необходимости построить движение.", Role.DIRECTOR,
-                        (actor, args, lock) -> plans.transition(actor, args.id(TOURNAMENT), "start", args.bool("team_movement", false)),
-                        this::start, TOURNAMENT_ID, optional("team_movement", "boolean")),
+                action("start_tournament", "Запустить турнир с текущим расписанием.", Role.DIRECTOR,
+                        (actor, args, lock) -> plans.transition(actor, args.id(TOURNAMENT), "start"),
+                        this::start, TOURNAMENT_ID),
                 action("publish_preliminary_results", "Опубликовать предварительные результаты.", Role.DIRECTOR,
-                        (actor, args, lock) -> plans.transition(actor, args.id(TOURNAMENT), "publish_preliminary", false),
+                        (actor, args, lock) -> plans.transition(actor, args.id(TOURNAMENT), "publish_preliminary"),
                         (actor, args, detail) -> {
                             tournaments.setPreliminaryResultsStatus(actor);
                             return null;
                         }, TOURNAMENT_ID),
                 action("finish_tournament", "Завершить турнир и закрыть обычный ввод результатов.", Role.DIRECTOR,
-                        (actor, args, lock) -> plans.transition(actor, args.id(TOURNAMENT), "finish", false),
+                        (actor, args, lock) -> plans.transition(actor, args.id(TOURNAMENT), "finish"),
                         (actor, args, detail) -> {
                             tournaments.finishTournament(actor);
                             return null;
@@ -144,10 +148,7 @@ public record McpTournamentChanges(TournamentService tournaments, TournamentSett
     }
 
     private Object createTournament(UUID actor, Parameters args, Object detail) {
-        boolean moving = "movement".equals(args.text("mode"));
-        Integer boards = moving || args.values().containsKey("board_count") ? args.number("board_count") : null;
-        Integer rounds = moving || args.values().containsKey("round_count") ? args.number("round_count") : null;
-        tournaments.createTournament(actor, boards, args.text("scoring"), args.text("name"), rounds, moving);
+        tournaments.createTournament(actor, args.text("scoring"), args.text("name"));
         return tournaments.getCurrentTournaments(actor).directorTournament().tournament();
     }
 
@@ -171,6 +172,10 @@ public record McpTournamentChanges(TournamentService tournaments, TournamentSett
 
     private Object join(UUID actor, Parameters args, Object detail) {
         UUID id = args.id(TOURNAMENT);
+        if (current.getTournamentRepository().getAllPlayerIds(id).contains(actor)) {
+            if (tournaments.restorePlayerBinding(id, actor) || args.value("partner") == null
+                    || queries.playerPair(actor, id).isPresent()) return queries.myContext(actor);
+        }
         if (args.value("partner") == null) {
             tournaments.joinTournament(id, actor, null);
             return queries.myContext(actor);
@@ -196,7 +201,6 @@ public record McpTournamentChanges(TournamentService tournaments, TournamentSett
 
     private Object start(UUID actor, Parameters args, Object detail) {
         UUID id = args.id(TOURNAMENT);
-        if (args.bool("team_movement", false)) return tournaments.startTeamTournament(actor, id);
         tournaments.startTournament(actor, id);
         return queries.context(actor, id);
     }

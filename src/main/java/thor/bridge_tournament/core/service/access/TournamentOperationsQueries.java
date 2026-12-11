@@ -2,7 +2,6 @@ package thor.bridge_tournament.core.service.access;
 
 import lombok.RequiredArgsConstructor;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
-import thor.bridge_tournament.core.domain.tournament.MovementType;
 import thor.bridge_tournament.core.domain.settings.TournamentSettings;
 import thor.bridge_tournament.core.domain.settings.UserSetting;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
@@ -24,7 +23,6 @@ import thor.bridge_tournament.core.port.input.BoardProtocolService;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
-import thor.bridge_tournament.core.port.output.repository.MovementRepository;
 import thor.bridge_tournament.core.port.output.repository.PairRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentNodeRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentSettingsRepository;
@@ -56,7 +54,6 @@ public class TournamentOperationsQueries {
     private final BoardRepository boards;
     private final BoardEntryRepository entries;
     private final TournamentNodeRepository nodes;
-    private final MovementRepository movements;
     private final BoardProtocolService protocols;
 
     public MyContext myContext(UUID actor) {
@@ -89,9 +86,12 @@ public class TournamentOperationsQueries {
 
     public List<Team> teams(UUID actor, UUID tournamentId) {
         access.require(actor, tournamentId, Role.PARTICIPANT);
-        return access.directs(actor, tournamentId) ? teams.findByTournamentId(tournamentId)
-                : playerPair(actor, tournamentId).stream().flatMap(pair -> teams.findByTournamentId(tournamentId).stream()
-                        .filter(team -> team.contains(pair.id()))).toList();
+        return teams.findByTournamentId(tournamentId);
+    }
+
+    public List<PairDto> pairs(UUID actor, UUID tournamentId) {
+        access.require(actor, tournamentId, Role.PARTICIPANT);
+        return pairs(tournamentId);
     }
 
     public List<PairDto> pairs(UUID tournamentId) {
@@ -115,9 +115,20 @@ public class TournamentOperationsQueries {
                 "imp_trim_percent", tournamentSetting(tournamentId, TournamentSettings.IMP_TRIM) * 100);
         boolean paired = playerPair(actor, tournamentId).isPresent();
         List<String> actions = new ArrayList<>();
-        if (tournament.resultsAvailable(actor)) actions.add("get_pair_results");
+        if (tournament.resultsAvailable(actor)) {
+            actions.add("get_pair_results");
+            if (Boolean.TRUE.equals(values.get("teams_enabled"))) actions.add("get_team_results");
+        }
+        actions.add("find_scheduled_meetings");
+        if (access.plays(actor, tournamentId)) actions.add("detach_tournament_as_player");
         if (director) {
             actions.add("list_tournament_events");
+            actions.add("get_tournament_schedule");
+            actions.add("detach_tournament_as_director");
+            if (tournament.getStatus() != TournamentStatus.FINISHED) {
+                actions.addAll(List.of("list_movement_templates", "plan_tournament_movement", "clear_tournament_schedule",
+                        "add_scheduled_meeting", "remove_scheduled_meeting", "swap_board_axes"));
+            }
             switch (tournament.getStatus()) {
                 case CREATED -> actions.add("start_tournament");
                 case STARTED -> actions.add("publish_preliminary_results");
@@ -128,46 +139,22 @@ public class TournamentOperationsQueries {
         if (paired && (tournament.getStatus() == TournamentStatus.STARTED
                 || tournament.getStatus() == TournamentStatus.PRELIMINARY_RESULTS)) actions.add("submit_my_tournament_result");
         return new TournamentContext(TournamentMapper.toDto(tournament), director,
-                paired, tournament.resultsAvailable(actor), values, List.copyOf(actions));
+                paired, tournament.resultsAvailable(actor), current.getTournamentRepository().getAllPairs(tournamentId).size(),
+                values, List.copyOf(actions));
     }
 
     private <T> T tournamentSetting(UUID tournamentId, UserSetting<T> setting) {
         return settings.find(tournamentId, setting).orElseGet(setting::defaultValue);
     }
 
-    public Readiness readiness(UUID actor, UUID tournamentId, String transition, boolean teamMovement) {
+    public Readiness readiness(UUID actor, UUID tournamentId, String transition) {
         Tournament tournament = access.require(actor, tournamentId, Role.DIRECTOR);
         List<String> warnings = new ArrayList<>();
         List<DomainException> blockers = new ArrayList<>();
         TournamentPlayers roster = tournaments.getAllPlayers(actor, tournamentId);
-        Object template = null;
         try {
             switch (transition) {
-                case "start" -> {
-                    if (teamMovement) {
-                        tournament.startTeamMovement();
-                        int count = teams.findByTournamentId(tournamentId).size();
-                        if (count < 2) throw new thor.bridge_tournament.core.exception.DomainValidationException("Нужны минимум две команды.");
-                        Integer rounds = tournament.getRounds();
-                        if (rounds == null || rounds > tournament.getBoards()) {
-                            throw new thor.bridge_tournament.core.exception.DomainValidationException("Укажите допустимое число туров.");
-                        }
-                        int slots = 2 * (count + count % 2);
-                        template = movements.find(MovementType.TEAM_ROUND_ROBIN, slots, List.of(rounds))
-                                .orElseThrow(() -> new thor.bridge_tournament.core.exception.MovementNotFoundException(slots));
-                        warnings.add("Сыграют пары зарегистрированных команд.");
-                    } else {
-                        tournament.start();
-                        if (tournament.isWithMovement()) {
-                            int count = roster.pairs().size();
-                            if (count < 2) throw new thor.bridge_tournament.core.exception.DomainValidationException("Нужны минимум две пары.");
-                            int slots = count + count % 2;
-                            template = movements.find(MovementType.HOWELL, slots, tournament.getPossibleRoundsQuantity())
-                                    .orElseThrow(() -> new thor.bridge_tournament.core.exception.MovementNotFoundException(slots));
-                            if (!roster.playersWithOutPair().isEmpty()) warnings.add("Игроки без пары будут сняты с турнира.");
-                        }
-                    }
-                }
+                case "start" -> tournament.start();
                 case "publish_preliminary" -> tournament.setPreliminaryResultsStatus();
                 case "finish" -> tournament.finish();
                 default -> throw new IllegalArgumentException("Invalid transition");
@@ -178,7 +165,7 @@ public class TournamentOperationsQueries {
         if (!"start".equals(transition) && !allDrafts(tournamentId).isEmpty()) {
             warnings.add("Есть результаты, которые ожидают подтверждения.");
         }
-        return new Readiness(blockers, warnings, template, roster);
+        return new Readiness(blockers, warnings, roster);
     }
 
     public List<BoardStatus> boardStatuses(UUID actor, UUID tournamentId) {
@@ -187,7 +174,7 @@ public class TournamentOperationsQueries {
         Set<Integer> numbers = new TreeSet<>();
         if (director) {
             boards.getBoardsForTournament(tournamentId).forEach(board -> numbers.add(board.number()));
-        } else if (tournament.isWithMovement()) {
+        } else if (tournament.hasSchedule()) {
             nodes.getAllMovementsForPlayer(actor, tournamentId).forEach(node -> numbers.addAll(node.boards()));
         }
         List<BoardEntryDto> approved = entries.findByTournamentId(tournamentId).stream()
@@ -286,8 +273,8 @@ public class TournamentOperationsQueries {
     public record BoardReference(UUID tournamentId, Integer boardNumber, Integer boardId) {}
     public record MyContext(UserDto profile, TournamentDto player, TournamentDto director, PairDto pair, Team team) {}
     public record TournamentContext(TournamentDto tournament, boolean director, boolean paired,
-                                    boolean resultsAvailable, Map<String, Object> settings, List<String> availableActions) {}
-    public record Readiness(List<DomainException> blockers, List<String> warnings, Object template, TournamentPlayers roster) {}
+                                    boolean resultsAvailable, int pairCount, Map<String, Object> settings, List<String> availableActions) {}
+    public record Readiness(List<DomainException> blockers, List<String> warnings, TournamentPlayers roster) {}
     public record BoardStatus(int number, long approved, long pending) {}
     public record PendingEntry(UUID entryId, int boardNumber, int revision, UserDto submittedBy, PairDto confirmers) {}
     public record ScheduledMeeting(UUID meeting_id, int round, int table, PairDto ns, PairDto ew, Integer revision) {}

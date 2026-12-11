@@ -129,6 +129,17 @@ public class MovementTests {
     }
 
     @Test
+    public void teamPairsCanPlayOnSeparateRoundsWithTheSameBoardSet() {
+        Movement movement = new Movement(MovementType.TEAM_ROUND_ROBIN, 4, 2, List.of(
+                new MovementBodyNode(1, 4, 1, 1, 0), new MovementBodyNode(3, 2, 1, 2, 1)));
+        assertEquals(1, movement.getBoardSetCount());
+        List<TournamentNode> fixtures = movement.scheduleTournament(
+                new AverageBoardSelector(List.of(1, 2, 3), 1), pairs(4), UUID.randomUUID());
+        assertEquals(List.of(1, 2), fixtures.stream().map(TournamentNode::round).toList());
+        assertTrue(fixtures.stream().allMatch(node -> node.boards().equals(List.of(1, 2, 3))));
+    }
+
+    @Test
     public void cannotScheduleOneRealPairOrCreateEmptyBoardSets() {
         var movement = new Movement(MovementType.HOWELL, 2, 1, List.of(new MovementBodyNode(1, 2, 1, 1, 0)));
         assertThrows(TournamentParticipationException.class, () -> movement.scheduleTournament(

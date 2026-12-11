@@ -128,7 +128,7 @@ public class TournamentScheduleServiceImpl implements TournamentScheduleService 
         List<PairDto> playing = team ? teamPairs(tournamentId, participants) : participants;
         List<Integer> numbers = IntStream.rangeClosed(1, boardCount).boxed().toList();
         List<TournamentNode> meetings = movement.scheduleTournament(
-                new AverageBoardSelector(numbers, movement.getRoundsCount()), playing, tournamentId);
+                new AverageBoardSelector(numbers, movement.getBoardSetCount()), playing, tournamentId);
         List<Placement> placements = new ArrayList<>();
         for (TournamentNode meeting : meetings) {
             for (int board : meeting.boards()) {
@@ -345,15 +345,15 @@ public class TournamentScheduleServiceImpl implements TournamentScheduleService 
         int participants = current.getTournamentRepository().getAllPairs(id).size();
         int registeredTeams = teams.findByTournamentId(id).size();
         int pairSlots = participants < 2 ? 0 : participants + participants % 2;
-        int teamSlots = registeredTeams < 2 ? 0 : registeredTeams + registeredTeams % 2;
-        return movements.findTemplates(tournament.getTds(), boardCount, pairSlots, 2 * teamSlots).stream()
-                .filter(this::canApplyTemplate).toList();
+        int teamPairCount = registeredTeams < 2 ? 0 : 2 * registeredTeams;
+        return movements.findTemplates(tournament.getTds(), boardCount, pairSlots, teamPairCount).stream()
+                .filter(template -> canApplyTemplate(template, boardCount)).toList();
     }
 
-    private boolean canApplyTemplate(MovementTemplateDto template) {
+    private boolean canApplyTemplate(MovementTemplateDto template, int boardCount) {
         try {
-            MovementMapper.fromDto(template.movement());
-            return true;
+            Movement movement = MovementMapper.fromDto(template.movement());
+            return boardCount % movement.getBoardSetCount() == 0;
         } catch (thor.bridge_tournament.core.exception.DomainException | IllegalArgumentException ignored) {
             return false;
         }
@@ -370,7 +370,7 @@ public class TournamentScheduleServiceImpl implements TournamentScheduleService 
                 + (name == null ? "" : " · " + name);
         String compact = rounds + " т. · " + (team ? "Команд." : type)
                 + (name == null ? "" : " · " + shortAuthor(name));
-        return new TemplateOption(template.id(), details, compact);
+        return new TemplateOption(template.id(), details, compact, rounds, template.movement().type(), template.description(), name);
     }
 
     private String shortAuthor(String name) {

@@ -28,10 +28,11 @@ public interface MovementJpaRepository extends JpaRepository<MovementEntity, UUI
     @Query(value = """
         SELECT m.* FROM movements m
         WHERE (m.author_id IS NULL OR m.author_id IN (:authors))
-            AND mod(:boardCount, m.rounds_count) = 0
-            AND ((m.type = 'howell' AND m.pairs_count = :pairSlots)
-                OR (m.type = 'team_round_robin' AND m.pairs_count = :teamPairSlots))
+            AND ((m.type = 'howell' AND m.pairs_count = :pairSlots AND mod(:boardCount, m.rounds_count) = 0)
+                OR (m.type = 'team_round_robin'
+                    AND (m.pairs_count = :teamPairCount
+                        OR (mod(:teamPairCount, 4) = 2 AND m.pairs_count = :teamPairCount + 2))))
         ORDER BY m.rounds_count, m.type, m.author_id NULLS FIRST, m.id
         """, nativeQuery = true)
-    List<MovementEntity> findTemplates(Set<UUID> authors, int boardCount, int pairSlots, int teamPairSlots);
+    List<MovementEntity> findTemplates(Set<UUID> authors, int boardCount, int pairSlots, int teamPairCount);
 }

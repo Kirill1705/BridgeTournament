@@ -45,12 +45,16 @@ public final class TournamentOperationsAccess {
                 && current.getTournamentRepository().getById(tournamentId).tds().contains(actor);
     }
 
+    public boolean plays(UUID actor, UUID tournamentId) {
+        return current.getCurrentTournamentRepository().getTournamentIdByPlayer(actor).filter(tournamentId::equals).isPresent()
+                && current.getTournamentRepository().getAllPlayerIds(tournamentId).contains(actor);
+    }
+
     private Tournament checked(UUID actor, UUID id, Role role, Tournament tournament) {
         CurrentTournamentRepository selected = current.getCurrentTournamentRepository();
         boolean director = role != Role.PLAYER && selected.getTournamentIdByTd(actor).filter(id::equals).isPresent()
                 && tournament.getTds().contains(actor);
-        boolean player = role != Role.DIRECTOR && selected.getTournamentIdByPlayer(actor).filter(id::equals).isPresent()
-                && current.getTournamentRepository().getAllPlayerIds(id).contains(actor);
+        boolean player = role != Role.DIRECTOR && plays(actor, id);
         if (!director && !player) {
             throw new TournamentAccessException(id, role == Role.DIRECTOR
                     ? TournamentAccessException.Reason.DIRECTOR_REQUIRED : TournamentAccessException.Reason.PARTICIPANT_REQUIRED);

@@ -81,10 +81,17 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
         this(botToken, handler, exceptionHandler, commandMenu, telegramClient, confirmationHandler, List.of());
     }
 
-    @Autowired
     public TelegramBotMainClass(@Value("${bot.token}") String botToken, MainCommandHandler handler, ExceptionHandler exceptionHandler,
                                 TelegramCommandMenu commandMenu, TelegramClient telegramClient,
                                 BoardEntryConfirmationHandler confirmationHandler, List<TelegramPreSessionHandler> preSessionHandlers) {
+        this(botToken, handler, exceptionHandler, commandMenu, telegramClient, confirmationHandler, preSessionHandlers, true);
+    }
+
+    @Autowired
+    public TelegramBotMainClass(@Value("${bot.token}") String botToken, MainCommandHandler handler, ExceptionHandler exceptionHandler,
+                                TelegramCommandMenu commandMenu, TelegramClient telegramClient,
+                                BoardEntryConfirmationHandler confirmationHandler, List<TelegramPreSessionHandler> preSessionHandlers,
+                                @Value("${telegrambots.enabled:true}") boolean telegramEnabled) {
         this.handler = handler;
         this.botToken = botToken;
         this.telegramClient = telegramClient;
@@ -92,7 +99,7 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
         this.commandMenu = commandMenu;
         this.confirmationHandler = confirmationHandler;
         this.preSessionHandlers = List.copyOf(preSessionHandlers);
-        commandMenu.initialize(telegramClient, handler.getHandlers());
+        if (telegramEnabled) commandMenu.initialize(telegramClient, handler.getHandlers());
     }
 
     @Override

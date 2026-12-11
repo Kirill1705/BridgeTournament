@@ -6,7 +6,6 @@ import org.springframework.stereotype.Repository;
 import thor.bridge_tournament.core.domain.tournament.MovementType;
 import thor.bridge_tournament.core.port.dto.movement.MovementDto;
 import thor.bridge_tournament.core.port.dto.movement.MovementTemplateDto;
-import thor.bridge_tournament.infrastructure.jpa.MovementEntity;
 import thor.bridge_tournament.core.port.output.repository.MovementRepository;
 import thor.bridge_tournament.infrastructure.jpa.MovementEntity;
 import thor.bridge_tournament.infrastructure.jpa.repository.MovementJpaRepository;
@@ -40,8 +39,8 @@ public class MovementRepositoryImpl implements MovementRepository {
     }
 
     @Override
-    public List<MovementTemplateDto> findTemplates(Set<UUID> authors, int boardCount, int pairSlots, int teamPairSlots) {
-        return repository.findTemplates(authors, boardCount, pairSlots, teamPairSlots).stream()
+    public List<MovementTemplateDto> findTemplates(Set<UUID> authors, int boardCount, int pairSlots, int teamPairCount) {
+        return repository.findTemplates(authors, boardCount, pairSlots, teamPairCount).stream()
                 .map(entity -> new MovementTemplateDto(entity.getId(), entity.getAuthorId(), entity.getAuthorLabel(), entity.getDescription(),
                         MovementMapper.toDto(entity))).toList();
     }

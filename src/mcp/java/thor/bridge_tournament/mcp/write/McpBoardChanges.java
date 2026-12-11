@@ -48,7 +48,10 @@ public record McpBoardChanges(TournamentBoardEntryService tournamentEntries, Boa
             choice("declarer", false, "N", "E", "S", "W"), optional("lead", "string"), required("result", "integer"));
     private static final Field MEETING = object("meeting", true, uuid("meeting_id", false),
             uuid("ns_pair_id", false), uuid("ew_pair_id", false));
+    private static final Field OPPONENT = uuid("opponent_pair_id", false);
+    private static final Field PAIR_SIDE = choice("pair_side", false, "NS", "EW");
     private static final Field ENTRY_ID = uuid("entry_id", true);
+    private static final Field SCORING_MODE = choice("scoring", false, "IMP", "MP");
     private static final Field BOARD_ID = required("board_id", "integer");
     private static final Field REVISION = required("expected_revision", "integer");
     private static final Field DIRECTION = choice("direction", true, "N", "E", "S", "W");
@@ -56,9 +59,13 @@ public record McpBoardChanges(TournamentBoardEntryService tournamentEntries, Boa
     @Override
     public List<Action> actions() {
         return List.of(
+                new Action("submit_board_result",
+                        "Внести результат по внутреннему ID отдельной сдачи или по номеру в текущем турнире.",
+                        Role.PLAYER, args -> resultBoardRef(args).tournamentId(), null, this::submitByReference,
+                        List.of(BOARD_REF, ENTRY, SCORING_MODE, OPPONENT, PAIR_SIDE, optional("imp_trim_percent", "number"))),
                 action("submit_my_tournament_result", "Внести результат своей пары в турнир.", Role.PLAYER, null,
-                        this::submitPlayer, TOURNAMENT_ID, BOARD_NUMBER, ENTRY, uuid("opponent_pair_id", false),
-                        choice("pair_side", false, "NS", "EW")),
+                        (actor, args, detail) -> submitPlayer(actor, args, args.id(TOURNAMENT), args.number(BOARD)),
+                        TOURNAMENT_ID, BOARD_NUMBER, ENTRY, OPPONENT, PAIR_SIDE),
                 action("save_director_result", "Внести или исправить результат судьёй.", Role.DIRECTOR,
                         this::directorPreview, this::submitDirector, TOURNAMENT_ID, BOARD_NUMBER, MEETING,
                         ENTRY, optional("expected_revision", "integer")),
@@ -67,7 +74,7 @@ public record McpBoardChanges(TournamentBoardEntryService tournamentEntries, Boa
                                 args.number("expected_revision"), rawEntry(args))), ENTRY_ID, REVISION, ENTRY),
                 action("respond_to_confirmation", "Подтвердить или отклонить результат соперника.", Role.PLAYER, null,
                         this::respond, TOURNAMENT_ID, ENTRY_ID, REVISION, choice("decision", true, "approve", "reject")),
-                action("withdraw_board_from_movement", "Отложить сдачу или снять её вместе с записанным результатом.", Role.DIRECTOR,
+                action("withdraw_board_from_movement", "Удалить результат сдачи или отложить ещё не сыгранную встречу.", Role.DIRECTOR,
                         (actor, args, lock) -> plans.withdraw(actor, args.id(TOURNAMENT), args.id(PAIR), args.number(BOARD)),
                         (actor, args, detail) -> {
                             Withdrawal selected = (Withdrawal) detail;
@@ -75,7 +82,8 @@ public record McpBoardChanges(TournamentBoardEntryService tournamentEntries, Boa
                                     args.number(BOARD), selected.saved()));
                         }, TOURNAMENT_ID, uuid(PAIR, true), BOARD_NUMBER),
                 action("submit_standalone_result", "Внести результат отдельной сдачи вне турниров.", null, null,
-                        this::submitStandalone, BOARD_ID, choice("scoring", true, "IMP", "MP"), ENTRY,
+                        (actor, args, detail) -> submitStandalone(actor, args, args.number("board_id")),
+                        BOARD_ID, choice("scoring", true, "IMP", "MP"), ENTRY,
                         optional("imp_trim_percent", "number")),
                 action("create_standalone_board", "Создать отдельную сдачу со своим номером и необязательным раскладом.", null, null,
                         this::createBoard, BOARD_NUMBER, optional("pbn_text", "string")),
@@ -107,12 +115,33 @@ public record McpBoardChanges(TournamentBoardEntryService tournamentEntries, Boa
                         }, BOARD_REF));
     }
 
-    private Object submitPlayer(UUID actor, Parameters args, Object detail) {
-        UUID id = args.id(TOURNAMENT);
+    private static BoardReference resultBoardRef(Parameters args) {
+        BoardReference ref = boardRef(args);
+        if (ref.boardId() != null && ref.tournamentId() != null) {
+            throw new ToolError("INVALID_ARGUMENT", "Для отдельной сдачи укажите только board_id, для турнира используйте board_number.");
+        }
+        return ref;
+    }
+
+    private Object submitByReference(UUID actor, Parameters args, Object detail) {
+        BoardReference ref = resultBoardRef(args);
+        if (ref.boardId() != null) {
+            if (args.value("opponent_pair_id") != null || args.value("pair_side") != null) {
+                throw new ToolError("INVALID_ARGUMENT", "Соперник и сторона пары доступны при вводе турнирного результата.");
+            }
+            return submitStandalone(actor, args, ref.boardId());
+        }
+        if (args.value("scoring") != null || args.value("imp_trim_percent") != null) {
+            throw new ToolError("INVALID_ARGUMENT", "Для турнирного результата применяется подсчёт турнира.");
+        }
+        return submitPlayer(actor, args, ref.tournamentId(), ref.boardNumber());
+    }
+
+    private Object submitPlayer(UUID actor, Parameters args, UUID id, int board) {
         UUID opponent = args.optionalId("opponent_pair_id");
         String side = args.text("pair_side", null);
         UUID opponentPlayer = opponent == null ? null : queries.pair(id, opponent).firstPlayer().id();
-        return result(tournamentEntries.addTournamentBoardEntryForPlayer(actor, args.number(BOARD), rawEntry(args),
+        return result(tournamentEntries.addTournamentBoardEntryForPlayer(actor, board, rawEntry(args),
                 opponentPlayer, side == null ? null : PairSide.valueOf(side)));
     }
 
@@ -141,8 +170,7 @@ public record McpBoardChanges(TournamentBoardEntryService tournamentEntries, Boa
                 : confirmations.reject(actor, id, revision));
     }
 
-    private Object submitStandalone(UUID actor, Parameters args, Object detail) {
-        int board = args.number("board_id");
+    private Object submitStandalone(UUID actor, Parameters args, int board) {
         if (!boards.getTournamentIds(board).isEmpty()) {
             throw new ToolError("TOURNAMENT_BOARD", "Эта сдача относится к турниру. Используйте турнирный ввод.");
         }

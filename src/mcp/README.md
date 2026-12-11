@@ -17,6 +17,28 @@ set +a
 MCP находится в отдельном Gradle source set. Релиз для VPS собирается через
 `bootMcpJar`, обычный `bootJar` остаётся доступен для запуска бота.
 
+## Локальный HTTPS
+
+В IDEA выберите **BridgeTournament Bot + MCP HTTPS**. Из терминала тот же запуск
+выполняет `bash scripts/run-mcp-https.sh`. Нужен OpenSSL. При первом запуске
+скрипт создаёт локальный сертификат и CA в `.local/mcp-tls/`, затем поднимает
+тот же профиль `mcp-https`, который использует VPS. Адрес MCP по умолчанию —
+`https://127.0.0.1:8443/mcp`. Порт можно задать через `MCP_HTTPS_PORT`,
+отдельный файл переменных — через `MCP_HTTPS_ENV_FILE`.
+
+Проверка TLS и адреса OAuth-сервера с локальным CA:
+
+```sh
+curl --fail --cacert .local/mcp-tls/ca.pem \
+  https://127.0.0.1:8443/.well-known/oauth-authorization-server
+```
+
+Для MCP Inspector передайте ему CA через
+`NODE_EXTRA_CA_CERTS="$PWD/.local/mcp-tls/ca.pem"` и используйте HTTPS-адрес.
+Для OAuth-входа из браузера добавьте `ca.pem` в список доверенных сертификатов
+тестового браузера. По истечении срока сертификата переместите каталог
+`.local/mcp-tls/` и повторите запуск, затем обновите доверенный CA в клиенте.
+
 ## Доступ к VPS без домена
 
 После штатного деплоя адрес клиента выглядит как `https://VPS_IP/mcp`.
@@ -95,13 +117,16 @@ PostgreSQL и начинает заполняться после примене�
 | Инструмент | Аргументы |
 |---|---|
 | `get_my_context`, `get_my_last_entry`, `get_my_settings` | Без аргументов |
-| `list_registration_tournaments` | `mode?`, `limit?`, `cursor?` |
+| `list_registration_tournaments` | `limit?`, `cursor?` |
 | `get_tournament_context`, `get_registration_options`, `get_next_round` | `tournament_id` |
 | `search_players` | `query`, `by` (`surname` или `telegram_username`), `tournament_id?`, `limit?`, `cursor?` |
 | `list_tournament_participants` | `tournament_id`, `kind?`, `limit?`, `cursor?` |
 | `get_team_registration_options` | `tournament_id`, `as_role` |
-| `get_tournament_readiness` | `tournament_id`, `transition`, `team_movement?` |
+| `get_tournament_readiness` | `tournament_id`, `transition` |
 | `get_movement_card` | `tournament_id`, `pair_id?` |
+| `get_tournament_schedule` | `tournament_id`, `format?`. Для судьи |
+| `list_movement_templates` | `tournament_id`, `board_count`. Общие шаблоны и личные шаблоны судей турнира |
+| `find_scheduled_meetings` | `tournament_id`, `ns_pair_id`, `ew_pair_id` |
 | `list_tournament_boards` | `tournament_id`, `board_numbers?`, `status?`, `limit?`, `cursor?` |
 | `get_entry_options` | `tournament_id`, `board_number`, `as_role`, `first_pair_id?` |
 | `list_pending_confirmations` | `tournament_id`, `scope`, `board_number?`, `limit?`, `cursor?` |
@@ -124,17 +149,24 @@ PostgreSQL и начинает заполняться после примене�
 |---|---|
 | `save_my_profile` | `first_name`, `surname`, `sport_category?` |
 | `set_my_setting` | `key`, `value` |
-| `create_tournament` | `name`, `mode`, `scoring`, `board_count?`, `round_count?` |
+| `create_tournament` | `name`, `scoring` |
 | `set_tournament_setting` | `tournament_id`, `key`, `value` |
 | `join_tournament` | `tournament_id`, `partner?` с `player_id` или `new_profile` |
 | `leave_tournament`, `publish_preliminary_results`, `finish_tournament`, `leave_my_team` | `tournament_id` |
 | `add_participant_as_director` | `tournament_id`, `player_id`, `partner_id?` |
 | `add_tournament_director`, `remove_tournament_participant` | `tournament_id`, `player_id` |
 | `replace_tournament_player` | `tournament_id`, `player_id`, `replacement_id` |
-| `start_tournament` | `tournament_id`, `team_movement?` |
+| `detach_tournament_as_player`, `detach_tournament_as_director` | `tournament_id` |
+| `start_tournament` | `tournament_id` |
+| `plan_tournament_movement` | `tournament_id`, `board_count`, `template_id`, `conflict_policy?` |
+| `clear_tournament_schedule` | `tournament_id` |
+| `add_scheduled_meeting` | `tournament_id`, `board_number`, `ns_pair_id`, `ew_pair_id`, `table_number`, `round_number?`, `conflict_policy?` |
+| `remove_scheduled_meeting` | `tournament_id`, `board_number`, `ns_pair_id`, `ew_pair_id` |
+| `swap_board_axes` | `tournament_id`, `board_number`, `first_pair_id`, `second_pair_id` |
 | `register_my_team` | `tournament_id`, `partner_pair_id`, `name` |
 | `register_team_as_director` | `tournament_id`, `first_pair_id`, `second_pair_id`, `name` |
 | `dissolve_team_as_director` | `tournament_id`, `team_id` |
+| `submit_board_result` | `board_ref`, `entry`; для отдельной сдачи `scoring`, `imp_trim_percent?`; для турнира `opponent_pair_id?`, `pair_side?` |
 | `submit_my_tournament_result` | `tournament_id`, `board_number`, `entry`, `opponent_pair_id?`, `pair_side?` |
 | `save_director_result` | `tournament_id`, `board_number`, `meeting`, `entry`, `expected_revision?` |
 | `edit_my_last_entry` | `entry_id`, `expected_revision`, `entry` |
@@ -151,11 +183,33 @@ PostgreSQL и начинает заполняться после примене�
 | `register_external_player` | `profile`. Для администратора |
 | `reserve_telegram_link` | `player_id`, `username`. Для администратора |
 | `publish_movement_template` | `template`. Для администратора |
+| `save_my_movement_template` | `template` |
 
 `board_ref` содержит `board_id` либо `tournament_id` и `board_number`.
 `entry` содержит `contract`, `declarer?`, `lead?` и `result`, отклонение от контракта.
 `meeting` содержит `meeting_id` из `get_entry_options` либо `ns_pair_id` и `ew_pair_id`
-для свободного турнира. `format` принимает `json` или `html`.
+для ввода по парам. `format` принимает `json` или `html`. Командные результаты
+доступны при включённой настройке `teams_enabled`.
+
+Движение планируется отдельно от старта. `conflict_policy` принимает
+`clear_conflicting` (по умолчанию) или `clear_all` (при конфликте очищает все
+остальные неутверждённые назначения). Варианты, конфликтующие с утверждёнными
+результатами, пропускаются. Предпросмотр показывает удаления черновиков и повторы
+соперников. При ручном назначении столы нумеруются с 1. Если тур не указан,
+выбирается первый подходящий.
+
+Объект `template` содержит `type` (`howell` или `team_round_robin`),
+`pairs_count`, `rounds_count`, `description?` и массив `meetings`. Во встрече
+указываются `ns`, `ew`, `board_set_number`, `round_number` и `table_number`.
+В шаблоне столы нумеруются с 0. Для каждого набора сдач командной встречи
+ответный стол размещается в другом туре.
+Командный шаблон допускает нечётное число команд и паузы отдельных пар.
+Число пакетов определяется по использованным номерам наборов сдач и может
+отличаться от числа туров. Число сдач должно делиться на число пакетов.
+
+Отвязка сохраняет участие, права и сыгранные результаты. Повторная запись
+существующего игрока восстанавливает привязку. Для судьи привязку восстанавливает
+повторное назначение другим судьёй этого турнира.
 
 Фото и PBN загружаются через `upload_tournament_file`. Допустимы `image/jpeg`,
 `image/png`, `application/x-pbn` и размер до 4 МБ. Распознавание возвращает

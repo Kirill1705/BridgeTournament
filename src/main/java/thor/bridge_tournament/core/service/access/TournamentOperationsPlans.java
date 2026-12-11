@@ -10,6 +10,7 @@ import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.BoardNotFoundException;
+import thor.bridge_tournament.core.exception.BoardEntryStateException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.ResourceNotFoundException;
 import thor.bridge_tournament.core.mapping.DealMapper;
@@ -21,6 +22,8 @@ import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.BoardHandConflictDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryConflictDto;
+import thor.bridge_tournament.core.port.input.TournamentService;
+import thor.bridge_tournament.core.port.input.TournamentService.PlayerRemoval;
 import thor.bridge_tournament.core.port.output.PbnReader;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
@@ -44,6 +47,7 @@ public class TournamentOperationsPlans {
     private final TournamentOperationsQueries queries;
     private final TournamentOperationsAccess access;
     private final CurrentTournamentManager current;
+    private final TournamentService tournaments;
     private final BoardAccess boardAccess;
     private final BoardRepository boards;
     private final BoardEntryRepository entries;
@@ -51,12 +55,12 @@ public class TournamentOperationsPlans {
     private final TournamentTeamRepository teams;
     private final PbnReader pbnReader;
 
-    public Preview transition(UUID actor, UUID id, String transition, boolean teamMovement) {
+    public Preview transition(UUID actor, UUID id, String transition) {
         Tournament tournament = access.require(actor, id, Role.DIRECTOR);
-        TournamentOperationsQueries.Readiness readiness = queries.readiness(actor, id, transition, teamMovement);
+        TournamentOperationsQueries.Readiness readiness = queries.readiness(actor, id, transition);
         if (!readiness.blockers().isEmpty()) throw readiness.blockers().getFirst();
         String effect = switch (transition) {
-            case "start" -> "Запустить турнир и при необходимости построить расписание.";
+            case "start" -> "Запустить турнир.";
             case "publish_preliminary" -> "Опубликовать предварительные результаты и уведомить игроков.";
             case "finish" -> "Завершить турнир и закрыть обычный ввод и подтверждение результатов.";
             default -> throw new IllegalArgumentException("Invalid transition");
@@ -66,7 +70,7 @@ public class TournamentOperationsPlans {
                 : queries.confirmations(actor, id, "tournament");
         String summary = tournament.getName() + ". " + effect + " " + String.join(" ", readiness.warnings());
         return new Preview(true, summary, List.of(tournamentState(tournament), readiness.roster(),
-                teams.findByTournamentId(id), Optional.ofNullable(readiness.template()), approved, pending,
+                teams.findByTournamentId(id), nodes.getSchedule(id), approved, pending,
                 boards.getBoardsForTournament(id)), readiness);
     }
 
@@ -95,7 +99,15 @@ public class TournamentOperationsPlans {
             effect = "Снять с турнира " + participants.stream().map(TournamentOperationsPlans::person)
                     .collect(Collectors.joining(", ")) + ". Сыгранные результаты сохраняются."
                     + (affected.isEmpty() ? "" : " Затронуты команды: " + teamNames(affected) + ".");
-            detail = participants;
+            if (role == Role.DIRECTOR) {
+                PlayerRemoval removal = tournaments.previewPlayerRemoval(actor, player);
+                if (!removal.unplayed().isEmpty()) {
+                    effect += " Из расписания будут удалены назначения сдач: " + removal.unplayed().size() + ".";
+                }
+                detail = removal;
+            } else {
+                detail = participants;
+            }
         }
         return new Preview(true, tournament.getName() + ". " + effect, List.of(tournamentState(tournament),
                 Optional.ofNullable(detail), pair, affected, entries.findDraftsForPlayers(id, removed),
@@ -113,8 +125,8 @@ public class TournamentOperationsPlans {
         if (!previous.isEmpty()) {
             summary += " Прежние команды распадутся: " + teamNames(previous) + ".";
         }
-        if (tournament.getStatus() == TournamentStatus.FINISHED) summary += " Изменение затронет завершённый зачёт.";
-        return new Preview(!previous.isEmpty() || tournament.getStatus() == TournamentStatus.FINISHED,
+        if (tournament.isTeamMovement()) summary += " Изменение состава команд может повлиять на командный зачёт.";
+        return new Preview(!previous.isEmpty() || tournament.isTeamMovement(),
                 summary, List.of(tournamentState(tournament), firstPair, secondPair, previous),
                 previous.stream().map(Team::id).collect(Collectors.toUnmodifiableSet()));
     }
@@ -128,20 +140,26 @@ public class TournamentOperationsPlans {
                 teamId == null ? candidate.contains(ownPair) : candidate.id().equals(teamId)).findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("Команда не найдена в этом турнире."));
         return new Preview(true, "Распустить команду «" + team.name() + "» в турнире «" + tournament.getName()
-                + "». Обе пары останутся в турнире.", List.of(tournamentState(tournament), team), team.id());
+                + "». Обе пары останутся в турнире."
+                + (tournament.isTeamMovement() ? " Изменение состава команд может повлиять на командный зачёт." : ""),
+                List.of(tournamentState(tournament), team), team.id());
     }
 
     public Preview withdraw(UUID actor, UUID id, UUID pairId, int number) {
         Tournament tournament = access.require(actor, id, Role.DIRECTOR);
         tournament.checkBoardCanBeWithdrawn();
         PairDto pair = queries.pair(id, pairId);
-        TournamentNode node = nodes.findNode(pair.firstPlayer().id(), id, number).filter(found -> found.round() > 0)
-                .orElseThrow(() -> new ResourceNotFoundException("Сдача не назначена этой паре."));
+        TournamentNode node = nodes.findNode(pair.firstPlayer().id(), id, number)
+                .orElseThrow(() -> new ResourceNotFoundException("Для пары нет назначения или результата на этой сдаче."));
         BoardDto board = boards.findByTournament(id, number).orElseThrow(() -> new BoardNotFoundException(number));
         Optional<BoardEntryDto> result = entries.findByMeeting(node.id(), board.id());
+        if (node.round() == 0 && result.isEmpty()) {
+            throw new ResourceNotFoundException("У пары нет результата на этой сдаче.");
+        }
         String summary = "Сдача " + number + " в турнире «" + tournament.getName() + "», встреча "
                 + pairName(node.ns()) + " против " + pairName(node.ew()) + ". "
-                + (result.isPresent() ? "Результат будет удалён, сдача снята со встречи." : "Сдача будет отложена на доигровку.");
+                + (result.isEmpty() ? "Сдача будет отложена на доигровку."
+                : node.round() == 0 ? "Результат будет удалён." : "Результат будет удалён, сдача снята со встречи.");
         return new Preview(true, summary, List.of(tournamentState(tournament), node, result,
                 nodes.findWithdrawnUnplayedBoards(List.of(node.id()))), new Withdrawal(pair.firstPlayer().id(), result.orElse(null)));
     }
@@ -150,11 +168,12 @@ public class TournamentOperationsPlans {
                                  Integer revision, String enteredResult) {
         Tournament tournament = access.require(actor, id, Role.DIRECTOR);
         tournament.checkHasStarted();
-        boolean scheduled = tournament.isWithMovement();
-        TournamentNode selected = meetingId == null ? null : nodes.findByBoardNumber(id, number).stream()
+        List<TournamentNode> available = meetingId == null ? List.of()
+                : tournament.getStatus() == TournamentStatus.FINISHED ? nodes.findRecordedMeetings(id, number)
+                : nodes.findByBoardNumber(id, number);
+        TournamentNode selected = meetingId == null ? null : available.stream()
                 .filter(node -> meetingId.equals(node.id())).findFirst().orElseThrow(() ->
                         new ResourceNotFoundException("Встреча не найдена на этой сдаче."));
-        if (scheduled && selected == null) throw new DomainValidationException("Выберите meeting_id из расписания.");
         if (selected == null && (nsPair == null || ewPair == null || nsPair.equals(ewPair))) {
             throw new DomainValidationException("Укажите две разные пары NS и EW.");
         }
@@ -173,6 +192,9 @@ public class TournamentOperationsPlans {
         }
         if (tournament.getStatus() == TournamentStatus.FINISHED && previous.isEmpty()) {
             throw new DomainValidationException("После завершения можно исправить уже записанный результат.");
+        }
+        if (related.stream().anyMatch(node -> node.round() > 0 && !matches(node, first, second))) {
+            throw new BoardEntryStateException(BoardEntryStateException.Reason.SCHEDULE_CONFLICT);
         }
         List<TournamentEntryConflictDto> conflicts = related.stream().filter(node -> !matches(node, first, second))
                 .map(node -> new TournamentEntryConflictDto(node.id(), node.ns(), node.ew(),
@@ -244,7 +266,7 @@ public class TournamentOperationsPlans {
         Optional<BoardDto> found = lock ? boards.findByTournamentForUpdate(ref.tournamentId(), ref.boardNumber())
                 : boards.findByTournament(ref.tournamentId(), ref.boardNumber());
         BoardDto board = found.orElseGet(() -> {
-            if (!allowNew || tournament.isWithMovement()) throw new BoardNotFoundException(ref.boardNumber());
+            if (!allowNew) throw new BoardNotFoundException(ref.boardNumber());
             return new BoardDto(null, ref.boardNumber(), null, null);
         });
         return new BoardAccess.Target(board, List.of(tournament));

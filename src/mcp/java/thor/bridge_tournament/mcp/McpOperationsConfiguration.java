@@ -11,7 +11,6 @@ import thor.bridge_tournament.core.port.output.PbnReader;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
-import thor.bridge_tournament.core.port.output.repository.MovementRepository;
 import thor.bridge_tournament.core.port.output.repository.PairRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentNodeRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentSettingsRepository;
@@ -32,15 +31,16 @@ public class McpOperationsConfiguration {
     public TournamentOperationsQueries tournamentOperationsQueries(
             TournamentOperationsAccess access, CurrentTournamentManager current, TournamentService tournaments,
             PairRepository pairs, TournamentTeamRepository teams, TournamentSettingsRepository settings, BoardRepository boards,
-            BoardEntryRepository entries, TournamentNodeRepository nodes, MovementRepository movements, BoardProtocolService protocols) {
-        return new TournamentOperationsQueries(access, current, tournaments, pairs, teams, settings, boards, entries, nodes, movements, protocols);
+            BoardEntryRepository entries, TournamentNodeRepository nodes, BoardProtocolService protocols) {
+        return new TournamentOperationsQueries(access, current, tournaments, pairs, teams, settings, boards, entries, nodes, protocols);
     }
 
     @Bean
     public TournamentOperationsPlans tournamentOperationsPlans(
             TournamentOperationsQueries queries, TournamentOperationsAccess access, CurrentTournamentManager current,
+            TournamentService tournaments,
             BoardAccess boardAccess, BoardRepository boards, BoardEntryRepository entries, TournamentNodeRepository nodes,
             TournamentTeamRepository teams, PbnReader pbn) {
-        return new TournamentOperationsPlans(queries, access, current, boardAccess, boards, entries, nodes, teams, pbn);
+        return new TournamentOperationsPlans(queries, access, current, tournaments, boardAccess, boards, entries, nodes, teams, pbn);
     }
 }
