@@ -34,12 +34,14 @@ public interface TournamentTeamService {
 
     TeamTournamentReportDto getReport(UUID userId, UUID tournamentId, Optional<CountType> scoringOverride);
 
+    TeamTournamentReportDto getReportIfTeamsEnabled(UUID userId, UUID tournamentId, Optional<CountType> scoringOverride);
+
     Map<UUID, TeamBoardProtocolDto> boardProtocols(TournamentDto tournament, TournamentProtocolDto protocol,
                                                    Set<UUID> viewers);
 
     enum Role { PLAYER, DIRECTOR }
 
-    record RegistrationOptions(UUID tournamentId, UUID ownPairId, List<PairDto> pairs) {}
+    record RegistrationOptions(UUID tournamentId, UUID ownPairId, List<PairDto> pairs, boolean teamMovement) {}
 
-    record DissolutionOptions(UUID tournamentId, List<TournamentTeamDto> teams) {}
+    record DissolutionOptions(UUID tournamentId, List<TournamentTeamDto> teams, boolean teamMovement) {}
 }

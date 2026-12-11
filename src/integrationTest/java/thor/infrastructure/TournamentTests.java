@@ -13,7 +13,7 @@ import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.exception.TournamentAccessException;
-import thor.bridge_tournament.core.exception.TournamentModeException;
+import thor.bridge_tournament.core.exception.BoardEntryStateException;
 import thor.bridge_tournament.core.exception.TournamentParticipationException;
 import thor.bridge_tournament.core.exception.TournamentStateException;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
@@ -77,7 +77,7 @@ public class TournamentTests {
         entityManager.flush();
         entityManager.clear();
         Tournament tournament = current.getByTd(td);
-        assertFalse(tournament.isWithMovement());
+        assertFalse(tournament.hasSchedule());
         assertNull(tournament.getBoards());
         assertNull(tournament.getRounds());
         assertEquals(TournamentStatus.STARTED, tournament.getStatus());
@@ -104,9 +104,9 @@ public class TournamentTests {
         for (UUID player : List.of(waiting, single, initiator, partner, extraFirst, extraSecond)) {
             assertEquals(tournamentId, current.getByPlayerId(player).getUuid());
         }
-        assertThrows(TournamentModeException.class, () -> movements.getMovementCard(initiator));
-        assertThrows(TournamentModeException.class, () -> movements.getMovementNextRound(initiator));
-        assertThrows(TournamentModeException.class, () -> movements.getMovementCardByTd(td, initiator));
+        assertTrue(movements.getMovementCard(initiator).isEmpty());
+        assertThrows(BoardEntryStateException.class, () -> movements.getMovementNextRound(initiator));
+        assertTrue(movements.getMovementCardByTd(td, initiator).isEmpty());
         UUID anotherDirector = user("anotherDirector");
         tournaments.addTournamentDirector(td, anotherDirector);
         entityManager.flush();

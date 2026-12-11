@@ -16,15 +16,12 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
-import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentContextDto;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.telegram.handler.CommandHandler;
 
 import java.util.Collection;
-import java.util.Comparator;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -35,15 +32,7 @@ import java.util.stream.Collectors;
 @Component
 @RequiredArgsConstructor(onConstructor_ = @Autowired)
 public class TelegramCommandMenu {
-    private static final List<TelegramCommand> ADMIN_COMMANDS = List.of(TelegramCommand.REGISTER_USER, TelegramCommand.LINK_TG);
-    private static final List<TelegramCommand> COMMAND_ORDER = List.of(TelegramCommand.ADD_TOURNAMENT_ENTRY, TelegramCommand.ADD_ENTRY_OUTSIDE, TelegramCommand.FIX, TelegramCommand.VIEW_BOARD, TelegramCommand.HAND,
-            TelegramCommand.HAND_ID, TelegramCommand.CLEAR_DEAL, TelegramCommand.MINIMAX, TelegramCommand.NEXT_ROUND, TelegramCommand.MOVEMENT_CARD,
-            TelegramCommand.ADD_TOURNAMENT_ENTRY_BY_TD, TelegramCommand.TOURNAMENT_RESULTS, TelegramCommand.HELP,
-            TelegramCommand.SETTINGS, TelegramCommand.TOURNAMENT_SETTINGS, TelegramCommand.TEAM_RESULTS,
-            TelegramCommand.ADD_TEAM, TelegramCommand.LEAVE_TEAM, TelegramCommand.ADD_TEAM_BY_TD, TelegramCommand.REMOVE_TEAM_BY_TD);
-    private static final List<TelegramCommand> DIRECTOR_COMMANDS = List.of(TelegramCommand.ADD_TD, TelegramCommand.ADD_TOURNAMENT_ENTRY_BY_TD, TelegramCommand.ADD_TOURNAMENT_PAIR,
-            TelegramCommand.MOVEMENT_CARD_BY_TD, TelegramCommand.FINISH_TOURNAMENT, TelegramCommand.PRELIMINARY_RESULTS, TelegramCommand.REMOVE_PLAYER, TelegramCommand.START_TOURNAMENT,
-            TelegramCommand.TOURNAMENT_RESULTS);
+    private static final List<TelegramCommand> ADMIN_COMMANDS = List.of(TelegramCommand.REGISTER_USER, TelegramCommand.LINK_TG, TelegramCommand.ADD_MOVEMENT);
     private final UserIdentityService identities;
     private final TelegramAdminAccess admins;
     private final Set<ExternalIdentity> adminUsers = ConcurrentHashMap.newKeySet();
@@ -118,78 +107,20 @@ public class TelegramCommandMenu {
     }
 
     public static List<TelegramCommand> commandNames(UserTournamentContextDto context) {
-        var names = new LinkedHashSet<TelegramCommand>();
-        names.add(TelegramCommand.HELP);
         if (context.userId() == null) {
-            names.add(TelegramCommand.REGISTER);
-            names.add(TelegramCommand.VIEW_BOARD);
-            return List.copyOf(names);
+            return List.of(TelegramCommand.HELP, TelegramCommand.REGISTER, TelegramCommand.BOARDS, TelegramCommand.CURRENT);
         }
-        names.add(TelegramCommand.SETTINGS);
-        names.add(TelegramCommand.VIEW_BOARD);
-        names.add(TelegramCommand.HAND);
-        names.add(TelegramCommand.HAND_ID);
-        names.add(TelegramCommand.CLEAR_DEAL);
-        names.add(TelegramCommand.MINIMAX);
-        TournamentContextDto player = context.playerTournament();
+        List<TelegramCommand> names = new java.util.ArrayList<>();
+        for (TournamentMenu menu : TournamentMenu.values()) {
+            if (!menu.actions(context).isEmpty()) names.add(menu.getCommand());
+        }
         TournamentContextDto director = context.directorTournament();
-        boolean playing = player != null && (player.status() == TournamentStatus.CREATED || player.status() == TournamentStatus.STARTED);
-        boolean directing = director != null && director.status() != TournamentStatus.FINISHED;
-        if (!playing && !directing || player != null && player.status() == TournamentStatus.FINISHED) {
-            names.addAll(List.of(TelegramCommand.JOIN_WITHOUT_PARTNER, TelegramCommand.JOIN, TelegramCommand.CREATE));
+        names.addAll(List.of(TelegramCommand.CURRENT, TelegramCommand.SETTINGS));
+        if (director != null) {
+            names.addAll(List.of(TelegramCommand.TOURNAMENT_SETTINGS, TelegramCommand.ADD_PBN));
         }
-        if (playing || player != null && player.status() == TournamentStatus.PRELIMINARY_RESULTS) {
-            names.add(TelegramCommand.ADD_TOURNAMENT_ENTRY);
-            if (player.withMovement() && player.status() != TournamentStatus.CREATED) names.add(TelegramCommand.ADD_ENTRY_OUTSIDE);
-            names.add(TelegramCommand.FIX);
-            if (playing && player.withMovement()) {
-                names.addAll(List.of(TelegramCommand.NEXT_ROUND, TelegramCommand.MOVEMENT_CARD));
-            }
-        }
-        if (player != null && (player.status() == TournamentStatus.CREATED || !player.withMovement()
-                && (player.status() == TournamentStatus.STARTED || player.status() == TournamentStatus.PRELIMINARY_RESULTS))) {
-            names.add(TelegramCommand.LEAVE);
-        }
-        if (directing) {
-            names.addAll(DIRECTOR_COMMANDS);
-        } else if (director != null) {
-            names.add(TelegramCommand.ADD_TOURNAMENT_ENTRY_BY_TD);
-        }
-        if (resultsAvailable(player) || resultsAvailable(director)) {
-            names.add(TelegramCommand.TOURNAMENT_RESULTS);
-        }
-        if (director != null && (director.status() == TournamentStatus.STARTED
-                || director.status() == TournamentStatus.PRELIMINARY_RESULTS)) {
-            names.add(TelegramCommand.REMOVE_ENTRY);
-        }
-        if (director != null && director.withMovement() && director.status() == TournamentStatus.STARTED) {
-            names.add(TelegramCommand.CANCEL_TOURNAMENT_START);
-        }
-        if (director != null) names.addAll(List.of(TelegramCommand.ADD_PBN, TelegramCommand.TOURNAMENT_SETTINGS));
-        if (player != null && player.supportsTeams()) {
-            if (player.canChangeTeams() && player.hasPair() && player.status() != TournamentStatus.FINISHED) {
-                names.addAll(List.of(TelegramCommand.ADD_TEAM, TelegramCommand.LEAVE_TEAM));
-            }
-            if (resultsAvailable(player)) {
-                names.add(TelegramCommand.TEAM_RESULTS);
-            }
-        }
-        if (director != null && director.supportsTeams()) {
-            names.add(TelegramCommand.TEAM_RESULTS);
-            if (director.canChangeTeams()) {
-                names.add(TelegramCommand.ADD_TEAM_BY_TD);
-                if (directing) names.add(TelegramCommand.REMOVE_TEAM_BY_TD);
-            }
-        }
-        return names.stream().sorted(Comparator.comparingInt(name -> {
-            int index = COMMAND_ORDER.indexOf(name);
-            return index < 0 ? COMMAND_ORDER.size() : index;
-        })).toList();
-    }
-
-    private static boolean resultsAvailable(TournamentContextDto tournament) {
-        return tournament != null && (tournament.status() == TournamentStatus.PRELIMINARY_RESULTS
-                || tournament.status() == TournamentStatus.FINISHED);
+        names.add(TelegramCommand.HELP);
+        return List.copyOf(names);
     }
 
     private record MenuTarget(long chatId, long userId, boolean privateChat) {

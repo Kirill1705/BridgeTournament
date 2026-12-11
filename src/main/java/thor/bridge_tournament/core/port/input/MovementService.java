@@ -36,4 +36,10 @@ public interface MovementService {
     }
 
     void addMovement(MovementDto movementDto);
+
+    default void addMovementTemplate(UUID authorId, String description, MovementDto movementDto) {
+        addMovementTemplate(authorId, null, description, movementDto);
+    }
+
+    void addMovementTemplate(UUID authorId, String authorLabel, String description, MovementDto movementDto);
 }

@@ -69,7 +69,6 @@ public class BoardDealServiceImpl implements BoardDealService {
         checkHandInput(boardNumber, direction);
         Tournament tournament = handTournament(userId, tournamentId, false);
         Optional<BoardDto> board = boards.findByTournament(tournamentId, boardNumber);
-        if (board.isEmpty() && tournament.isWithMovement()) throw new BoardNotFoundException(boardNumber);
         String previousHand = board.map(BoardDto::deal).map(deal -> deal.hands().get(direction.name())).orElse(null);
         checkHandOverwriteAllowed(tournament, previousHand != null);
         return previousHand;
@@ -94,10 +93,8 @@ public class BoardDealServiceImpl implements BoardDealService {
         Hand hand = Hand.fromPbn(value == null ? null : value.strip());
         return transactions.executeTransactional(() -> {
             Tournament tournament = handTournament(userId, tournamentId, true);
-            BoardDto board = boards.findByTournamentForUpdate(tournamentId, boardNumber).orElseGet(() -> {
-                if (tournament.isWithMovement()) throw new BoardNotFoundException(boardNumber);
-                return addBoard(tournamentId, boardNumber);
-            });
+            BoardDto board = boards.findByTournamentForUpdate(tournamentId, boardNumber)
+                    .orElseGet(() -> addBoard(tournamentId, boardNumber));
             return saveHand(userId, tournamentId, board, List.of(tournament), direction, hand, confirmedPreviousHand, null);
         });
     }
@@ -282,11 +279,9 @@ public class BoardDealServiceImpl implements BoardDealService {
                     .getByIdForUpdate(current.getByTd(tdId).getUuid()));
             tournament.checkDirector(tdId);
             var tournamentBoards = new ArrayList<>(boards.getBoardsForTournament(tournament.getUuid()));
-            if (!tournament.isWithMovement()) {
-                Set<Integer> numbers = tournamentBoards.stream().map(BoardDto::number).collect(Collectors.toSet());
-                for (int number : deals.keySet()) {
-                    if (!numbers.contains(number)) tournamentBoards.add(addBoard(tournament.getUuid(), number));
-                }
+            Set<Integer> numbers = tournamentBoards.stream().map(BoardDto::number).collect(Collectors.toSet());
+            for (int number : deals.keySet()) {
+                if (!numbers.contains(number)) tournamentBoards.add(addBoard(tournament.getUuid(), number));
             }
             var updates = new HashMap<Integer, BoardDetailsDto>();
             for (BoardDto board : tournamentBoards) {

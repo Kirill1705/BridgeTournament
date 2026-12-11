@@ -103,6 +103,7 @@ public class BoardProtocolServiceTests {
         assertEquals(board, service.getById(director, board.id()).board());
         assertEquals(board, service.getById(null, board.id()).board());
         assertThrows(TournamentNotFoundException.class, () -> service.getByNumber(director, board.number()));
+        assertEquals(board, service.getByNumberWithDirectorFallback(director, board.number()).board());
         verifyNoInteractions(nodes);
     }
 

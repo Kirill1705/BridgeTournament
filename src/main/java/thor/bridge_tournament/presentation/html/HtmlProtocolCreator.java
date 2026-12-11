@@ -330,8 +330,8 @@ public class HtmlProtocolCreator {
         information.appendElement("h2").text(title);
         Element metadata = information.appendElement("dl");
         addMetadata(metadata, "Состояние", tournament.status().getDisplayName());
-        addMetadata(metadata, "Движение", tournament.withMovement() ? "С движением" : "Без движения");
         addMetadata(metadata, "Подсчёт", countType.equals("MP") ? "MP (%)" : countType);
+        addMetadata(metadata, "Расписание", tournament.hasSchedule() ? "Запланировано" : "Пусто");
         if (tournament.boards() != null) {
             addMetadata(metadata, "Сдач", tournament.boards().toString());
         }

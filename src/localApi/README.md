@@ -63,7 +63,7 @@ curl -u judge http://127.0.0.1:8081/api/me
 | Метод и путь | Операция |
 |---|---|
 | `GET /tournaments` | Турниры, созданные за последний час |
-| `POST /tournaments` | Создать турнир. Поля `name`, `countType` (IMP или MP), `withMovement`, при необходимости `boards` и `rounds` |
+| `POST /tournaments` | Создать турнир. Поля `name` и `countType` (IMP или MP) |
 | `GET {current}` | Получить текущий турнир игрока и турнир судьи |
 | `GET /tournaments/{id}/registration-players` | Получить участников, доступных при записи |
 | `POST /tournaments/{id}/registrations` | Записаться. `partnerId` можно опустить |

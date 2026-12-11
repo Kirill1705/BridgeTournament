@@ -8,9 +8,8 @@ import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementNextRoundInfo;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentTeamDto;
-import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
+import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
-import thor.bridge_tournament.core.port.dto.tournament.TeamTournamentStartDto;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.port.dto.tournament_result.PairTournamentResultDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TeamTournamentReportDto;
@@ -24,6 +23,9 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 
 public final class TournamentMessages {
+    public static final int MENU_BUTTON_LENGTH = 28;
+    public static final String TEAM_MOVEMENT_CHANGE_WARNING = "Командное движение уже запланировано. Изменение состава может повлиять на командный зачёт, в том числе по сыгранным сдачам.\n\n";
+    private static final String PAIR_COUNT_LABEL = "Пары: ";
     private TournamentMessages() {}
 
     public static String user(UserDto user) {
@@ -73,17 +75,36 @@ public final class TournamentMessages {
     }
 
     public static void players(TelegramClient client, long chatId, TournamentPlayers players) throws TelegramApiException {
-        var lines = new ArrayList<String>();
-        addPlayerLines(lines, players);
+        List<String> lines = new ArrayList<>();
+        lines.add("Участники турнира: " + (players.pairs().size() * 2 + players.playersWithOutPair().size()));
+        lines.add("");
+        addPairLines(lines, players, false);
+        lines.add("");
+        addTeamLines(lines, players.teams(), false);
         sendLines(client, chatId, lines);
     }
 
-    private static void addPlayerLines(List<String> lines, TournamentPlayers players) {
-        lines.add("Участники турнира: " + (players.pairs().size() * 2 + players.playersWithOutPair().size()));
-        lines.add("\nПары: " + players.pairs().size());
-        players.pairs().stream().map(pair -> "• " + user(pair.firstPlayer()) + " — " + user(pair.secondPlayer()))
-                .sorted(String.CASE_INSENSITIVE_ORDER).forEach(lines::add);
-        if (players.pairs().isEmpty()) {
+    public static void pairs(TelegramClient client, long chatId, TournamentPlayers players) throws TelegramApiException {
+        List<String> lines = new ArrayList<>();
+        addPairLines(lines, players, true);
+        sendLines(client, chatId, lines);
+    }
+
+    public static void teams(TelegramClient client, long chatId, List<TournamentTeamDto> teams) throws TelegramApiException {
+        List<String> lines = new ArrayList<>();
+        addTeamLines(lines, teams, true);
+        if (teams.isEmpty()) lines.add("Команды ещё не добавлены.");
+        sendLines(client, chatId, lines);
+    }
+
+    private static void addPairLines(List<String> lines, TournamentPlayers players, boolean numbered) {
+        lines.add(PAIR_COUNT_LABEL + players.pairs().size());
+        List<String> pairs = players.pairs().stream().map(TournamentMessages::pairNames).sorted(String.CASE_INSENSITIVE_ORDER).toList();
+        int index = 1;
+        for (String pair : pairs) {
+            lines.add((numbered ? index++ + ") " : "• ") + pair);
+        }
+        if (pairs.isEmpty()) {
             lines.add("Пары ещё не добавлены.");
         }
         lines.add("\nБез пары: " + players.playersWithOutPair().size());
@@ -91,45 +112,31 @@ public final class TournamentMessages {
         if (players.playersWithOutPair().isEmpty()) {
             lines.add("Игроков без пары нет.");
         }
-        lines.add("\nКоманды: " + players.teams().size());
-        for (TournamentTeamDto team : players.teams()) {
-            lines.add("• " + team.name());
+    }
+
+    private static void addTeamLines(List<String> lines, List<TournamentTeamDto> teams, boolean numbered) {
+        lines.add("Команды: " + teams.size());
+        int index = 1;
+        for (TournamentTeamDto team : teams) {
+            lines.add((numbered ? index++ + ") " : "• ") + team.name());
             if (team.firstPair() != null) {
-                lines.add("  " + user(team.firstPair().firstPlayer()) + " — " + user(team.firstPair().secondPlayer()));
+                lines.add("  " + pairNames(team.firstPair()));
             }
             if (team.secondPair() != null) {
-                lines.add("  " + user(team.secondPair().firstPlayer()) + " — " + user(team.secondPair().secondPlayer()));
+                lines.add("  " + pairNames(team.secondPair()));
             }
         }
     }
 
-    public static void current(TelegramClient client, long chatId, CurrentTournamentsDto current) throws TelegramApiException {
-        var lines = new ArrayList<String>();
-        CurrentTournamentsDto.TournamentDetails player = current.playerTournament();
-        CurrentTournamentsDto.TournamentDetails director = current.directorTournament();
-        if (player != null && director != null && player.tournament().id().equals(director.tournament().id())) {
-            addCurrentTournament(lines, "Вы игрок и судья", player);
-        } else {
-            addCurrentTournament(lines, "Вы игрок", player);
-            lines.add("");
-            addCurrentTournament(lines, "Вы судья", director);
-        }
-        sendLines(client, chatId, lines);
+    private static String pairNames(PairDto pair) {
+        return user(pair.firstPlayer()) + " — " + user(pair.secondPlayer());
     }
 
-    private static void addCurrentTournament(List<String> lines, String role, CurrentTournamentsDto.TournamentDetails details) {
-        lines.add(role);
-        if (details == null) {
-            lines.add("Текущего турнира нет.");
-            return;
-        }
-        TournamentDto tournament = details.tournament();
-        lines.add("Турнир: " + (tournament.name() == null ? "Без названия" : shorten(tournament.name(), 200)));
-        lines.add("ID: " + tournament.id());
-        lines.add("Состояние: " + tournament.status().getDisplayName());
-        lines.add("Подсчёт: " + CountType.valueOf(tournament.countType()).getFormatStandardName()
-                + "; " + (tournament.withMovement() ? "с движением" : "без движения"));
-        addPlayerLines(lines, details.players());
+    public static String currentSummary(TournamentDto tournament, int pairCount) {
+        return "Турнир: " + (tournament.name() == null || tournament.name().isBlank() ? "Без названия" : shorten(tournament.name(), 200))
+                + "\nСостояние: " + tournament.status().getDisplayName()
+                + "\nПодсчёт: " + CountType.valueOf(tournament.countType()).getFormatStandardName()
+                + "\n" + PAIR_COUNT_LABEL + pairCount;
     }
 
     public static void results(TelegramClient client, long chatId, List<PairTournamentResultDto> results) throws TelegramApiException {
@@ -193,33 +200,13 @@ public final class TournamentMessages {
         }
         lines.add("Осталось записать: " + boardNumbers(next.dealsNotPlayed()));
         if (!next.dealsNotPlayed().isEmpty()) {
-            lines.add("\nДля ввода результата сдачи используйте /addtournamententry.");
+            lines.add("\nДля ввода результата сдачи используйте /boards → «Ввести результат».");
         }
         sendLines(client, chatId, lines);
     }
 
     public static String movementTableLabel(PairMovementEntryDto meeting) {
         return "Тур " + meeting.round() + ", стол " + (meeting.table() + 1);
-    }
-
-    public static void teamMovementStarted(TelegramClient client, long chatId, TeamTournamentStartDto started) throws TelegramApiException {
-        List<String> lines = new ArrayList<>();
-        lines.add("Командный турнир начат.");
-        if (started.unassignedPairs() > 0 || started.unpairedPlayers() > 0) {
-            lines.add("Вне расписания — пар без команды: " + started.unassignedPairs() + ", игроков без пары: " + started.unpairedPlayers() + ".");
-        }
-        lines.add("\nРаскладка одного комплекта для каждого тура. В строке указаны первые сдачи за столами.");
-        lines.add("После сигнала передайте коробку следующему активному столу по возрастанию номеров. "
-                + "Последний стол передаёт на первый. Если есть резерв, последний стол кладёт сдачу в конец очереди, "
-                + "а первый берёт из её начала. Стол без сдачи ждёт следующего шага. "
-                + "После указанного числа шагов тур окончен.");
-        for (TeamTournamentStartDto.RelayRound round : started.relay()) {
-            String placement = round.tables().stream().map(table -> "стол " + table.number() + " — "
-                    + (table.firstBoard() == null ? "ждёт" : "сдача " + table.firstBoard())).collect(Collectors.joining(", "));
-            String reserve = round.reserve().isEmpty() ? "" : ". Очередь резерва — " + boardNumbers(round.reserve());
-            lines.add("\nТур " + round.round() + ", шагов " + round.steps() + ". " + placement + reserve + ".");
-        }
-        sendLines(client, chatId, lines);
     }
 
     private static void addMovementLines(List<String> lines, PairMovementEntryDto meeting) {
@@ -237,7 +224,7 @@ public final class TournamentMessages {
         return boards.isEmpty() ? "нет" : boards.stream().sorted().distinct().map(String::valueOf).collect(Collectors.joining(", "));
     }
 
-    private static void sendLines(TelegramClient client, long chatId, List<String> lines) throws TelegramApiException {
+    public static void sendLines(TelegramClient client, long chatId, List<String> lines) throws TelegramApiException {
         var message = new StringBuilder();
         for (String line : lines) {
             if (message.length() + line.length() + 1 > 4000) {

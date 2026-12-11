@@ -10,11 +10,13 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentChoiceDto;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
+import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Objects;
 import java.util.UUID;
 
 public class TournamentChoiceInput {
@@ -31,13 +33,17 @@ public class TournamentChoiceInput {
 
     public void sendPrompt(TelegramClient client) throws TelegramApiException {
         List<InlineKeyboardRow> rows = buttons.entrySet().stream().map(entry -> {
-            TournamentChoiceDto choice = entry.getValue();
-            String role = choice.director() ? "Судья" : "Игрок";
             return new InlineKeyboardRow(InlineKeyboardButton.builder()
-                    .text(role + " — " + choice.name()).callbackData(entry.getKey()).build());
+                    .text(TournamentMessages.shorten(label(entry.getValue()), TournamentMessages.MENU_BUTTON_LENGTH)).callbackData(entry.getKey()).build());
         }).toList();
-        client.execute(SendMessage.builder().chatId(chatId).text("Выберите турнир. Отмена: /cancel.")
+        String names = buttons.values().stream().map(choice -> TournamentMessages.shorten(label(choice), 200))
+                .collect(java.util.stream.Collectors.joining("\n"));
+        client.execute(SendMessage.builder().chatId(chatId).text("Выберите турнир. Отмена: /cancel.\n" + names)
                 .replyMarkup(InlineKeyboardMarkup.builder().keyboard(rows).build()).build());
+    }
+
+    private String label(TournamentChoiceDto choice) {
+        return (choice.director() ? "Судья" : "Игрок") + " — " + Objects.toString(choice.name(), "Без названия");
     }
 
     public Optional<TournamentChoiceDto> handle(Update update, TelegramClient client) throws TelegramApiException {

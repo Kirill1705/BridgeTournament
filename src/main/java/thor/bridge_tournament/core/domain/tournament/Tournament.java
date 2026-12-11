@@ -30,9 +30,10 @@ public class Tournament {
 
     private TournamentStatus status = TournamentStatus.CREATED;
 
-    private final boolean withMovement;
+    @Getter(lombok.AccessLevel.NONE)
+    private final boolean hasSchedule;
 
-    private boolean teamMovement;
+    private final boolean teamMovement;
 
     public Tournament(UUID ownerId, Integer boards, Integer rounds, String name, UUID uuid, Set<UUID> tds,
                       CountType countType, TournamentStatus status, boolean withMovement) {
@@ -55,7 +56,8 @@ public class Tournament {
         this.boards = boards;
         this.countType = countType;
         this.name = name;
-        this.withMovement = withMovement;
+        this.hasSchedule = withMovement;
+        this.teamMovement = false;
         tds.add(ownerId);
     }
 
@@ -63,16 +65,9 @@ public class Tournament {
         changeStatus(TournamentStatus.STARTED, Operation.START);
     }
 
-    public void startTeamMovement() {
-        checkWithMovement();
-        start();
-        teamMovement = true;
-    }
-
     public void cancelStart() {
         checkWithMovement();
         changeStatus(TournamentStatus.CREATED, Operation.CANCEL_START);
-        teamMovement = false;
     }
 
     public void setPreliminaryResultsStatus() {
@@ -120,7 +115,7 @@ public class Tournament {
     }
 
     public void checkPlayerCanLeave() {
-        if (status != TournamentStatus.CREATED && !(!withMovement
+        if (status != TournamentStatus.CREATED && !(!hasSchedule
                 && (status == TournamentStatus.STARTED || status == TournamentStatus.PRELIMINARY_RESULTS))) {
             throw invalidState(Operation.LEAVE);
         }
@@ -138,8 +133,12 @@ public class Tournament {
         }
     }
 
+    public boolean hasSchedule() {
+        return hasSchedule;
+    }
+
     public void checkWithMovement() {
-        if (!withMovement) {
+        if (!hasSchedule) {
             throw new TournamentModeException(uuid, TournamentModeException.Requirement.MOVEMENT);
         }
     }
@@ -194,7 +193,7 @@ public class Tournament {
     }
 
     public List<Integer> getPossibleRoundsQuantity() {
-        checkWithMovement();
+        if (boards == null) throw new TournamentModeException(uuid, TournamentModeException.Requirement.MOVEMENT);
         List<Integer> result = new ArrayList<>();
         if (rounds != null) {
             result.add(rounds);
@@ -215,7 +214,7 @@ public class Tournament {
     }
 
     public List<Board> generateBoards(Set<Integer> usedBoardNumbers) {
-        checkWithMovement();
+        if (boards == null) throw new TournamentModeException(uuid, TournamentModeException.Requirement.MOVEMENT);
         List<Board> boardList = new ArrayList<>();
         for (int i = 1; i <= boards; i++) {
             if (!usedBoardNumbers.contains(i)) {

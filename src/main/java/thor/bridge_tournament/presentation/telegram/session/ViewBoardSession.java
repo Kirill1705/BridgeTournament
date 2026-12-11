@@ -6,6 +6,7 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentChoiceDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
 import thor.bridge_tournament.core.port.input.BoardProtocolService;
+import thor.bridge_tournament.presentation.telegram.BoardLookupMode;
 import thor.bridge_tournament.presentation.telegram.BoardResultMessages;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 
@@ -24,13 +25,14 @@ public class ViewBoardSession implements UserSession {
     private int boardId;
     private boolean finished;
 
-    public ViewBoardSession(BoardProtocolService protocols, BoardResultMessages messages, UUID userId, Update update) {
+    public ViewBoardSession(BoardProtocolService protocols, BoardResultMessages messages, UUID userId, Update update,
+                            BoardLookupMode mode) {
         this.protocols = protocols;
         this.messages = messages;
         this.userId = userId;
         this.telegramUserId = TelegramUtils.getUser(update).getId();
         this.chatId = TelegramUtils.getChatId(update);
-        this.boardInput = new BoardSelectionInput(chatId);
+        this.boardInput = new BoardSelectionInput(null, chatId, mode);
     }
 
     public void sendBoardPrompt(TelegramClient client) throws TelegramApiException {
@@ -50,7 +52,7 @@ public class ViewBoardSession implements UserSession {
             Optional<BoardSelectionInput.Selection> input = boardInput.handle(update, client);
             if (input.isEmpty()) return false;
             BoardSelectionInput.Selection selected = input.get();
-            if (!selected.byId()) return sendProtocol(client, protocols.getByNumber(userId, selected.value()));
+            if (!selected.byId()) return sendProtocol(client, protocols.getByNumberWithDirectorFallback(userId, selected.value()));
             boardId = selected.value();
             List<TournamentChoiceDto> choices = protocols.getTournamentChoices(userId, boardId);
             if (choices.isEmpty()) return sendProtocol(client, protocols.getById(userId, boardId));

@@ -27,6 +27,6 @@ public class FixEntryHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Исправить последний результат";
+        return "Исправить результат";
     }
 }

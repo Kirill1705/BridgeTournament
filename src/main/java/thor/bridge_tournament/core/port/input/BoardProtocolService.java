@@ -14,4 +14,6 @@ public interface BoardProtocolService {
     List<TournamentChoiceDto> getTournamentChoices(UUID userId, int boardId);
 
     TournamentProtocolDto getByNumber(UUID userId, int boardNumber);
+
+    TournamentProtocolDto getByNumberWithDirectorFallback(UUID userId, int boardNumber);
 }

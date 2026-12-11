@@ -68,6 +68,7 @@ public class TeamDissolutionSession implements UserSession {
     }
 
     private void prompt(TelegramClient client) throws TelegramApiException {
-        buttons.sendInfo(client, chatId, "Выберите команду, которую нужно распустить.", options.teams());
+        String warning = options.teamMovement() ? TournamentMessages.TEAM_MOVEMENT_CHANGE_WARNING : "";
+        buttons.sendInfo(client, chatId, warning + "Выберите команду, которую нужно распустить.", options.teams(), true);
     }
 }

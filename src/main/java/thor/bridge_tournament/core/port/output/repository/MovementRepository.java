@@ -2,13 +2,19 @@ package thor.bridge_tournament.core.port.output.repository;
 
 import thor.bridge_tournament.core.domain.tournament.MovementType;
 import thor.bridge_tournament.core.port.dto.movement.MovementDto;
+import thor.bridge_tournament.core.port.dto.movement.MovementTemplateDto;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 public interface MovementRepository {
     Optional<MovementDto> find(MovementType type, int pairsCount, List<Integer> roundsQuantities);
+
+    void saveTemplate(MovementTemplateDto template);
+
+    List<MovementTemplateDto> findTemplates(Set<UUID> authors, int boardCount, int pairSlots, int teamPairSlots);
 
     void save(MovementDto movementDto);
 

@@ -6,6 +6,7 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.board.BoardHandContextDto;
 import thor.bridge_tournament.core.port.dto.board.BoardHandResultDto;
 import thor.bridge_tournament.core.port.input.BoardDealService;
+import thor.bridge_tournament.presentation.telegram.BoardLookupMode;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 
@@ -21,13 +22,14 @@ public class RestoreHandSession implements UserSession {
     private final BoardSelectionInput boardInput;
     private boolean finished;
 
-    public RestoreHandSession(BoardDealService service, UUID userId, BoardHandContextDto context, Update update) {
+    public RestoreHandSession(BoardDealService service, UUID userId, BoardHandContextDto context, Update update,
+                            BoardLookupMode mode) {
         this.service = service;
         this.userId = userId;
         this.tournamentId = context.tournamentId();
         this.telegramUserId = TelegramUtils.getUser(update).getId();
         this.chatId = TelegramUtils.getChatId(update);
-        this.boardInput = new BoardSelectionInput(context, chatId, true);
+        this.boardInput = new BoardSelectionInput(context, chatId, mode);
     }
 
     public void sendBoardPrompt(TelegramClient client) throws TelegramApiException {

@@ -36,6 +36,6 @@ public class GetMovementCardByTdHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Карточка движения игрока";
+        return "Карточка пары";
     }
 }

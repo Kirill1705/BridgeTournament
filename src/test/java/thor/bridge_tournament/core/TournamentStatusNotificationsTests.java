@@ -51,7 +51,7 @@ public class TournamentStatusNotificationsTests {
         ArgumentCaptor<String> text = org.mockito.ArgumentCaptor.forClass(String.class);
         verify(sender).sendMessage(eq(List.of(enabled, defaultUser)), text.capture());
         switch (status) {
-            case STARTED -> assertTrue(text.getValue().contains("/addtournamententry"));
+            case STARTED -> assertTrue(text.getValue().contains("/boards"));
             case PRELIMINARY_RESULTS -> {
                 assertTrue(text.getValue().contains("/tournamentresults"));
             }

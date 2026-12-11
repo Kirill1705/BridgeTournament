@@ -32,6 +32,6 @@ public class SetPreliminaryResultsStatusHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Предварительные результаты";
+        return "Опубликовать рез-ты";
     }
 }

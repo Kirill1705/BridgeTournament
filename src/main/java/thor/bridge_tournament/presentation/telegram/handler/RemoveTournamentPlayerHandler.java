@@ -31,6 +31,6 @@ public class RemoveTournamentPlayerHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Удалить игрока или пару";
+        return "Удалить игрока";
     }
 }

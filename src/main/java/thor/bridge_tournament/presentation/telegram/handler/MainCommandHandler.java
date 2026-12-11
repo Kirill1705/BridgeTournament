@@ -16,6 +16,8 @@ import thor.bridge_tournament.presentation.telegram.TelegramCommandLog;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.CommandSuggestions;
 import thor.bridge_tournament.presentation.telegram.TelegramCommand;
+import thor.bridge_tournament.presentation.telegram.TournamentMenu;
+import thor.bridge_tournament.presentation.telegram.handler.TournamentCommandMenus.MenuAction;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
@@ -30,7 +32,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class MainCommandHandler {
     private static final Set<TelegramCommand> PUBLIC_COMMANDS = Set.of(TelegramCommand.START, TelegramCommand.HELP,
-            TelegramCommand.REGISTER, TelegramCommand.CANCEL, TelegramCommand.VIEW_BOARD);
+            TelegramCommand.REGISTER, TelegramCommand.CANCEL, TelegramCommand.BOARDS, TelegramCommand.CURRENT);
     @Getter
     private final List<CommandHandler> handlers;
     private final UserIdentityService identityService;
@@ -40,13 +42,40 @@ public class MainCommandHandler {
 
     public List<String> suggestCommands(String command) {
         return CommandSuggestions.find(command, handlers.stream().filter(handler -> !(handler instanceof AdminCommandHandler))
-                .map(CommandHandler::getCommand).map(TelegramCommand::getName).toList());
+                .map(CommandHandler::getCommand)
+                .filter(name -> name != TelegramCommand.ADD_MY_MOVEMENT && !TournamentMenu.isSubcommand(name))
+                .map(TelegramCommand::getName).toList());
     }
 
     public boolean isAddressedToThisBot(String command) {
         String name = command.strip().split("\\s+", 2)[0];
         int at = name.indexOf('@');
         return at < 0 || name.substring(at + 1).equalsIgnoreCase(botUsername);
+    }
+
+    public Optional<MenuAction> findMenuAction(Update update) {
+        if (!TournamentCommandMenus.isMenuCallback(update)) return Optional.empty();
+        for (CommandHandler handler : handlers) {
+            if (handler instanceof TournamentCommandMenus.MenuHandler menu) {
+                Optional<MenuAction> action = menu.findMenuAction(update);
+                if (action.isPresent()) return action;
+            }
+        }
+        return Optional.empty();
+    }
+
+    public Optional<UserSession> handleMenuAction(Update update, TelegramClient client, MenuAction action) throws TelegramApiException {
+        String command = action.command().getName();
+        UUID userId = action.userId();
+        TelegramCommandLog.write(update, userId, command, "received", null);
+        try {
+            Optional<UserSession> session = action.action().open(client);
+            TelegramCommandLog.write(update, userId, command, session.isPresent() ? "dialog_started" : "handled", null);
+            return session.map(value -> new AuditedSession(command, userId, value));
+        } catch (RuntimeException | TelegramApiException error) {
+            TelegramCommandLog.write(update, userId, command, TelegramCommandLog.failureOutcome(error), error);
+            throw error;
+        }
     }
 
     public Optional<UserSession> handle(Update update, TelegramClient telegramClient, String command) throws CommandNotFoundException, TelegramApiException {
@@ -58,10 +87,11 @@ public class MainCommandHandler {
         UUID userId = null;
         try {
             for (CommandHandler handler: handlers) {
-                if (handler.canHandle(name)) {
-                    boolean publicCommand = PUBLIC_COMMANDS.contains(handler.getCommand());
-                    if (!(handler instanceof AdminCommandHandler) && (!publicCommand || handler.getCommand() == TelegramCommand.VIEW_BOARD
-                            || TelegramUtils.getUser(update).getUserName() != null)) {
+                if (handler.canHandle(name) && !TournamentMenu.isSubcommand(handler.getCommand())) {
+                    TelegramCommand matched = handler.getCommand();
+                    boolean publicCommand = PUBLIC_COMMANDS.contains(matched);
+                    if (!(handler instanceof AdminCommandHandler) && (!publicCommand || matched == TelegramCommand.BOARDS
+                            || matched == TelegramCommand.CURRENT || TelegramUtils.getUser(update).getUserName() != null)) {
                         User sender = TelegramUtils.getUser(update);
                         Optional<UUID> resolvedId = identityService.resolve(
                                 new ExternalIdentity(IdentityProvider.TELEGRAM, sender.getId().toString()), sender.getUserName());

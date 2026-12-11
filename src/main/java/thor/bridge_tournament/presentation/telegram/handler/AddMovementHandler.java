@@ -1,50 +1,44 @@
 package thor.bridge_tournament.presentation.telegram.handler;
 
-import lombok.AllArgsConstructor;
 import lombok.Getter;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
-import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
-import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
+import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.input.MovementService;
+import thor.bridge_tournament.presentation.telegram.TelegramAdminAccess;
+import thor.bridge_tournament.presentation.telegram.TelegramCommand;
 import thor.bridge_tournament.presentation.telegram.TelegramFileUtils;
+import thor.bridge_tournament.presentation.telegram.TelegramUtils;
+import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 import thor.bridge_tournament.presentation.telegram.session.AddMovementSession;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
-import thor.bridge_tournament.presentation.telegram.TelegramCommand;
-
-import java.util.Optional;
-import java.util.UUID;
 
 @Component
-@RequiredArgsConstructor
-public class AddMovementHandler implements CommandHandler {
+public class AddMovementHandler extends AdminCommandHandler {
     @Getter
     private final TelegramCommand command = TelegramCommand.ADD_MOVEMENT;
-
     private final TelegramFileUtils fileUtils;
-    private final MovementService movementService;
+    private final MovementService movements;
+
+    public AddMovementHandler(TelegramAdminAccess admins, TelegramFileUtils fileUtils, MovementService movements) {
+        super(admins);
+        this.fileUtils = fileUtils;
+        this.movements = movements;
+    }
 
     @Override
-    public Optional<UserSession> handle(Update update, TelegramClient telegramClient, UUID userId) {
-        long chatId = update.getMessage().getChatId();
-        SendMessage message = SendMessage.builder()
-                .chatId(chatId)
-                .text("Отправьте JSON файл с движением")
-                .build();
-        try {
-            telegramClient.execute(message);
-        } catch (TelegramApiException e) {
-            throw new RuntimeException(e);
-        }
-
-        AddMovementSession session = new AddMovementSession(movementService, fileUtils);
-        return Optional.of(session);
+    protected UserSession createSession(Update update, TelegramClient client) {
+        User actor = TelegramUtils.getUser(update);
+        String first = actor.getFirstName() == null ? "" : actor.getFirstName();
+        String last = actor.getLastName() == null ? "" : actor.getLastName();
+        String name = (first + " " + last).replaceAll("[\\p{Cntrl}]+", " ").strip();
+        String author = name.isEmpty() ? "Администратор" : TournamentMessages.shorten(name, 100);
+        return AddMovementSession.open(movements, fileUtils, null, author, update, client);
     }
 
     @Override
     public String getDescription() {
-        return "Добавить движение из JSON";
+        return "Добавить общий шаблон движения";
     }
 }

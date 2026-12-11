@@ -28,7 +28,12 @@ public class TournamentRepositoryImpl implements TournamentRepository {
     @Override
     @Transactional
     public UUID save(TournamentDto tournamentDto) {
-        return repository.save(mapper.toJpa(tournamentDto)).getId();
+        if (tournamentDto.id() == null) {
+            return repository.save(mapper.toJpa(tournamentDto)).getId();
+        }
+        TournamentEntity tournament = findTournament(tournamentDto.id());
+        mapper.update(tournamentDto, tournament);
+        return tournament.getId();
     }
 
     @Override

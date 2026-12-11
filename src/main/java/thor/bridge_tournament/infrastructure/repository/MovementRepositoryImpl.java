@@ -4,6 +4,8 @@ import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Repository;
 import thor.bridge_tournament.core.domain.tournament.MovementType;
 import thor.bridge_tournament.core.port.dto.movement.MovementDto;
+import thor.bridge_tournament.core.port.dto.movement.MovementTemplateDto;
+import thor.bridge_tournament.infrastructure.jpa.MovementEntity;
 import thor.bridge_tournament.core.port.output.repository.MovementRepository;
 import thor.bridge_tournament.infrastructure.jpa.MovementEntity;
 import thor.bridge_tournament.infrastructure.jpa.repository.MovementJpaRepository;
@@ -12,6 +14,7 @@ import thor.bridge_tournament.infrastructure.mapping.MovementMapper;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Repository
@@ -26,13 +29,30 @@ public class MovementRepositoryImpl implements MovementRepository {
     }
 
     @Override
+    public void saveTemplate(MovementTemplateDto template) {
+        MovementEntity entity = MovementMapper.toEntity(template.movement());
+        entity.setAuthorId(template.authorId());
+        entity.setAuthorLabel(template.authorLabel());
+        entity.setDescription(template.description());
+        repository.save(entity);
+    }
+
+    @Override
+    public List<MovementTemplateDto> findTemplates(Set<UUID> authors, int boardCount, int pairSlots, int teamPairSlots) {
+        return repository.findTemplates(authors, boardCount, pairSlots, teamPairSlots).stream()
+                .map(entity -> new MovementTemplateDto(entity.getId(), entity.getAuthorId(), entity.getAuthorLabel(), entity.getDescription(),
+                        MovementMapper.toDto(entity))).toList();
+    }
+
+    @Override
     public void save(MovementDto movementDto) {
         repository.save(MovementMapper.toEntity(movementDto));
     }
 
     @Override
     public Optional<UUID> find(int pairsCount, int roundsCount, String movementType) {
-        return repository.findByPairsCountAndRoundsCountAndType(pairsCount, roundsCount, movementType).map(MovementEntity::getId);
+        return repository.findFirstByPairsCountAndRoundsCountAndTypeAndAuthorIdIsNullAndAuthorLabelIsNullAndDescriptionIsNull(
+                pairsCount, roundsCount, movementType).map(MovementEntity::getId);
     }
 
     @Override

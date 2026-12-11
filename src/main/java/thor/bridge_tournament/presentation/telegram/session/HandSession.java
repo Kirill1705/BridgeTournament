@@ -19,6 +19,7 @@ import thor.bridge_tournament.core.port.dto.board.BoardHandConflictDto;
 import thor.bridge_tournament.core.port.dto.board.BoardHandContextDto;
 import thor.bridge_tournament.core.port.input.BoardDealService;
 import thor.bridge_tournament.presentation.telegram.HandPhotos;
+import thor.bridge_tournament.presentation.telegram.BoardLookupMode;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 
@@ -54,14 +55,15 @@ public class HandSession implements UserSession {
     private PendingConflict pendingConflict;
     private boolean cancelled;
 
-    public HandSession(BoardDealService service, HandPhotos photos, UUID userId, BoardHandContextDto context, Update update) {
+    public HandSession(BoardDealService service, HandPhotos photos, UUID userId, BoardHandContextDto context, Update update,
+                            BoardLookupMode mode) {
         this.service = service;
         this.photos = photos;
         this.userId = userId;
         this.context = context;
         this.telegramUserId = TelegramUtils.getUser(update).getId();
         this.chatId = TelegramUtils.getChatId(update);
-        this.boardInput = new BoardSelectionInput(context, chatId);
+        this.boardInput = new BoardSelectionInput(context, chatId, mode);
         this.commandPhoto = HandPhotos.fileId(update).orElse(null);
     }
 

@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.Formula;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 
 import java.util.List;
@@ -39,10 +40,16 @@ public class TournamentEntity extends BaseEntity {
     @Column(name = "status", nullable = false)
     private TournamentStatus status = TournamentStatus.CREATED;
 
-    @Column(name = "with_movement", nullable = false, updatable = false)
-    private boolean withMovement = false;
+    @Formula("""
+            EXISTS (SELECT 1 FROM tournament_nodes tn JOIN tournament_node_boards tnb ON tnb.node_id = tn.id
+                    WHERE tn.tournament_id = id AND tn.round > 0)
+            """)
+    private boolean hasSchedule = false;
 
-    @Column(name = "team_movement", nullable = false)
+    @Formula("""
+            EXISTS (SELECT 1 FROM tournament_nodes tn JOIN tournament_node_boards tnb ON tnb.node_id = tn.id
+                    WHERE tn.tournament_id = id AND tn.round > 0 AND tn.team_movement)
+            """)
     private boolean teamMovement;
 
     @ElementCollection(fetch = FetchType.EAGER)

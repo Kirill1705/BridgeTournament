@@ -10,7 +10,6 @@ import thor.bridge_tournament.core.port.dto.board.BoardHandContextDto;
 import thor.bridge_tournament.core.port.input.BoardDealService;
 import thor.bridge_tournament.core.port.input.BoardMinimaxService;
 import thor.bridge_tournament.presentation.telegram.handler.MinimaxHandler;
-import thor.bridge_tournament.presentation.telegram.handler.MinimaxIdHandler;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
 import java.util.UUID;
@@ -40,15 +39,13 @@ public class MinimaxCommandsTests {
         verify(calculations, times(1)).calculate(author, tournament, 7);
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    public void internalIdIsRequestedByDedicatedCommandOrWithoutATournament(boolean dedicatedCommand) throws Exception {
-        UserSession session = dedicatedCommand
-                ? new MinimaxIdHandler(calculations).handle(message("/minimaxid"), client, author).orElseThrow()
-                : start(new BoardHandContextDto(null, null, false));
+    @Test
+    public void internalIdModeSkipsTournamentLookup() throws Exception {
+        UserSession session = new MinimaxHandler(deals, calculations)
+                .handle(message("/boards"), client, author, BoardLookupMode.INTERNAL_ID).orElseThrow();
         assertTrue(lastMessage().getText().contains("внутренний ID"));
         assertNull(lastMessage().getReplyMarkup());
-        if (dedicatedCommand) verifyNoInteractions(deals);
+        verifyNoInteractions(deals);
         assertTrue(session.handleMessage(message("47"), client));
         verify(calculations).calculate(author, 47);
         verify(calculations, never()).calculate(any(), any(), anyInt());

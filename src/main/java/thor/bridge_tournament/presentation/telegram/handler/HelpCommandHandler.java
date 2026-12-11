@@ -14,6 +14,7 @@ import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.telegram.TelegramCommandMenu;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
+import thor.bridge_tournament.presentation.telegram.TournamentMenu;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 import thor.bridge_tournament.presentation.telegram.TelegramCommand;
 
@@ -41,8 +42,9 @@ public class HelpCommandHandler implements CommandHandler {
         for (CommandGroup group : CommandGroup.values()) {
             List<CommandHandler> grouped = commands.stream()
                     .filter(command -> !(command instanceof AdminCommandHandler))
-                    .filter(command -> !(command.getCommand().isTeamCommand()
-                            || command.getCommand() == TelegramCommand.CANCEL_TOURNAMENT_START)
+                    .filter(command -> command.getCommand() != TelegramCommand.ADD_MY_MOVEMENT)
+                    .filter(command -> !TournamentMenu.isSubcommand(command.getCommand()))
+                    .filter(command -> identities == null || !TournamentMenu.isMenu(command.getCommand())
                             || available.contains(command.getCommand()))
                     .filter(command -> CommandGroup.of(command.getCommand()) == group)
                     .toList();

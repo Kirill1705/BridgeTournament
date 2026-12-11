@@ -30,6 +30,6 @@ public class TournamentCreationHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Создать новый турнир";
+        return "Создать турнир";
     }
 }

@@ -9,6 +9,7 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKe
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -16,16 +17,24 @@ import java.util.UUID;
 import java.util.function.Function;
 
 public class SelectionButtons<T> {
+    private static final int PAGE_SIZE = 8;
+    private static final int MAX_DETAIL_LENGTH = 300;
+
     private final Function<T, ?> id;
     private final Function<T, String> label;
+    private final Function<T, String> details;
     private final String kind;
 
     public SelectionButtons(Function<T, ?> id, Function<T, String> label, String kind) {
+        this(id, label, label, kind);
+    }
+
+    public SelectionButtons(Function<T, ?> id, Function<T, String> label, Function<T, String> details, String kind) {
         this.id = id;
         this.label = label;
+        this.details = details;
         this.kind = kind;
     }
-    private static final int PAGE_SIZE = 8;
     private final String token = UUID.randomUUID().toString().substring(0, 8) + ":";
     private int page;
 
@@ -37,13 +46,22 @@ public class SelectionButtons<T> {
     }
 
     public void sendInfo(TelegramClient client, long chatId, String prompt, List<T> users) throws TelegramApiException {
+        sendInfo(client, chatId, prompt, users, false);
+    }
+
+    public void sendInfo(TelegramClient client, long chatId, String prompt, List<T> users, boolean includeCancel)
+            throws TelegramApiException {
         int pages = Math.max(1, (users.size() + PAGE_SIZE - 1) / PAGE_SIZE);
         page = Math.min(page, pages - 1);
-        var rows = new ArrayList<InlineKeyboardRow>();
+        List<InlineKeyboardRow> rows = new ArrayList<>();
+        List<String> fullLabels = new ArrayList<>();
         for (int i = page * PAGE_SIZE; i < Math.min((page + 1) * PAGE_SIZE, users.size()); i++) {
             T user = users.get(i);
-            rows.add(new InlineKeyboardRow(InlineKeyboardButton.builder()
-                    .text((i + 1) + ". " + label.apply(user))
+            String prefix = (i + 1) + ". ";
+            String button = TournamentMessages.shorten(prefix + label.apply(user), TournamentMessages.MENU_BUTTON_LENGTH);
+            String full = prefix + details.apply(user);
+            if (!full.equals(button)) fullLabels.add(TournamentMessages.shorten(full, MAX_DETAIL_LENGTH));
+            rows.add(new InlineKeyboardRow(InlineKeyboardButton.builder().text(button)
                     .callbackData(token + kind + ":" + id.apply(user)).build()));
         }
         var navigation = new InlineKeyboardRow();
@@ -56,11 +74,15 @@ public class SelectionButtons<T> {
         if (!navigation.isEmpty()) {
             rows.add(navigation);
         }
-        rows.add(new InlineKeyboardRow(InlineKeyboardButton.builder().text("Отмена").callbackData(token + "cancel").build()));
+        if (includeCancel && !users.isEmpty()) {
+            rows.add(new InlineKeyboardRow(InlineKeyboardButton.builder().text("Отмена").callbackData(token + "cancel").build()));
+        }
         String footer = users.isEmpty() ? "\nНет доступных игроков для выбора."
                 : "\nСтраница " + (page + 1) + " из " + pages;
-        client.execute(SendMessage.builder().chatId(chatId).text(prompt + footer + "\nОтмена: /cancel.")
-                .replyMarkup(InlineKeyboardMarkup.builder().keyboard(rows).build()).build());
+        String captions = fullLabels.isEmpty() ? "" : "\n\n" + String.join("\n", fullLabels);
+        SendMessage message = SendMessage.builder().chatId(chatId).text(prompt + captions + footer + "\nОтмена: /cancel.").build();
+        if (!rows.isEmpty()) message.setReplyMarkup(InlineKeyboardMarkup.builder().keyboard(rows).build());
+        client.execute(message);
     }
 
     public Selection<T> handle(Update update, TelegramClient client, List<T> users) throws TelegramApiException {

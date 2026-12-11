@@ -25,6 +25,7 @@ def validate(data):
     played_sets = set()
     round_pairs = set()
     round_sets = set()
+    repeated_opponents = False
     for index, node in enumerate(body):
         if not isinstance(node, list) or len(node) != 3 or any(type(n) is not int for n in node):
             raise ValueError(f"meeting {index}: expected three integers [NS, EW, board set]")
@@ -37,8 +38,7 @@ def validate(data):
         if not 1 <= board_set <= rounds:
             raise ValueError(f"meeting {index}: invalid board set")
         opponent_key = tuple(sorted((ns, ew)))
-        if opponent_key in opponents:
-            raise ValueError(f"meeting {index}: repeated opponents")
+        repeated_opponents |= opponent_key in opponents
         opponents.add(opponent_key)
         if (round_number, board_set) in round_sets:
             raise ValueError(f"meeting {index}: board set at two tables in one round")
@@ -50,7 +50,7 @@ def validate(data):
             if (board_set, pair) in played_sets:
                 raise ValueError(f"meeting {index}: pair plays a board set twice")
             played_sets.add((board_set, pair))
-    return data
+    return data, repeated_opponents
 
 
 def load_movements(paths):
@@ -59,7 +59,9 @@ def load_movements(paths):
         files = sorted(path.glob("*.json")) if path.is_dir() else [path]
         for file in files:
             try:
-                data = validate(json.loads(file.read_text(encoding="utf-8")))
+                data, repeated_opponents = validate(json.loads(file.read_text(encoding="utf-8")))
+                if repeated_opponents:
+                    print(f"{file}: warning: some opponents meet more than once", file=sys.stderr)
             except (ValueError, OSError) as error:
                 raise ValueError(f"{file}: {error}") from error
             key = (data["type"], data["pairs"], data["rounds"])
@@ -93,18 +95,21 @@ LOCK TABLE movements IN SHARE ROW EXCLUSIVE MODE;
 DO $$ BEGIN
     IF EXISTS (SELECT 1 FROM movements m JOIN expected_movements e
         USING (type, pairs_count, rounds_count)
+        WHERE m.author_id IS NULL AND m.author_label IS NULL AND m.description IS NULL
         GROUP BY m.type, m.pairs_count, m.rounds_count HAVING count(*) > 1) THEN
         RAISE EXCEPTION 'Duplicate movement keys in DB; import cancelled';
     END IF;
 END $$;
 UPDATE movements m SET body = e.body FROM expected_movements e
 WHERE m.type = e.type AND m.pairs_count = e.pairs_count AND m.rounds_count = e.rounds_count
+    AND m.author_id IS NULL AND m.author_label IS NULL AND m.description IS NULL
     AND m.body::jsonb IS DISTINCT FROM e.body::jsonb;
 INSERT INTO movements (id, type, pairs_count, rounds_count, body)
 SELECT gen_random_uuid(), e.type, e.pairs_count, e.rounds_count, e.body
 FROM expected_movements e WHERE NOT EXISTS (
     SELECT 1 FROM movements m WHERE m.type = e.type
-        AND m.pairs_count = e.pairs_count AND m.rounds_count = e.rounds_count);
+        AND m.pairs_count = e.pairs_count AND m.rounds_count = e.rounds_count
+        AND m.author_id IS NULL AND m.author_label IS NULL AND m.description IS NULL);
 COMMIT;
 """
 
@@ -114,7 +119,8 @@ def verify_sql(movements):
 WITH expected(type, pairs_count, rounds_count, body) AS (VALUES {expected_rows(movements)})
 SELECT coalesce(json_agg(json_build_object('type', m.type, 'pairs', m.pairs_count,
     'rounds', m.rounds_count, 'body', m.body::json)), '[]')
-FROM movements m JOIN expected e USING (type, pairs_count, rounds_count);
+FROM movements m JOIN expected e USING (type, pairs_count, rounds_count)
+WHERE m.author_id IS NULL AND m.author_label IS NULL AND m.description IS NULL;
 """
 
 

@@ -11,4 +11,8 @@ public interface CurrentTournamentRepository {
     void switchPlayer(UUID tournamentId, UUID playerId);
 
     void clearPlayers(UUID tournamentId, List<UUID> playerIds);
+
+    boolean clearPlayer(UUID tournamentId, UUID playerId);
+
+    boolean clearTd(UUID tournamentId, UUID tdId);
 }

@@ -2,12 +2,17 @@ package thor.bridge_tournament.presentation.telegram.session.state.tournament;
 
 import lombok.RequiredArgsConstructor;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
 import thor.bridge_tournament.core.port.input.TournamentService;
+import thor.bridge_tournament.core.port.input.TournamentService.PlayerRemoval;
 import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
@@ -22,9 +27,14 @@ public class TournamentPairManagementState extends TournamentUserSelectionState 
     private final UserService users;
     private final UUID directorId;
     private final UserLookupInput lookup = new UserLookupInput();
+    private String removalToken;
 
     @Override
     public void sendInfo(TelegramClient client, long chatId, TournamentUserSelectionData data) throws TelegramApiException {
+        if (removalToken != null) {
+            sendRemovalWarning(client, chatId, data.getPlayerRemoval());
+            return;
+        }
         if (data.getAction() != TournamentUserSelectionData.Action.DIRECTOR_PAIR) {
             super.sendInfo(client, chatId, data);
             return;
@@ -37,8 +47,8 @@ public class TournamentPairManagementState extends TournamentUserSelectionState 
     @Override
     public boolean handle(Update update, TelegramClient client, SessionWithState<TournamentUserSelectionData> session) throws TelegramApiException {
         TournamentUserSelectionData data = session.getData();
-        if (data.getAction() != TournamentUserSelectionData.Action.DIRECTOR_PAIR) {
-            return super.handle(update, client, session);
+        if (data.getAction() == TournamentUserSelectionData.Action.REMOVE_PLAYER) {
+            return handleRemoval(update, client, session, data);
         }
         if (data.isComplete()) {
             if (update.hasCallbackQuery()) {
@@ -69,6 +79,36 @@ public class TournamentPairManagementState extends TournamentUserSelectionState 
         lookup.reset();
         data.getSelected().add(selected);
         return data.isComplete();
+    }
+
+    private boolean handleRemoval(Update update, TelegramClient client, SessionWithState<TournamentUserSelectionData> session,
+                                  TournamentUserSelectionData data) throws TelegramApiException {
+        if (removalToken != null) {
+            if (!update.hasCallbackQuery()) return false;
+            String selected = update.getCallbackQuery().getData();
+            boolean cancel = (removalToken + "cancel").equals(selected);
+            if (!cancel && !(removalToken + "confirm").equals(selected)) return false;
+            client.execute(AnswerCallbackQuery.builder().callbackQueryId(update.getCallbackQuery().getId()).build());
+            data.setCancelled(cancel);
+            return true;
+        }
+        if (!super.handle(update, client, session)) return false;
+        if (data.isCancelled() || data.getPlayerRemoval() != null) return true;
+        PlayerRemoval removal = tournaments.previewPlayerRemoval(directorId, data.getSelected().getFirst().id());
+        data.setPlayerRemoval(removal);
+        if (removal.unplayed().isEmpty()) return true;
+        removalToken = "remove-player:" + UUID.randomUUID() + ":";
+        return false;
+    }
+
+    private void sendRemovalWarning(TelegramClient client, long chatId, PlayerRemoval removal) throws TelegramApiException {
+        InlineKeyboardRow buttons = new InlineKeyboardRow(
+                InlineKeyboardButton.builder().text("Удалить пару").callbackData(removalToken + "confirm").build(),
+                InlineKeyboardButton.builder().text("Отмена").callbackData(removalToken + "cancel").build());
+        client.execute(SendMessage.builder().chatId(chatId)
+                .text("Удалить пару " + PairSelectionInput.label(removal.pair()) + "?\n"
+                        + "Из расписания будут удалены назначения пары без результата. Назначений к удалению: " + removal.unplayed().size() + ".")
+                .replyMarkup(InlineKeyboardMarkup.builder().keyboard(List.of(buttons)).build()).build());
     }
 
     @Override

@@ -67,6 +67,7 @@ public class PbnImportTests {
     @Autowired private BoardRepository repository;
     @Autowired private TournamentService tournaments;
     @Autowired private MovementService movements;
+    @Autowired private TournamentScheduleService scheduling;
     @Autowired private UserService users;
     @Autowired private TournamentBoardEntryService entries;
     @Autowired private BoardEntryService standalone;
@@ -165,13 +166,13 @@ public class PbnImportTests {
     }
 
     @Test
-    public void movementRangeAndChangedCurrentTournamentAreCheckedBeforeManualWrite() {
+    public void manualHandCanCreateAnExtraBoardWhileStillCheckingTheCurrentTournament() {
         tournaments.createTournament(td, 2, "MP", "С движением", 1, true);
         UUID moving = current.getTournamentIdByTd(td).orElseThrow();
-        assertThrows(BoardNotFoundException.class, () -> deals.getHandForEntry(td, moving, 3, Direction.N));
+        assertNull(deals.getHandForEntry(td, moving, 3, Direction.N));
         deals.setHand(td, moving, 1, Direction.N, SPADES, null);
-        assertThrows(BoardNotFoundException.class, () -> deals.setHand(td, moving, 3, Direction.N, SPADES, null));
-        assertEquals(2, repository.getBoardsForTournament(moving).size());
+        deals.setHand(td, moving, 3, Direction.N, SPADES, null);
+        assertEquals(3, repository.getBoardsForTournament(moving).size());
         assertThrows(TournamentSelectionChangedException.class, () -> deals.setHand(td, tournament, 1, Direction.N, HEARTS, null));
         assertThrows(TournamentSelectionChangedException.class, () -> deals.setHand(north, moving, 2, Direction.N, HEARTS, null));
         assertNull(repository.findByTournament(moving, 2).orElseThrow().deal());
@@ -390,23 +391,21 @@ public class PbnImportTests {
     }
 
     @Test
-    public void movingTournamentCreatesEmptyBoardsImmediatelyAndPreservesImportedDealsWhenStarted() {
-        tournaments.createTournament(td, 16, "MP", "Расклады до старта", 1, true);
+    public void importingBoardsPreservesDealsAndBoardIdsWhenMovementIsPlannedLater() {
+        tournaments.createTournament(td, "MP", "Расклады до старта");
         UUID movingTournament = current.getTournamentIdByTd(td).orElseThrow();
-        List<BoardDto> created = repository.getBoardsForTournament(movingTournament);
-        assertEquals(IntStream.rangeClosed(1, 16).boxed().toList(), created.stream().map(BoardDto::number).sorted().toList());
-        assertTrue(created.stream().allMatch(board -> board.deal() == null));
+        assertTrue(repository.getBoardsForTournament(movingTournament).isEmpty());
         assertEquals(16, deals.addPbn(td, firstFile));
         List<BoardDto> imported = repository.getBoardsForTournament(movingTournament);
         assertTrue(imported.stream().allMatch(board -> board.deal() != null));
-        assertEquals(created.stream().map(BoardDto::id).sorted().toList(), imported.stream().map(BoardDto::id).sorted().toList());
-        assertEquals(0, deals.addPbn(td, secondFile));
-        assertEquals(Set.copyOf(imported), Set.copyOf(repository.getBoardsForTournament(movingTournament)));
         tournaments.addPair(td, north, user());
         tournaments.addPair(td, east, user());
-        movements.addMovement(new MovementDto("howell", 1, 2, List.of(new MovementBodyNode(1, 2, 1, 1, 0))));
-
-        tournaments.startTournament(td);
+        movements.addMovementTemplate(td, "Один тур для двух пар", new MovementDto("howell", 1, 2,
+                List.of(new MovementBodyNode(1, 2, 1, 1, 0))));
+        UUID template = scheduling.templates(td, movingTournament, 16).stream()
+                .filter(option -> option.label().contains("Один тур для двух пар")).findFirst().orElseThrow().id();
+        scheduling.apply(td, scheduling.planTemplate(td, movingTournament, 16, template), false);
+        tournaments.startTournament(td, movingTournament);
 
         assertEquals(Set.copyOf(imported), Set.copyOf(repository.getBoardsForTournament(movingTournament)));
         assertEquals(IntStream.rangeClosed(1, 16).boxed().toList(), movements.getMovementCard(north).getFirst().boards().stream().sorted().toList());

@@ -36,37 +36,39 @@ public class MovementValidator {
                 throw new DomainValidationException("Встречи должны идти по турам и столам; столы нумеруются с 0");
             }
         }
-        if (type == MovementType.TEAM_ROUND_ROBIN) {
-            validateTeamRounds(tablesCount, roundsCount, nodes);
-        } else {
-            validate(nodes);
+        if (type == MovementType.TEAM_ROUND_ROBIN && tablesCount % 2 != 0) {
+            throw new DomainValidationException("Командный шаблон требует чётное число мест для команд.");
+        }
+        validate(nodes);
+        if (type == MovementType.TEAM_ROUND_ROBIN) validateTeamMatches(nodes);
+    }
+
+    private void validateTeamMatches(List<MovementBodyNode> nodes) {
+        Set<TeamMeeting> games = new HashSet<>();
+        for (MovementBodyNode node : nodes) {
+            int home = (node.ns() - 1) / 2;
+            int away = (node.ew() - 1) / 2;
+            if (home == away) throw new DomainValidationException("В командном шаблоне команда не может играть сама с собой.");
+            games.add(new TeamMeeting(home, away, node.boardSetNumber()));
+        }
+        for (TeamMeeting game : games) {
+            if (!games.contains(new TeamMeeting(game.away(), game.home(), game.boardSet()))) {
+                throw new DomainValidationException("У командной встречи должен быть ответный стол с тем же набором сдач.");
+            }
         }
     }
 
-    private void validateTeamRounds(int teams, int rounds, List<MovementBodyNode> nodes) {
-        if (teams % 2 != 0 || rounds >= teams) {
-            throw new DomainValidationException("Командный шаблон требует чётное число мест для команд и меньше туров, чем мест");
-        }
-        Set<NumberPair> matches = new HashSet<>();
+    private record TeamMeeting(int home, int away, int boardSet) {}
+
+    public boolean repeatsOpponents(Collection<MovementBodyNode> nodes) {
+        Set<NumberPair> opponents = new HashSet<>();
         for (MovementBodyNode node : nodes) {
-            int home = node.tableNumber();
-            int away = (node.ew() - 1) / 2;
-            if (node.ns() != 2 * home + 1 || node.ew() % 2 != 0 || home == away
-                    || node.boardSetNumber() != node.roundNumber()) {
-                throw new DomainValidationException("В командном шаблоне NS остаётся за своим столом, а обе пары играют набор своего тура");
-            }
-            MovementBodyNode otherTable = nodes.get((node.roundNumber() - 1) * teams + away);
-            if (otherTable.ew() != 2 * home + 2) {
-                throw new DomainValidationException("В командном матче должен быть ответный стол с противоположными осями");
-            }
-            if (home < away && !matches.add(new NumberPair(home, away))) {
-                throw new DomainValidationException("В командном движении соперники не должны повторяться");
-            }
+            if (!opponents.add(new NumberPair(Math.min(node.ns(), node.ew()), Math.max(node.ns(), node.ew())))) return true;
         }
+        return false;
     }
 
     public void validate(Collection<MovementBodyNode> nodes) {
-        Set<NumberPair> usedOpps = new HashSet<>();
         Set<NumberPair> usedDeals = new HashSet<>();
         Set<NumberPair> usedBoards = new HashSet<>();
         Set<NumberPair> usedTables = new HashSet<>();
@@ -75,11 +77,6 @@ public class MovementValidator {
             if (node.ns() == node.ew()) {
                 throw new DomainValidationException("Пара не может играть сама с собой");
             }
-            if (usedOpps.contains(new NumberPair(node.ns(), node.ew())) || usedOpps.contains(new NumberPair(node.ew(), node.ns()))) {
-                throw new PairUniqueMovementException(node.ns(), node.ew());
-            }
-            usedOpps.add(new NumberPair(node.ns(), node.ew()));
-            usedOpps.add(new NumberPair(node.ew(), node.ns()));
             if (usedDeals.contains(new NumberPair(node.boardSetNumber(), node.ns()))) {
                 throw new DealsUniqueMovementException(node.boardSetNumber(), node.ns());
             }

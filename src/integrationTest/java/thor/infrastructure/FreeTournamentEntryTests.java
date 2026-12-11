@@ -285,7 +285,7 @@ public class FreeTournamentEntryTests {
         }
         clearInvocations(sender);
         tournaments.startTournament(td);
-        expectStatusMessage(recipients, "начался", "/addtournamententry");
+        expectStatusMessage(recipients, "начался", "/boards");
         assertThrows(TournamentStateException.class, () -> tournaments.startTournament(td));
         verifyNoInteractions(sender);
         var start = new CountDownLatch(1);

@@ -130,10 +130,9 @@ public class TournamentBoardEntryServiceTests {
     }
 
     @Test
-    public void movingTournamentDoesNotAcceptAnExplicitOpponent() {
+    public void resultWithExplicitOpponentRequiresPairSide() {
         assertThrows(DomainValidationException.class, () -> service.addTournamentBoardEntryForPlayer(player.id(), 7, raw, ns.firstPlayer().id()));
-        verify(nodes).findScheduledPlayerIds(tournamentId);
-        verifyNoMoreInteractions(nodes);
+        verifyNoInteractions(nodes);
         verifyNoInteractions(boards, entries);
     }
 

@@ -60,6 +60,22 @@ public class CurrentTournamentRepositoryImpl implements CurrentTournamentReposit
         transactions.afterCommit(() -> log.info("current_tournament_players_cleared tournament_id={} user_ids={}", tournamentId, playerIds));
     }
 
+    @Override
+    @Transactional
+    public boolean clearPlayer(UUID tournamentId, UUID playerId) {
+        if (repository.clearPlayers(tournamentId, List.of(playerId)) == 0) return false;
+        logChange(playerId, "player", tournamentId, null);
+        return true;
+    }
+
+    @Override
+    @Transactional
+    public boolean clearTd(UUID tournamentId, UUID tdId) {
+        if (repository.clearTd(tournamentId, tdId) == 0) return false;
+        logChange(tdId, "director", tournamentId, null);
+        return true;
+    }
+
     private void logChange(UUID userId, String role, UUID previous, UUID current) {
         if (!Objects.equals(previous, current)) {
             transactions.afterCommit(() -> log.info("current_tournament_changed user_id={} role={} from={} to={}",

@@ -38,8 +38,8 @@ public class ServiceConfig {
 
     @Bean
     public TournamentEntryOptionsService tournamentEntryOptionsService(CurrentTournamentManager current,
-            PairRepository pairs, TournamentNodeRepository nodes, BoardRepository boards, TransactionalManager transactions) {
-        return new TournamentEntryOptionsServiceImpl(current, pairs, nodes, boards, transactions);
+            PairRepository pairs, TournamentNodeRepository nodes, TransactionalManager transactions) {
+        return new TournamentEntryOptionsServiceImpl(current, pairs, nodes, transactions);
     }
 
     @Bean
@@ -66,7 +66,9 @@ public class ServiceConfig {
                 new BooleanUserSetting(SettingKey.NOTIFY_TOURNAMENT_STATUS,
                         "Статус турнира", true),
                 new BooleanUserSetting(SettingKey.SHOW_OWN_PAIR_POINTS,
-                        "IMP/MP для своей оси", false)
+                        "IMP/MP для своей оси", false),
+                new BooleanUserSetting(SettingKey.ASK_BOARD_LOOKUP_MODE,
+                        "Спрашивать ID или номер", false)
         ));
     }
 
@@ -148,6 +150,13 @@ public class ServiceConfig {
                 boardEntryRepository,
                 teams
                 );
+    }
+
+    @Bean
+    public TournamentScheduleService tournamentScheduleService(CurrentTournamentManager current, TournamentNodeRepository nodes,
+            BoardRepository boards, BoardEntryRepository entries, MovementRepository movements, PairRepository pairs,
+            TournamentTeamRepository teams, TransactionalManager transactions) {
+        return new TournamentScheduleServiceImpl(current, nodes, boards, entries, movements, pairs, teams, transactions);
     }
 
     @Bean

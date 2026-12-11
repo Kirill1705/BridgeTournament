@@ -1,7 +1,7 @@
 package thor.bridge_tournament.core.port.input;
 
-import thor.bridge_tournament.core.port.dto.tournament.TeamTournamentStartDto;
-import thor.bridge_tournament.core.port.dto.tournament.TournamentStartOptionsDto;
+import thor.bridge_tournament.core.domain.movement.ScheduledBoard.Placement;
+import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryContextDto;
 import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
@@ -9,9 +9,14 @@ import thor.bridge_tournament.core.port.dto.tournament.TournamentSummaryDto;
 import thor.bridge_tournament.core.port.dto.UserDto;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 public interface TournamentService {
+    default void createTournament(UUID ownerId, String countType, String name) {
+        createTournament(ownerId, null, countType, name, null, false);
+    }
+
     void createTournament(UUID ownerId, Integer boards, String countType, String name, Integer rounds, boolean withMovement);
 
     void addTournamentDirector(UUID ownerId, UUID tdId);
@@ -28,13 +33,26 @@ public interface TournamentService {
     /** Registers the command author in the selected tournament; null partnerId means without a partner. */
     void joinTournament(UUID tournamentId, UUID playerId, UUID partnerId);
 
+    /** Selects a tournament the player already belongs to. Returns false if it was already selected. */
+    boolean restorePlayerBinding(UUID tournamentId, UUID playerId);
+
     /** Atomically creates a partner restricted to this tournament and registers the pair. */
     UUID registerPartnerAndJoin(UUID tournamentId, UUID playerId, UserDto partner);
 
     List<UserDto> removePlayer(UUID tdId, UUID playerId);
 
+    PlayerRemoval previewPlayerRemoval(UUID tdId, UUID playerId);
+
+    List<UserDto> removePlayer(UUID tdId, PlayerRemoval removal);
+
+    record PlayerRemoval(UUID tournamentId, UUID playerId, PairDto pair, Set<Placement> unplayed) {}
+
     /** Leaves the player's current tournament together with their partner, preserving recorded results. */
     List<UserDto> leaveTournament(UUID playerId);
+
+    boolean detachPlayer(UUID playerId, UUID tournamentId);
+
+    boolean detachDirector(UUID directorId, UUID tournamentId);
 
     /** Replaces a participant in the director's current tournament, preserving pairs and results; unavailable in FINISHED. */
     void changePlayer(UUID tdId, UUID playerId, UUID replacementId);
@@ -51,11 +69,9 @@ public interface TournamentService {
 
     void startTournament(UUID ownerId);
 
-    TournamentStartOptionsDto getStartOptions(UUID directorId);
+    TournamentPlayers getStartOptions(UUID directorId);
 
     void startTournament(UUID directorId, UUID tournamentId);
-
-    TeamTournamentStartDto startTeamTournament(UUID directorId, UUID tournamentId);
 
     void cancelTournamentStart(UUID directorId);
 

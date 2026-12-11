@@ -72,6 +72,23 @@ public class BoardEntryRepositoryImpl implements BoardEntryRepository {
 
     @Override
     @Transactional
+    public void swapApprovedSides(UUID entryId) {
+        entityManager.flush();
+        int updated = jdbc.update("""
+                UPDATE board_entries SET ns = ew, ew = ns, revision = revision + 1, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND status = 'APPROVED' AND NOT removed
+                """, entryId);
+        if (updated != 1) {
+            throw new thor.bridge_tournament.core.exception.DomainConflictException("Утверждённый результат уже изменился.");
+        }
+        jdbc.update("""
+                UPDATE last_board_entries SET revision = revision + 1 WHERE board_entry_id = ?
+                """, entryId);
+        entityManager.clear();
+    }
+
+    @Override
+    @Transactional
     public void softDelete(UUID entryId) {
         repository.findById(entryId).orElseThrow().delete();
     }

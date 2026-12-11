@@ -14,7 +14,6 @@ import thor.bridge_tournament.core.exception.BoardNotFoundException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.InvalidBoardNumberException;
 import thor.bridge_tournament.core.exception.TournamentEntryConflictException;
-import thor.bridge_tournament.core.exception.TournamentModeException;
 import thor.bridge_tournament.core.exception.TournamentParticipationException;
 import thor.bridge_tournament.core.exception.TournamentStateException;
 import thor.bridge_tournament.core.mapping.BoardMapper;
@@ -35,7 +34,6 @@ import java.util.UUID;
 import java.util.List;
 import java.util.stream.Stream;
 import java.util.Optional;
-import java.util.Set;
 
 @AllArgsConstructor
 public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryService {
@@ -67,28 +65,20 @@ public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryServ
         return transactionalManager.executeTransactional(() -> {
             Tournament tournament = lockTournament(currentTournamentManager.getByPlayerId(userId));
             tournament.checkEntryAllowed();
-            if (outsideMovement) tournament.checkWithMovement();
             checkBoardNumber(boardNumber);
-            Set<UUID> scheduled = tournament.isWithMovement() && !outsideMovement
-                    ? tournamentNodeRepository.findScheduledPlayerIds(tournament.getUuid()) : Set.of();
             BoardDto board;
             TournamentNode node;
-            if (scheduled.contains(userId)) {
-                if (opponentId != null || pairSide != null) {
-                    throw new DomainValidationException("В турнире с движением соперник и стороны определяются расписанием");
-                }
-                board = existingBoard(tournament, boardNumber);
-                node = tournamentNodeRepository.findNode(userId, tournament.getUuid(), boardNumber).filter(meeting -> meeting.round() > 0)
+            if (!outsideMovement && opponentId == null && pairSide == null) {
+                node = tournamentNodeRepository.findNode(userId, tournament.getUuid(), boardNumber)
+                        .filter(meeting -> meeting.round() > 0)
                         .orElseThrow(() -> new BoardEntryStateException(BoardEntryStateException.Reason.NO_MEETING_IN_SCHEDULE));
+                board = existingBoard(tournament, boardNumber);
             } else {
                 if (opponentId == null || pairSide == null) {
                     throw new DomainValidationException("Для свободной встречи выберите соперника и сторону своей пары NS/EW.");
                 }
-                if (scheduled.contains(opponentId)) {
-                    throw new DomainValidationException("Для встречи с парой из расписания используйте /addentryoutside.");
-                }
-                board = tournament.isWithMovement() ? existingBoard(tournament, boardNumber) : findOrCreateBoard(tournament, boardNumber);
                 node = planMeeting(tournament, boardNumber, userId, opponentId, pairSide);
+                board = findOrCreateBoard(tournament, boardNumber);
                 if (node.id() == null) {
                     node = tournamentNodeRepository.saveNode(node);
                 }
@@ -122,22 +112,10 @@ public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryServ
                 if (!confirmed.isEmpty()) throw correctionOnly(tournament);
                 return correctFinishedEntry(tournament, boardNumber, entry, tdId, firstPairPlayerId, secondPairPlayerId);
             }
-            BoardDto board;
-            TournamentNode node;
-            if (tournament.isWithMovement()) {
-                if (!confirmed.isEmpty()) {
-                    throw new TournamentModeException(tournament.getUuid(), TournamentModeException.Requirement.FREE_MOVEMENT);
-                }
-                board = existingBoard(tournament, boardNumber);
-                node = tournamentNodeRepository.findNode(firstPairPlayerId, tournament.getUuid(), boardNumber)
-                        .orElseThrow(() -> new BoardEntryStateException(BoardEntryStateException.Reason.NO_MEETING_IN_SCHEDULE));
-            } else {
-                // The first selected pair is NS only for a newly created free meeting.
-                node = planDirectorMeeting(tournament, boardNumber, firstPairPlayerId, secondPairPlayerId, confirmed);
-                board = findOrCreateBoard(tournament, boardNumber);
-                if (node.id() == null) {
-                    node = tournamentNodeRepository.saveNode(node);
-                }
+            TournamentNode node = planDirectorMeeting(tournament, boardNumber, firstPairPlayerId, secondPairPlayerId, confirmed);
+            BoardDto board = findOrCreateBoard(tournament, boardNumber);
+            if (node.id() == null) {
+                node = tournamentNodeRepository.saveNode(node);
             }
             if (!sameMeetingPlayers(node, firstPairPlayerId, secondPairPlayerId)) {
                 throw new BoardEntryStateException(BoardEntryStateException.Reason.OTHER_PARTICIPANTS_IN_MEETING);
@@ -182,6 +160,9 @@ public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryServ
         Optional<TournamentNode> second = tournamentNodeRepository.findNode(secondPlayerId, tournament.getUuid(), boardNumber);
         List<TournamentNode> meetings = Stream.concat(first.stream(), second.stream()).distinct().toList();
         List<TournamentNode> conflicting = meetings.stream().filter(node -> !samePairs(node, firstPair, secondPair)).toList();
+        if (conflicting.stream().anyMatch(node -> node.round() > 0)) {
+            throw new BoardEntryStateException(BoardEntryStateException.Reason.SCHEDULE_CONFLICT);
+        }
         if (!conflicting.isEmpty()) {
             Optional<BoardDto> board = boardEntryManager.getBoardRepository().findByTournament(tournament.getUuid(), boardNumber);
             List<TournamentEntryConflictDto> conflicts = conflicting.stream().map(node -> new TournamentEntryConflictDto(node.id(), node.ns(), node.ew(),

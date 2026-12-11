@@ -35,6 +35,6 @@ public class AddEntryHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Результат сдачи вне турнира";
+        return "Ввести результат";
     }
 }

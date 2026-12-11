@@ -8,19 +8,25 @@ import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import org.mockito.MockedConstruction;
+import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler;
 import thor.bridge_tournament.presentation.telegram.handler.CancelCommandHandler;
 import thor.bridge_tournament.presentation.telegram.handler.CommandHandler;
 import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
 import thor.bridge_tournament.presentation.telegram.handler.RegisterCommandHandler;
+import thor.bridge_tournament.presentation.telegram.handler.TournamentCommandMenus;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.mockito.Mockito.*;
+import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.callback;
+import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.dispatcherForMenu;
+import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.menuAction;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.message;
 
 public class TournamentSessionRoutingTests {
@@ -33,11 +39,11 @@ public class TournamentSessionRoutingTests {
         TelegramClient client = mock(TelegramClient.class);
         var bot = new TelegramBotMainClass("test-token", new MainCommandHandler(List.of(command), identity),
                 new ExceptionHandler(), mock(TelegramCommandMenu.class), client);
-        bot.consume(message("/addtd"));
-        Update secondUser = message("/addtd");
+        bot.consume(message("/tournamentsettings"));
+        Update secondUser = message("/tournamentsettings");
         secondUser.getMessage().setFrom(new User(5_000_000_002L, "Other player", false));
         bot.consume(secondUser);
-        Update otherChat = message("/addtd");
+        Update otherChat = message("/tournamentsettings");
         otherChat.getMessage().getChat().setId(101L);
         bot.consume(otherChat);
         when(client.execute(any(SendMessage.class))).thenAnswer(call -> {
@@ -78,7 +84,7 @@ public class TournamentSessionRoutingTests {
         var dispatcher = new MainCommandHandler(List.of(command, new CancelCommandHandler()), identity);
         try (MockedConstruction<OkHttpTelegramClient> clients = mockConstruction(OkHttpTelegramClient.class)) {
             var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler(), mock(TelegramCommandMenu.class));
-            bot.consume(message("/addtd"));
+            bot.consume(message("/tournamentsettings"));
             bot.consume(message("/cancel"));
             bot.consume(message("123"));
 
@@ -95,7 +101,7 @@ public class TournamentSessionRoutingTests {
         var dispatcher = new MainCommandHandler(List.of(command, new CancelCommandHandler()), identity);
         try (MockedConstruction<OkHttpTelegramClient> clients = mockConstruction(OkHttpTelegramClient.class)) {
             var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler(), mock(TelegramCommandMenu.class));
-            bot.consume(message("/addtd"));
+            bot.consume(message("/tournamentsettings"));
             bot.consume(message("/cancel@AnotherBot"));
             Update someoneElse = message("/cancel");
             someoneElse.getMessage().setFrom(new User(5_000_000_002L, "Other user", false));
@@ -107,12 +113,56 @@ public class TournamentSessionRoutingTests {
         }
     }
 
+    @Test
+    public void menuButtonCanOpenAnActionAgainAfterAnotherCommandOrCancel() throws Exception {
+        UserIdentityService identity = mock(UserIdentityService.class);
+        UUID userId = UUID.randomUUID();
+        when(identity.resolve(any(), isNull())).thenReturn(Optional.of(userId));
+        when(identity.getTournamentContexts(any())).thenAnswer(call -> Map.of(
+                call.<List<?>>getArgument(0).getFirst(), new UserTournamentContextDto(userId, null, null)));
+        TelegramClient client = mock(TelegramClient.class);
+        UserSession otherSession = mock(UserSession.class);
+        UserSession boardSession = mock(UserSession.class);
+        CommandHandler view = mock(CommandHandler.class);
+        when(view.getCommand()).thenReturn(TelegramCommand.VIEW_BOARD);
+        when(view.getName()).thenReturn(TelegramCommand.VIEW_BOARD.getName());
+        when(view.getDescription()).thenReturn("Посмотреть сдачу");
+        Update opened = message("/boards");
+        when(view.handle(opened, client, userId)).thenReturn(Optional.of(boardSession));
+        MainCommandHandler dispatcher = dispatcherForMenu(identity, TournamentCommandMenus::boardsMenu,
+                view, selectionCommand(otherSession), new CancelCommandHandler());
+        TelegramBotMainClass bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler(),
+                mock(TelegramCommandMenu.class), client);
+        try {
+            bot.consume(opened);
+            String button = menuAction(client, view.getName()).getCallbackQuery().getData();
+            bot.consume(message("/tournamentsettings"));
+            Update foreign = callback(button);
+            foreign.getCallbackQuery().setFrom(new User(5_000_000_002L, "Other player", false));
+            bot.consume(foreign);
+            verify(view, never()).handle(any(), any(), any());
+            verify(otherSession, never()).cancel();
+
+            bot.consume(callback(button));
+            verify(otherSession).cancel();
+            Update boardNumber = message("41");
+            bot.consume(boardNumber);
+            verify(boardSession).handleMessage(boardNumber, client);
+
+            bot.consume(message("/cancel"));
+            bot.consume(callback(button));
+            verify(view, times(2)).handle(opened, client, userId);
+        } finally {
+            bot.notifyActiveSessionsBeforeShutdown();
+        }
+    }
+
     private CommandHandler selectionCommand(UserSession session) throws Exception {
         CommandHandler command = mock(CommandHandler.class);
-        when(command.getName()).thenReturn("addtd");
+        when(command.getName()).thenReturn("tournamentsettings");
         when(command.getDescription()).thenReturn("Выбрать игрока");
-        when(command.canHandle("addtd")).thenReturn(true);
-        when(command.getCommand()).thenReturn(TelegramCommand.fromName("addtd").orElseThrow());
+        when(command.canHandle("tournamentsettings")).thenReturn(true);
+        when(command.getCommand()).thenReturn(TelegramCommand.fromName("tournamentsettings").orElseThrow());
         when(command.handle(any(), any(), any())).thenReturn(Optional.of(session));
         return command;
     }
