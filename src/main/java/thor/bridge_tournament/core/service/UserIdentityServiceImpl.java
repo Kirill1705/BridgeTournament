@@ -35,6 +35,18 @@ public class UserIdentityServiceImpl implements UserIdentityService {
     }
 
     @Override
+    public Optional<ExternalIdentity> findLinkedAccount(IdentityProvider provider, String username) {
+        String normalized = normalizeUsername(username);
+        if (normalized == null) return Optional.empty();
+        return transactionalManager.executeTransactional(() -> externalAccountRepository.findIdentityByUsername(provider, normalized));
+    }
+
+    @Override
+    public Optional<ExternalIdentity> findLinkedAccount(UUID userId, IdentityProvider provider) {
+        return transactionalManager.executeTransactional(() -> externalAccountRepository.findIdentityByUserId(userId, provider));
+    }
+
+    @Override
     public Optional<UUID> resolve(ExternalIdentity identity, String username) {
         Objects.requireNonNull(identity, "External identity is required");
         String currentUsername = normalizeUsername(username);

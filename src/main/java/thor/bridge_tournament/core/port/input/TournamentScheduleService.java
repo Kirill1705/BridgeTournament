@@ -43,7 +43,7 @@ public interface TournamentScheduleService {
     record ScheduledMeeting(int round, int table, List<Integer> boards) {
     }
 
-    record TemplateOption(UUID id, String label, String buttonLabel) {
+    record TemplateOption(UUID id, String label, String buttonLabel, int rounds, String type, String description, String author) {
     }
 
     record Edit(UUID tournamentId, List<ScheduledBoard> before, List<Placement> additions,

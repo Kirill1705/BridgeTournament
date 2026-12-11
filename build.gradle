@@ -63,6 +63,14 @@ sourceSets {
         compileClasspath += sourceSets.main.output + sourceSets.localApi.output
         runtimeClasspath += sourceSets.main.output + sourceSets.localApi.output
     }
+    mcp {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+    mcpTest {
+        compileClasspath += sourceSets.main.output + sourceSets.mcp.output
+        runtimeClasspath += sourceSets.main.output + sourceSets.mcp.output
+    }
     integrationTest {
         java.srcDir file('src/integrationTest/java')
         resources.srcDir file('src/integrationTest/resources')
@@ -76,6 +84,10 @@ configurations {
     localApiRuntimeOnly.extendsFrom runtimeOnly
     localApiTestImplementation.extendsFrom localApiImplementation, testImplementation
     localApiTestRuntimeOnly.extendsFrom localApiRuntimeOnly, testRuntimeOnly
+    mcpImplementation.extendsFrom implementation
+    mcpRuntimeOnly.extendsFrom runtimeOnly
+    mcpTestImplementation.extendsFrom mcpImplementation, testImplementation
+    mcpTestRuntimeOnly.extendsFrom mcpRuntimeOnly, testRuntimeOnly
     integrationTestImplementation.extendsFrom testImplementation
     integrationTestRuntimeOnly.extendsFrom testRuntimeOnly
 }
@@ -84,6 +96,11 @@ dependencies {
     localApiImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
     localApiImplementation 'org.springframework.boot:spring-boot-starter-security'
     localApiImplementation 'org.springframework.boot:spring-boot-starter-validation'
+    mcpImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    mcpImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-authorization-server'
+    mcpImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
+    mcpImplementation 'io.modelcontextprotocol.sdk:mcp-core:2.2.0'
+    mcpImplementation 'io.modelcontextprotocol.sdk:mcp-json-jackson2:2.2.0'
 }
 
 tasks.register('bootRunLocalApi', JavaExec) {
@@ -102,6 +119,32 @@ tasks.register('localApiTest', Test) {
     classpath = sourceSets.localApiTest.runtimeClasspath
 }
 
+tasks.register('bootRunMcp', JavaExec) {
+    group = 'application'
+    description = 'Runs Telegram and the MCP adapter in the same process.'
+    classpath = sourceSets.mcp.runtimeClasspath
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    mainClass = 'thor.bridge_tournament.mcp.McpApplication'
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
+}
+
+tasks.register('bootMcpJar', org.springframework.boot.gradle.tasks.bundling.BootJar) {
+    group = 'build'
+    description = 'Packages Telegram and MCP for the VPS release.'
+    archiveFileName = 'app-mcp.jar'
+    destinationDirectory = layout.buildDirectory.dir('libs')
+    classpath = sourceSets.mcp.runtimeClasspath
+    mainClass = 'thor.bridge_tournament.mcp.McpApplication'
+    targetJavaVersion = JavaVersion.toVersion(java.toolchain.languageVersion.get().asInt())
+}
+
+tasks.register('mcpTest', Test) {
+    group = 'verification'
+    description = 'Tests the MCP adapter and OAuth flow.'
+    testClassesDirs = sourceSets.mcpTest.output.classesDirs
+    classpath = sourceSets.mcpTest.runtimeClasspath
+}
+
 idea {
     module {
         testSources.from sourceSets.integrationTest.java.srcDirs
@@ -118,7 +161,7 @@ tasks.register('integrationTest', Test) {
 }
 
 tasks.named('check') {
-    dependsOn tasks.named('integrationTest')
+    dependsOn tasks.named('integrationTest'), tasks.named('mcpTest')
 }
 
 tasks.named('bootJar') {

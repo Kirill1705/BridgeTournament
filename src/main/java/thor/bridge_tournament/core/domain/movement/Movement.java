@@ -16,6 +16,7 @@ public class Movement {
     private final MovementType type;
     private final int pairsCount;
     private final int roundsCount;
+    private final int boardSetCount;
 
     private final List<MovementBodyNode> body;
 
@@ -26,7 +27,7 @@ public class Movement {
         if (type == null) {
             throw new DomainValidationException("Не указан тип движения");
         }
-        new MovementValidator().validate(type, pairsCount, roundsCount, body);
+        this.boardSetCount = new MovementValidator().validate(type, pairsCount, roundsCount, body);
         this.body = List.copyOf(body);
     }
 
@@ -34,14 +35,17 @@ public class Movement {
         if (pairs.size() < 2) {
             throw new TournamentParticipationException(tournamentId, TournamentParticipationException.Reason.NOT_ENOUGH_PAIRS);
         }
-        int byeSize = type == MovementType.TEAM_ROUND_ROBIN ? 2 : 1;
+        int byeSize = 1;
+        if (type == MovementType.TEAM_ROUND_ROBIN) {
+            byeSize = pairsCount % 4 == 0 ? 2 : 0;
+        }
         if (pairs.size() != pairsCount && pairs.size() != pairsCount - byeSize) {
             throw new DomainValidationException("Число пар не подходит для выбранного движения.");
         }
-        if (selector.rounds() != roundsCount) {
+        if (selector.rounds() != boardSetCount) {
             throw new DomainValidationException("Количество наборов сдач не соответствует движению");
         }
-        for (int i = 0; i < roundsCount; i++) {
+        for (int i = 0; i < boardSetCount; i++) {
             if (selector.select(i).isEmpty()) {
                 throw new DomainValidationException("В каждом наборе движения должна быть хотя бы одна сдача");
             }

@@ -1,11 +1,11 @@
 package thor.bridge_tournament.infrastructure.repository;
 
 import lombok.AllArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import thor.bridge_tournament.core.domain.tournament.MovementType;
 import thor.bridge_tournament.core.port.dto.movement.MovementDto;
 import thor.bridge_tournament.core.port.dto.movement.MovementTemplateDto;
-import thor.bridge_tournament.infrastructure.jpa.MovementEntity;
 import thor.bridge_tournament.core.port.output.repository.MovementRepository;
 import thor.bridge_tournament.infrastructure.jpa.MovementEntity;
 import thor.bridge_tournament.infrastructure.jpa.repository.MovementJpaRepository;
@@ -21,6 +21,7 @@ import java.util.UUID;
 @AllArgsConstructor
 public class MovementRepositoryImpl implements MovementRepository {
     private final MovementJpaRepository repository;
+    private final JdbcTemplate jdbc;
 
     @Override
     public Optional<MovementDto> find(MovementType type, int pairsCount, List<Integer> roundsQuantities) {
@@ -38,8 +39,8 @@ public class MovementRepositoryImpl implements MovementRepository {
     }
 
     @Override
-    public List<MovementTemplateDto> findTemplates(Set<UUID> authors, int boardCount, int pairSlots, int teamPairSlots) {
-        return repository.findTemplates(authors, boardCount, pairSlots, teamPairSlots).stream()
+    public List<MovementTemplateDto> findTemplates(Set<UUID> authors, int boardCount, int pairSlots, int teamPairCount) {
+        return repository.findTemplates(authors, boardCount, pairSlots, teamPairCount).stream()
                 .map(entity -> new MovementTemplateDto(entity.getId(), entity.getAuthorId(), entity.getAuthorLabel(), entity.getDescription(),
                         MovementMapper.toDto(entity))).toList();
     }
@@ -53,6 +54,12 @@ public class MovementRepositoryImpl implements MovementRepository {
     public Optional<UUID> find(int pairsCount, int roundsCount, String movementType) {
         return repository.findFirstByPairsCountAndRoundsCountAndTypeAndAuthorIdIsNullAndAuthorLabelIsNullAndDescriptionIsNull(
                 pairsCount, roundsCount, movementType).map(MovementEntity::getId);
+    }
+
+    @Override
+    public void lockTemplate(int pairsCount, int roundsCount, String movementType) {
+        jdbc.queryForObject("SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(?, 0))", Integer.class,
+                "movement:" + movementType.toLowerCase(Locale.ROOT) + ":" + pairsCount + ":" + roundsCount);
     }
 
     @Override

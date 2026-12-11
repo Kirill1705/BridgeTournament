@@ -45,7 +45,7 @@ public class AsyncBoardAnalysisCalculator implements BoardAnalysisCalculator, Au
     @Override
     public void request(BoardAnalysisRequestDto request) {
         BoardDto board = request.board();
-        var key = new CalculationKey(request.tournamentId(), board.id(), board.deal(), request.requestedBy());
+        var key = new CalculationKey(request.tournamentId(), board.id(), board.deal(), request.requestedBy(), request.jobId());
         var calculation = new Calculation(key, request);
         if (pending.putIfAbsent(key, calculation) != null) return;
         try {
@@ -76,7 +76,7 @@ public class AsyncBoardAnalysisCalculator implements BoardAnalysisCalculator, Au
         }
     }
 
-    private record CalculationKey(UUID tournamentId, int boardId, DealDto deal, UUID requestedBy) {}
+    private record CalculationKey(UUID tournamentId, int boardId, DealDto deal, UUID requestedBy, UUID jobId) {}
 
     private final class Calculation implements Runnable {
         private final CalculationKey key;

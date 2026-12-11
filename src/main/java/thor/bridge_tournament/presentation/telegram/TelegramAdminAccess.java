@@ -22,7 +22,11 @@ public class TelegramAdminAccess {
 
     public boolean isAdmin(Update update) {
         User user = TelegramUtils.getUser(update);
-        return user != null && usernames.contains(normalize(user.getUserName()));
+        return user != null && isAdmin(user.getUserName());
+    }
+
+    public boolean isAdmin(String username) {
+        return usernames.contains(normalize(username));
     }
 
     public void requireAdmin(Update update) {

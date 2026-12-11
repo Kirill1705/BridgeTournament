@@ -11,18 +11,29 @@ image="bridge-tournament:$revision"
 recognition_image="bridge-hand-recognition:$revision"
 [[ -s "$root/.env" ]] || { echo 'Server .env has not been configured' >&2; exit 1; }
 [[ -f "$release/docker-compose.yml" ]] || { echo 'Release Compose file is missing' >&2; exit 1; }
+[[ -f "$release/mcp-certbot.py" ]] || { echo 'MCP certificate maintenance script is missing' >&2; exit 1; }
 mkdir -p "$root/backups"
 exec 9>"$root/deploy.lock"
 flock -n 9 || { echo 'Another deployment is already running' >&2; exit 1; }
 previous=$(readlink -f "$root/current" || true)
+if [[ -n "${2:-}" ]]; then
+  public_ip=$(python3 -c 'import ipaddress, sys; print(ipaddress.IPv4Address(sys.argv[1]))' "$2")
+  printf 'MCP_PUBLIC_IP=%s\n' "$public_ip" > "$release/mcp-public.env.next"
+  mv -f -- "$release/mcp-public.env.next" "$release/mcp-public.env"
+fi
+[[ -s "$release/mcp-public.env" ]] || { echo 'Pass the public IPv4 address as the second argument' >&2; exit 1; }
 
 compose() {
   local directory=$1
   shift
   local tag
   tag=$(basename "$directory")
-  BRIDGE_IMAGE="bridge-tournament:$tag" BRIDGE_HAND_RECOGNITION_IMAGE="bridge-hand-recognition:$tag" docker compose \
-    --env-file "$root/.env" --project-name "$project" --file "$directory/docker-compose.yml" "$@"
+  local env_files=(--env-file "$root/.env")
+  if [[ -f "$directory/mcp-public.env" ]]; then
+    env_files+=(--env-file "$directory/mcp-public.env")
+  fi
+  env -u MCP_PUBLIC_IP BRIDGE_IMAGE="bridge-tournament:$tag" BRIDGE_HAND_RECOGNITION_IMAGE="bridge-hand-recognition:$tag" docker compose \
+    "${env_files[@]}" --project-name "$project" --file "$directory/docker-compose.yml" "$@"
 }
 
 if [[ -s "$release/image.tar.gz" ]]; then
@@ -41,9 +52,24 @@ if ! compose "$release" exec -T postgres sh -c 'pg_dump --format=custom --userna
   exit 1
 fi
 
+if ! compose "$release" up -d --no-build --wait --wait-timeout 180 certbot; then
+  compose "$release" logs --tail 60 certbot >&2 || true
+  if [[ "$previous" != "$release" ]]; then
+    compose "$release" stop certbot || true
+    if [[ -n "$previous" && -f "$previous/mcp-certbot.py" ]]; then
+      compose "$previous" up -d --no-build certbot || true
+    fi
+  fi
+  echo 'MCP certificate is unavailable; the bot has not been updated' >&2
+  exit 1
+fi
+
 if ! compose "$release" up -d --no-build --wait --wait-timeout 180 app; then
   compose "$release" logs --tail 60 app hand-recognition >&2 || true
   compose "$release" stop app hand-recognition || true
+  if [[ -z "$previous" || ! -f "$previous/mcp-certbot.py" ]]; then
+    compose "$release" stop certbot || true
+  fi
   if [[ -n "$previous" && "$previous" != "$release" && -f "$previous/docker-compose.yml" ]]; then
     echo 'New release did not become ready; restoring the previous release' >&2
     compose "$previous" up -d --no-build --wait --wait-timeout 180 app

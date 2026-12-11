@@ -14,11 +14,12 @@ public interface MovementRepository {
 
     void saveTemplate(MovementTemplateDto template);
 
-    List<MovementTemplateDto> findTemplates(Set<UUID> authors, int boardCount, int pairSlots, int teamPairSlots);
+    List<MovementTemplateDto> findTemplates(Set<UUID> authors, int boardCount, int pairSlots, int teamPairCount);
 
     void save(MovementDto movementDto);
 
     Optional<UUID> find(int pairsCount, int roundsCount, String movementType);
+    void lockTemplate(int pairsCount, int roundsCount, String movementType);
 
     void delete(UUID uuid);
 }

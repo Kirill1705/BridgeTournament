@@ -1,5 +1,7 @@
 package thor.bridge_tournament.infrastructure;
 
+import org.springframework.context.ApplicationEventPublisher;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import thor.bridge_tournament.core.domain.BoardEntryManager;
@@ -68,7 +70,9 @@ public class ServiceConfig {
                 new BooleanUserSetting(SettingKey.SHOW_OWN_PAIR_POINTS,
                         "IMP/MP для своей оси", false),
                 new BooleanUserSetting(SettingKey.ASK_BOARD_LOOKUP_MODE,
-                        "Спрашивать ID или номер", false)
+                        "Спрашивать ID или номер", false),
+                new BooleanUserSetting(SettingKey.CONFIRM_MCP_CHANGES,
+                        "Подтверждать изменения агента MCP", true)
         ));
     }
 
@@ -132,8 +136,8 @@ public class ServiceConfig {
 
     @Bean
     public BoardAnalysisService boardAnalysisService(BoardRepository boards, TournamentRepository tournaments,
-            @Lazy BoardResultSender sender, TransactionalManager transactions) {
-        return new BoardAnalysisServiceImpl(boards, tournaments, sender, transactions);
+            @Lazy BoardResultSender sender, TransactionalManager transactions, ApplicationEventPublisher events) {
+        return new BoardAnalysisServiceImpl(boards, tournaments, sender, transactions, events::publishEvent);
     }
 
     @Bean

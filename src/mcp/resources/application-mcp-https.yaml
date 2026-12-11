@@ -1,0 +1,13 @@
+server:
+  ssl:
+    bundle: mcp
+
+spring:
+  ssl:
+    bundle:
+      pem:
+        mcp:
+          reload-on-update: true
+          keystore:
+            certificate: file:${MCP_TLS_DIRECTORY}/fullchain.pem
+            private-key: file:${MCP_TLS_DIRECTORY}/privkey.pem

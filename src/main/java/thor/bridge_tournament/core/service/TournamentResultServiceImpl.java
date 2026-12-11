@@ -52,7 +52,15 @@ public class TournamentResultServiceImpl implements TournamentResultService {
 
     @Override
     public TournamentResultsDto getResults(UUID userId) {
-        Tournament tournament = getCurrentTournament(userId);
+        return results(getCurrentTournament(userId));
+    }
+
+    @Override
+    public TournamentResultsDto getResults(UUID userId, UUID tournamentId) {
+        return results(selectedTournamentForResults(userId, tournamentId));
+    }
+
+    private TournamentResultsDto results(Tournament tournament) {
         CountType countType = tournament.getCountType();
         Map<BoardEntry, Double> results = calculate(tournament, countType);
         return getResults(tournament, countType, results, results.isEmpty() ? List.of() : participants(tournament));
@@ -65,9 +73,13 @@ public class TournamentResultServiceImpl implements TournamentResultService {
 
     @Override
     public TournamentReportDto getReport(UUID userId, UUID tournamentId, Optional<CountType> scoringOverride) {
+        return createReport(selectedTournamentForResults(userId, tournamentId), scoringOverride);
+    }
+
+    private Tournament selectedTournamentForResults(UUID userId, UUID tournamentId) {
         Tournament tournament = currentTournamentManager.getSelected(userId, tournamentId, false);
         tournament.checkResultsAvailable(userId);
-        return createReport(tournament, scoringOverride);
+        return tournament;
     }
 
     @Override

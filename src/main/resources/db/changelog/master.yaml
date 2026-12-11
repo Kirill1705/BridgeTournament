@@ -51,3 +51,5 @@ databaseChangeLog:
       file: db/changelog/changeset/025-remove-preloaded-team-templates.sql
   - include:
       file: db/changelog/changeset/026-remove-tournament-movement-mode.sql
+  - include:
+      file: db/changelog/changeset/023-tournament-activity.sql

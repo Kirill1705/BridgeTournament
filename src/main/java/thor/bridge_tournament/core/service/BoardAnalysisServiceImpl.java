@@ -3,6 +3,7 @@ package thor.bridge_tournament.core.service;
 import lombok.RequiredArgsConstructor;
 import thor.bridge_tournament.core.mapping.DoubleDummyMapper;
 import thor.bridge_tournament.core.port.dto.board.BoardAnalysisRequestDto;
+import thor.bridge_tournament.core.port.dto.board.BoardAnalysisOutcome;
 import thor.bridge_tournament.core.port.dto.board.BoardDetailsDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.DoubleDummyDto;
@@ -19,6 +20,7 @@ import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 @RequiredArgsConstructor
 public class BoardAnalysisServiceImpl implements BoardAnalysisService {
@@ -28,6 +30,7 @@ public class BoardAnalysisServiceImpl implements BoardAnalysisService {
     private final TournamentRepository tournaments;
     private final BoardResultSender sender;
     private final TransactionalManager transactions;
+    private final Consumer<BoardAnalysisOutcome> observer;
 
     @Override
     public void save(BoardAnalysisRequestDto request, DoubleDummyDto analysis) {
@@ -37,6 +40,7 @@ public class BoardAnalysisServiceImpl implements BoardAnalysisService {
             if (request.tournamentId() != null) tournaments.getByIdForUpdate(request.tournamentId());
             Optional<BoardDto> current = currentBoard(request, true);
             if (current.isEmpty() || !sameDeal(current.get(), request.board())) {
+                completed(request, null, CHANGED_DEAL_MESSAGE);
                 notifyRequester(request, CHANGED_DEAL_MESSAGE);
                 return;
             }
@@ -44,10 +48,12 @@ public class BoardAnalysisServiceImpl implements BoardAnalysisService {
             if (request.requestedBy() == null && board.doubleDummy() != null) return;
             if (request.requestedBy() != null && !Objects.equals(board.doubleDummy(), request.board().doubleDummy())
                     && !Objects.equals(board.doubleDummy(), validated)) {
+                completed(request, null, "Таблица взяток уже обновлена.");
                 notifyRequester(request, "Таблица взяток уже обновлена." + RETRY_MINIMAX);
                 return;
             }
             boards.saveDetails(Map.of(board.id(), new BoardDetailsDto(board.deal(), validated)));
+            completed(request, validated, null);
             notifyRequester(request, "Минимакс сдачи №" + board.number() + " (ID " + board.id() + ") рассчитан и сохранён.");
         });
     }
@@ -55,6 +61,7 @@ public class BoardAnalysisServiceImpl implements BoardAnalysisService {
     @Override
     public void reportFailure(BoardAnalysisRequestDto request, String reason) {
         transactions.executeTransactional(() -> {
+            completed(request, null, reason);
             Optional<BoardDto> current = currentBoard(request, false);
             if (current.isEmpty() || !sameDeal(current.get(), request.board())) {
                 notifyRequester(request, CHANGED_DEAL_MESSAGE);
@@ -74,6 +81,12 @@ public class BoardAnalysisServiceImpl implements BoardAnalysisService {
                     + tournamentName + ": " + reason + "\nID сдачи: " + request.board().id();
             transactions.afterCommit(() -> sender.sendMessage(recipients, message));
         });
+    }
+
+    private void completed(BoardAnalysisRequestDto request, DoubleDummyDto analysis, String failure) {
+        if (request.jobId() != null) {
+            transactions.afterCommit(() -> observer.accept(new BoardAnalysisOutcome(request.jobId(), analysis, failure)));
+        }
     }
 
     private Optional<BoardDto> currentBoard(BoardAnalysisRequestDto request, boolean forUpdate) {

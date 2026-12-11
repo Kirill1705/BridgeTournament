@@ -4,6 +4,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -47,6 +48,8 @@ import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.MovementRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentNodeRepository;
 import thor.bridge_tournament.core.domain.movement.MovementBodyNode;
+import thor.bridge_tournament.core.domain.movement.ScheduledBoard;
+import thor.bridge_tournament.core.domain.movement.ScheduledBoard.Placement;
 import thor.bridge_tournament.core.port.dto.movement.MovementDto;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService.Edit;
@@ -154,7 +157,56 @@ public class TournamentTeamsTests {
     }
 
     @ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(ints = {2, 3, 4})
+    @ValueSource(ints = {3, 5})
+    public void oddTeamTemplatesKeepTheirExactTablesAndBoardPackages(int teamCount) {
+        UUID judge = user();
+        tournaments.createTournament(judge, "IMP", "Турнир с обменом пакетами");
+        UUID tournament = current.getByTd(judge).getUuid();
+        settings.editSettings(judge).setSetting(TournamentSettings.TEAMS_ENABLED.key().name(), "true");
+        List<PairDto> participants = pairs(judge, 2 * teamCount);
+        for (int team = 0; team < teamCount; team++) {
+            assertTrue(register(judge, tournament, participants.get(2 * team), participants.get(2 * team + 1),
+                    "Команда " + team).isEmpty());
+        }
+
+        int[][] packages = teamCount == 3
+                ? new int[][]{{1, 2, 3}, {3, 1, 2}}
+                : new int[][]{{1, 3, 2, 4, 5}, {2, 4, 1, 3, 6}, {5, 1, 3, 2, 4}, {6, 2, 4, 1, 3}};
+        int packSize = teamCount == 3 ? 6 : 3;
+        List<MovementBodyNode> schedule = new ArrayList<>();
+        for (int round = 0; round < packages.length; round++) {
+            int shift = round < packages.length / 2 ? 1 : -1;
+            for (int table = 0; table < teamCount; table++) {
+                int opponent = Math.floorMod(table + shift, teamCount);
+                schedule.add(new MovementBodyNode(2 * table + 1, 2 * opponent + 2, packages[round][table], round + 1, table));
+            }
+        }
+        String title = "Два матча по шесть сдач";
+        movements.addMovementTemplate(judge, title, new MovementDto("team_round_robin", packages.length, 2 * teamCount, schedule));
+        TemplateOption template = scheduling.templates(judge, tournament, 18).stream()
+                .filter(option -> title.equals(option.description())).findFirst().orElseThrow();
+        assertTrue(scheduling.templates(judge, tournament, 16).stream().noneMatch(option -> option.id().equals(template.id())));
+
+        Edit proposal = scheduling.planTemplate(judge, tournament, 18, template.id());
+        assertEquals(12 * teamCount, proposal.additions().size());
+        for (Placement slot : proposal.additions()) {
+            int pack = packages[slot.round() - 1][slot.table()];
+            assertEquals(pack, (slot.board() - 1) / packSize + 1);
+        }
+        for (PairDto pair : participants) {
+            List<Integer> boards = proposal.additions().stream().filter(slot -> slot.hasPair(pair.id()))
+                    .map(Placement::board).distinct().toList();
+            assertEquals(12, boards.size());
+        }
+        assertTrue(proposal.conflicts().isEmpty());
+        scheduling.apply(judge, proposal, false);
+        Set<Placement> saved = scheduling.schedule(judge).boards().stream()
+                .map(ScheduledBoard::placement).collect(Collectors.toSet());
+        assertEquals(Set.copyOf(proposal.additions()), saved);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {2, 3, 4})
     public void teamTemplateIsExplicitlyPlannedAndUsesEachBoardOnOneTablePerRound(int teamsCount) {
         UUID judge = user();
         tournaments.createTournament(judge, "MP", "Команды с расписанием");

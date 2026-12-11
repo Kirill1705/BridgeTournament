@@ -34,6 +34,11 @@ public class TelegramBoardResultSender implements BoardResultSender {
     private final JdbcTemplate jdbc;
     private final TelegramClient client;
     private final BoardResultMessages messages;
+    private final DeliveryAudit audit;
+
+    public TelegramBoardResultSender(JdbcTemplate jdbc, TelegramClient client, BoardResultMessages messages) {
+        this(jdbc, client, messages, (entry, user, channel, sent) -> {});
+    }
 
     @Override
     public void sendMessage(UUID userId, String text) {
@@ -66,22 +71,43 @@ public class TelegramBoardResultSender implements BoardResultSender {
 
     @Override
     public void sendProtocol(UUID userId, PairBoardResult result, boolean ownPairPoints) {
-        deliver(userId, chatId -> messages.sendProtocol(client, chatId, result, userId, ownPairPoints));
+        deliverResult(userId, result.entryId(), "protocol", chatId -> messages.sendProtocol(client, chatId, result, userId, ownPairPoints));
     }
 
     @Override
     public void requestConfirmation(UUID userId, PairBoardResult result) {
-        deliver(userId, chatId -> messages.requestConfirmation(client, chatId, result));
+        deliverResult(userId, result.entryId(), "confirmation_request", chatId -> messages.requestConfirmation(client, chatId, result));
     }
 
     @Override
     public void sendFullResult(UUID userId, PairBoardResult result, boolean ownPairPoints) {
-        deliver(userId, chatId -> messages.sendFullResult(client, chatId, result, userId, ownPairPoints));
+        deliverResult(userId, result.entryId(), "full_result", chatId -> messages.sendFullResult(client, chatId, result, userId, ownPairPoints));
     }
 
     @Override
     public void sendRejection(UUID userId, BoardEntryDto entry) {
-        deliver(userId, chatId -> messages.sendRejection(client, chatId, entry));
+        deliverResult(userId, entry.id(), "rejection", chatId -> messages.sendRejection(client, chatId, entry));
+    }
+
+    private void deliverResult(UUID userId, UUID entryId, String channel, Delivery delivery) {
+        boolean sent = false;
+        try {
+            deliver(userId, delivery);
+            sent = true;
+        } finally {
+            if (entryId != null) {
+                try {
+                    audit.record(entryId, userId, channel, sent);
+                } catch (RuntimeException error) {
+                    log.warn("Не удалось записать статус доставки результата {}", entryId, error);
+                }
+            }
+        }
+    }
+
+    @FunctionalInterface
+    public interface DeliveryAudit {
+        void record(UUID entry, UUID user, String channel, boolean sent);
     }
 
     private void deliver(UUID userId, Delivery delivery) {

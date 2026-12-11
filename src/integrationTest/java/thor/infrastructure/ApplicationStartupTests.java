@@ -9,7 +9,6 @@ import org.springframework.context.ApplicationContext;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.BridgeTournamentApplication;
 import thor.bridge_tournament.core.port.output.BoardResultSender;
-import thor.bridge_tournament.presentation.telegram.TelegramBotMainClass;
 import thor.bridge_tournament.presentation.telegram.TelegramCommand;
 import thor.bridge_tournament.presentation.telegram.handler.CommandHandler;
 
@@ -32,10 +31,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 public class ApplicationStartupTests {
     @Autowired
     private ApplicationContext context;
-
-    // Prevent the constructor from changing commands of a real Telegram bot.
-    @MockitoBean
-    private TelegramBotMainClass telegramBot;
 
     @MockitoBean
     private TelegramClient telegramClient;
