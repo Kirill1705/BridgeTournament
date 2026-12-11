@@ -26,16 +26,18 @@ public enum TournamentMenu {
     STATUS(TOURNAMENT, "Управление турниром"),
     PLAYER_TEAMS(TEAMS, "Моя команда"),
     DIRECTOR_TEAMS(TEAMS_BY_TD, "Управление командами"),
-    REPORTS(TOURNAMENT_RESULTS, "Результаты турнира");
+    REPORTS(TOURNAMENT_RESULTS, "Результаты турнира"),
+    ACCOUNT(PROFILE, "Профиль");
 
     private static final Set<TelegramCommand> SUBCOMMANDS = Set.of(
             MOVEMENT_CARD, NEXT_ROUND, VIEW_MEETING, MOVEMENT_CARD_BY_TD, VIEW_MOVEMENT_BY_TD, PLAN_MOVEMENT, CLEAR_MOVEMENT, ADD_MEETING, REMOVE_MEETING,
             ADD_TOURNAMENT_ENTRY_BY_TD, REMOVE_ENTRY, SWAP_AXES,
             ADD_TOURNAMENT_PAIR, REMOVE_PLAYER, TelegramCommand.PLAYERS, ADD_TD, CHANGE_PLAYER, TDS, DETACH_DIRECTOR_TOURNAMENT,
-            ADD_TOURNAMENT_ENTRY, ADD_ENTRY_OUTSIDE, ADD_ENTRY, HAND, RESTORE_HAND, VIEW_BOARD, CLEAR_DEAL, FIX, MINIMAX,
+            ADD_TOURNAMENT_ENTRY, ADD_ENTRY_OUTSIDE, ADD_ENTRY, HAND, RESTORE_HAND, VIEW_BOARD, CLEAR_DEAL, FIX, MINIMAX, ADD_PBN,
             JOIN, JOIN_WITHOUT_PARTNER, LEAVE, DETACH_PLAYER_TOURNAMENT,
             CREATE, START_TOURNAMENT, CANCEL_TOURNAMENT_START, PRELIMINARY_RESULTS, FINISH_TOURNAMENT,
-            ADD_TEAM, LEAVE_TEAM, ADD_TEAM_BY_TD, REMOVE_TEAM_BY_TD, PAIR_RESULTS, TEAM_RESULTS);
+            ADD_TEAM, LEAVE_TEAM, ADD_TEAM_BY_TD, REMOVE_TEAM_BY_TD, PAIR_RESULTS, TEAM_RESULTS,
+            REGISTER, SETTINGS, EDIT_PROFILE, CHANGE_TELEGRAM_ACCOUNT);
 
     private final TelegramCommand command;
     private final String description;
@@ -52,7 +54,11 @@ public enum TournamentMenu {
         TournamentContextDto player = context.playerTournament();
         TournamentContextDto director = context.directorTournament();
         if (context.userId() == null) {
-            return this == DEALS ? List.of(VIEW_BOARD) : List.of();
+            return switch (this) {
+                case DEALS -> List.of(VIEW_BOARD);
+                case ACCOUNT -> List.of(REGISTER);
+                default -> List.of();
+            };
         }
         return switch (this) {
             case PLAYER_MOVEMENT -> movementActions(player, director);
@@ -73,6 +79,7 @@ public enum TournamentMenu {
             case PLAYER_TEAMS -> playerTeamActions(player);
             case DIRECTOR_TEAMS -> directorTeamActions(director);
             case REPORTS -> reportsActions(context);
+            case ACCOUNT -> List.of(SETTINGS, EDIT_PROFILE, CHANGE_TELEGRAM_ACCOUNT);
         };
     }
 
@@ -94,6 +101,7 @@ public enum TournamentMenu {
             if (player.hasSchedule()) actions.add(ADD_ENTRY_OUTSIDE);
         }
         actions.addAll(List.of(HAND, RESTORE_HAND, VIEW_BOARD, CLEAR_DEAL, FIX, MINIMAX));
+        if (context.directorTournament() != null) actions.add(ADD_PBN);
         return actions;
     }
 

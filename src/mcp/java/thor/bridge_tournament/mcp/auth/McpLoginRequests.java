@@ -4,9 +4,11 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import thor.bridge_tournament.mcp.McpApplication;
 import thor.bridge_tournament.mcp.McpProperties;
+import thor.bridge_tournament.presentation.telegram.TelegramAccountTransferred;
 
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -122,6 +124,12 @@ public class McpLoginRequests {
         if (login == null || login.status != Status.TELEGRAM_OPENED || login.telegramId != telegramId) return false;
         login.status = allow ? Status.APPROVED : Status.DENIED;
         return true;
+    }
+
+    @EventListener
+    public synchronized void invalidateLoginsAfterAccountChange(TelegramAccountTransferred change) {
+        requests.values().removeIf(login -> login.telegramId == change.previousTelegramId()
+                || login.telegramId == change.newTelegramId());
     }
 
     public synchronized String prepareAuthorization(HttpServletRequest request) {

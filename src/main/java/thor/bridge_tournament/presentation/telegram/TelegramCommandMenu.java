@@ -80,6 +80,18 @@ public class TelegramCommandMenu {
         refresh(List.copyOf(targets), client);
     }
 
+    public void refreshAfterAccountChange(long previousTelegramId, long newTelegramId, String username, TelegramClient client) {
+        MenuTarget previous = new MenuTarget(previousTelegramId, previousTelegramId, true);
+        MenuTarget current = new MenuTarget(newTelegramId, newTelegramId, true);
+        if (admins.isAdmin(username)) adminUsers.add(current.identity());
+        else adminUsers.remove(current.identity());
+        targets.add(current);
+        List<MenuTarget> affected = new ArrayList<>(targets.stream()
+                .filter(target -> target.userId() == previousTelegramId || target.userId() == newTelegramId).toList());
+        if (!affected.contains(previous)) affected.add(previous);
+        refresh(affected, client);
+    }
+
     public void refreshRegisteredUsers(TelegramClient client) {
         String afterExternalId = "";
         try {
@@ -178,16 +190,16 @@ public class TelegramCommandMenu {
 
     public static List<TelegramCommand> commandNames(UserTournamentContextDto context) {
         if (context.userId() == null) {
-            return List.of(TelegramCommand.HELP, TelegramCommand.REGISTER, TelegramCommand.BOARDS, TelegramCommand.CURRENT);
+            return List.of(TelegramCommand.HELP, TelegramCommand.PROFILE, TelegramCommand.BOARDS, TelegramCommand.CURRENT);
         }
         List<TelegramCommand> names = new ArrayList<>();
         for (TournamentMenu menu : TournamentMenu.values()) {
-            if (!menu.actions(context).isEmpty()) names.add(menu.getCommand());
+            if (menu != TournamentMenu.ACCOUNT && !menu.actions(context).isEmpty()) names.add(menu.getCommand());
         }
         TournamentContextDto director = context.directorTournament();
-        names.addAll(List.of(TelegramCommand.CURRENT, TelegramCommand.SETTINGS));
+        names.addAll(List.of(TelegramCommand.CURRENT, TelegramCommand.PROFILE));
         if (director != null) {
-            names.addAll(List.of(TelegramCommand.TOURNAMENT_SETTINGS, TelegramCommand.ADD_PBN));
+            names.add(TelegramCommand.TOURNAMENT_SETTINGS);
         }
         names.add(TelegramCommand.HELP);
         return List.copyOf(names);

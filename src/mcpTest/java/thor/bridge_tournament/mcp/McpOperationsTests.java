@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
@@ -29,6 +31,7 @@ import thor.bridge_tournament.core.port.input.UserSettingsService;
 import thor.bridge_tournament.mcp.auth.McpPendingProfile;
 import thor.bridge_tournament.mcp.auth.McpSecurity;
 import thor.bridge_tournament.mcp.write.McpChangeApprovals;
+import thor.bridge_tournament.presentation.telegram.TelegramAccountTransferred;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -38,6 +41,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
@@ -72,8 +76,25 @@ public class McpOperationsTests {
     private RegisteredClientRepository clients;
     @Autowired
     private McpProperties properties;
+    @Autowired
+    private ApplicationEventPublisher events;
     @MockitoBean
     private TelegramClient telegram;
+
+    @Test
+    public void accountChangeRevokesReplacedSubjectsAndKeepsTheSourceProfileToken() {
+        Actor source = register();
+        Actor target = register();
+        String sourceToken = token(source.id().toString(), true);
+        String targetToken = token(target.id().toString(), true);
+        String pendingToken = token(McpPendingProfile.PREFIX + target.telegramId(), true);
+
+        events.publishEvent(new TelegramAccountTransferred(source.telegramId(), target.telegramId(), "new_profile", Optional.of(target.id())));
+
+        assertTrue(authorizations.findByToken(sourceToken, OAuth2TokenType.ACCESS_TOKEN).getAccessToken().isActive());
+        assertFalse(authorizations.findByToken(targetToken, OAuth2TokenType.ACCESS_TOKEN).getAccessToken().isActive());
+        assertFalse(authorizations.findByToken(pendingToken, OAuth2TokenType.ACCESS_TOKEN).getAccessToken().isActive());
+    }
 
     @Test
     public void writeScopeAndTelegramApprovalAreBothRequiredAndApprovedRetryDoesNotApplyTwice() throws Exception {

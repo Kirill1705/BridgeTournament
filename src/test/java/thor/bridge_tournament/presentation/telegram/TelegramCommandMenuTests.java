@@ -6,6 +6,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedConstruction;
+import org.springframework.context.ApplicationEventPublisher;
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
 import org.telegram.telegrambots.meta.api.methods.commands.SetMyCommands;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
@@ -23,10 +24,14 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.core.port.input.UserService;
+import thor.bridge_tournament.core.port.input.UserSettingsService;
+import thor.bridge_tournament.core.service.TelegramAccountChangeService;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.domain.identity.LinkedExternalAccount;
+import thor.bridge_tournament.core.domain.player.ProfileField;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
+import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentContextDto;
 import thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler;
@@ -44,18 +49,21 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static org.junit.jupiter.api.Assertions.*;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.dispatcherForMenu;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.menuAction;
+import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.callback;
+import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.selectionButton;
+import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.selectionButtons;
 import static org.mockito.Mockito.*;
 
 public class TelegramCommandMenuTests {
     private static final List<String> DIRECTOR = List.of("movementbytd", "entriesbytd", "playersbytd", "boards", "participation",
-            "tournament", "tournamentresults", "current", "settings", "tournamentsettings", "addpbn", "help");
-    private static final List<String> IDLE = List.of("boards", "participation", "tournament", "current", "settings", "help");
+            "tournament", "tournamentresults", "current", "profile", "tournamentsettings", "help");
+    private static final List<String> IDLE = List.of("boards", "participation", "tournament", "current", "profile", "help");
     private static final long PLAYER_ID = 5_000_000_001L;
     private static final long TD_ID = 5_000_000_002L;
 
     @Test
-    public void defaultMenuContainsHelpAndRegisterWhileHelpListsAllHandlersByGroup() throws Exception {
-        List<String> names = List.of("help", "boards", "participation", "tournament", "current", "create", "nextround", "register", "joinwithoutpartner",
+    public void defaultMenuContainsHelpAndProfileWhileHelpListsAllHandlersByGroup() throws Exception {
+        List<String> names = List.of("help", "boards", "participation", "tournament", "current", "create", "nextround", "profile", "register", "joinwithoutpartner",
                 "addtournamententry", "fix", "movementcard", "addboard", "addentry", "join", "viewboard");
         List<CommandHandler> handlers = names.stream().map(name -> {
             CommandHandler handler = mock(CommandHandler.class);
@@ -70,7 +78,7 @@ public class TelegramCommandMenuTests {
             ArgumentCaptor<SetMyCommands> menu = ArgumentCaptor.forClass(SetMyCommands.class);
             verify(clients.constructed().getFirst()).execute(menu.capture());
             assertInstanceOf(BotCommandScopeDefault.class, menu.getValue().getScope());
-            assertEquals(List.of("help", "register", "boards", "current"),
+            assertEquals(List.of("help", "profile", "boards", "current"),
                     menu.getValue().getCommands().stream().map(BotCommand::getCommand).toList());
         }
 
@@ -89,7 +97,7 @@ public class TelegramCommandMenuTests {
                 /boards - Описание boards
                 /participation - Описание participation
                 /current - Описание current
-                /register - Описание register
+                /profile - Описание profile
 
                 Команды для судей:
                 /tournament - Описание tournament
@@ -115,8 +123,38 @@ public class TelegramCommandMenuTests {
 
     @Test
     public void unregisteredAndRegisteredIdleUsersHaveExactlyTheirRequestedMenus() {
-        assertEquals(List.of("help", "register", "boards", "current"), commandNames(UserTournamentContextDto.unregistered()));
+        assertEquals(List.of("help", "profile", "boards", "current"), commandNames(UserTournamentContextDto.unregistered()));
         assertEquals(IDLE, commandNames(context(null, null)));
+    }
+
+    @Test
+    public void registeredUserCanEditProfileFromTheCommonMenu() throws Exception {
+        UserIdentityService identities = mock(UserIdentityService.class);
+        UserTournamentContextDto context = context(null, null);
+        UUID userId = context.userId();
+        ExternalIdentity telegram = identity(PLAYER_ID);
+        when(identities.resolve(telegram, null)).thenReturn(Optional.of(userId));
+        when(identities.getTournamentContexts(List.of(telegram))).thenReturn(Map.of(telegram, context));
+        when(identities.getProfile(userId, telegram)).thenReturn(new UserDto(userId, null, "Анна", "Иванова", 2d));
+        when(identities.updateProfile(userId, telegram, ProfileField.SURNAME, "Петрова"))
+                .thenReturn(new UserDto(userId, null, "Анна", "Петрова", 2d));
+        MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::profileMenu,
+                new RegisterCommandHandler(identities), new SettingsCommandHandler(mock(UserSettingsService.class)),
+                new EditProfileCommandHandler(identities), new ChangeTelegramCommandHandler(
+                        mock(TelegramAccountChangeService.class), mock(ApplicationEventPublisher.class)));
+        TelegramClient client = mock(TelegramClient.class);
+        TelegramBotMainClass bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler(),
+                mock(TelegramCommandMenu.class), client);
+
+        bot.consume(update("/profile", PLAYER_ID, 100L, "private"));
+        assertEquals(List.of("Мои настройки", "Мои данные", "Сменить Telegram"),
+                selectionButtons(client).stream().map(button -> button.getText()).toList());
+        bot.consume(menuAction(client, "editprofile"));
+        bot.consume(callback(selectionButton(client, ":SURNAME")));
+        bot.consume(callback(selectionButton(client, ":change")));
+        bot.consume(update("Петрова", PLAYER_ID, 100L, "private"));
+
+        verify(identities).updateProfile(userId, telegram, ProfileField.SURNAME, "Петрова");
     }
 
     @ParameterizedTest
@@ -125,10 +163,11 @@ public class TelegramCommandMenuTests {
         UserTournamentContextDto context = context(tournament(status, true), tournament(status, false));
         List<String> names = commandNames(context);
         assertTrue(names.contains("boards"));
-        assertTrue(Set.of("hand", "handid", "restorehand", "cleardeal", "minimax", "minimaxid", "viewboard", "addentry")
+        assertTrue(Set.of("hand", "handid", "restorehand", "cleardeal", "minimax", "minimaxid", "viewboard", "addentry", "addpbn")
                 .stream().noneMatch(names::contains));
         assertTrue(TournamentMenu.DEALS.actions(context).containsAll(List.of(TelegramCommand.HAND, TelegramCommand.RESTORE_HAND,
-                TelegramCommand.CLEAR_DEAL, TelegramCommand.MINIMAX, TelegramCommand.VIEW_BOARD)));
+                TelegramCommand.CLEAR_DEAL, TelegramCommand.MINIMAX, TelegramCommand.VIEW_BOARD, TelegramCommand.ADD_PBN)));
+        assertFalse(TournamentMenu.DEALS.actions(context(tournament(status, true), null)).contains(TelegramCommand.ADD_PBN));
     }
 
     @ParameterizedTest
@@ -235,7 +274,7 @@ public class TelegramCommandMenuTests {
         assertEquals(PLAYER_ID, playerScope.getUserId());
         BotCommandScopeChatMember otherScope = assertInstanceOf(BotCommandScopeChatMember.class, requests.getAllValues().get(3).getScope());
         assertEquals(TD_ID, otherScope.getUserId());
-        assertEquals(List.of("help", "register", "boards", "current"), names(requests.getAllValues().get(3)));
+        assertEquals(List.of("help", "profile", "boards", "current"), names(requests.getAllValues().get(3)));
         verify(identities, never()).resolve(any(), any());
         verify(identities, never()).register(any(), any());
     }
@@ -291,10 +330,12 @@ public class TelegramCommandMenuTests {
             registered.set(true);
             return registeredContext.userId();
         });
-        var dispatcher = new MainCommandHandler(handlers(new RegisterCommandHandler(identities)), identities);
+        CommandHandler[] commands = handlers(new RegisterCommandHandler(identities)).toArray(CommandHandler[]::new);
+        MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::profileMenu, commands);
         try (MockedConstruction<OkHttpTelegramClient> clients = mockConstruction(OkHttpTelegramClient.class)) {
             var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler(), new TelegramCommandMenu(identities));
-            bot.consume(update("/register", PLAYER_ID, 100L, "private"));
+            bot.consume(update("/profile", PLAYER_ID, 100L, "private"));
+            bot.consume(menuAction(clients.constructed().getFirst(), "register"));
             bot.consume(update("Анна", PLAYER_ID, 100L, "private"));
             bot.consume(update("Иванова", PLAYER_ID, 100L, "private"));
             verify(identities, never()).register(any(), any());
@@ -302,10 +343,10 @@ public class TelegramCommandMenuTests {
 
             ArgumentCaptor<SetMyCommands> requests = ArgumentCaptor.forClass(SetMyCommands.class);
             verify(clients.constructed().getFirst(), times(3)).execute(requests.capture());
-            assertEquals(List.of("help", "register", "boards", "current"), names(requests.getAllValues().get(1)));
+            assertEquals(List.of("help", "profile", "boards", "current"), names(requests.getAllValues().get(1)));
             assertEquals(IDLE, names(requests.getAllValues().getLast()));
             verify(identities, times(1)).register(any(), any());
-            verify(identities, never()).resolve(any(), any());
+            verify(identities).resolve(identity(PLAYER_ID), null);
         }
     }
 
@@ -340,7 +381,7 @@ public class TelegramCommandMenuTests {
             verify(clients.constructed().getFirst(), times(4)).execute(requests.capture());
             SetMyCommands last = requests.getValue();
             assertEquals("100", assertInstanceOf(BotCommandScopeChat.class, last.getScope()).getChatId());
-            assertEquals(List.of("movement", "boards", "participation", "tournament", "tournamentresults", "current", "settings", "help"), names(last));
+            assertEquals(List.of("movement", "boards", "participation", "tournament", "tournamentresults", "current", "profile", "help"), names(last));
             verify(identities, times(1)).getTournamentContexts(argThat(requested -> requested.size() == 2));
         }
     }

@@ -95,6 +95,11 @@ public class TournamentCommandMenus {
         return new MenuHandler(TournamentMenu.REPORTS);
     }
 
+    @Bean
+    public CommandHandler profileMenu() {
+        return new MenuHandler(TournamentMenu.ACCOUNT);
+    }
+
     private UserTournamentContextDto context(ExternalIdentity identity) {
         return identities.getTournamentContexts(List.of(identity))
                 .getOrDefault(identity, UserTournamentContextDto.unregistered());
@@ -170,8 +175,9 @@ public class TournamentCommandMenus {
             List<CommandMenuSession.Choice> actions = actions(opened, mode).stream().map(byCommand::get).filter(Objects::nonNull)
                     .map(handler -> new CommandMenuSession.Choice(handler.getName(), handler.getDescription(), activeClient -> {
                         UserTournamentContextDto current = context(identity);
-                        if (!sameTournamentContext(opened, current, userId)
-                                || !actions(current, mode).contains(handler.getCommand())) {
+                        boolean sameContext = menu == TournamentMenu.ACCOUNT ? Objects.equals(userId, current.userId())
+                                : sameTournamentContext(opened, current, userId);
+                        if (!sameContext || !actions(current, mode).contains(handler.getCommand())) {
                             return unavailable(update, activeClient);
                         }
                         if (mode != null && handler instanceof BoardLookupHandler boardHandler) {

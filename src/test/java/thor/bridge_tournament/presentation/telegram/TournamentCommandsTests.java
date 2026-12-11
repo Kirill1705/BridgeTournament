@@ -200,7 +200,7 @@ public class TournamentCommandsTests {
 
         assertEquals(List.of("Как игрок", "Как судья"), buttons().stream().map(InlineKeyboardButton::getText).toList());
         assertTrue(session.handleMessage(callback(buttonEnding(":player")), client));
-        assertTrue(lastMessage().getText().contains("/register"));
+        assertTrue(lastMessage().getText().contains("/profile"));
         verify(tournaments, never()).getCurrentTournaments(any());
         assertTrue(TelegramCommandMenu.commandNames(thor.bridge_tournament.core.port.dto.UserTournamentContextDto.unregistered())
                 .contains(TelegramCommand.CURRENT));

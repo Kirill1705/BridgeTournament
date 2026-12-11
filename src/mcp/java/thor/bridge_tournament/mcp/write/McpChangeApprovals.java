@@ -1,13 +1,16 @@
 package thor.bridge_tournament.mcp.write;
 
 import org.springframework.context.annotation.Profile;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import thor.bridge_tournament.mcp.McpApplication;
 import thor.bridge_tournament.mcp.McpToolCatalog.ToolError;
+import thor.bridge_tournament.presentation.telegram.TelegramAccountTransferred;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -62,6 +65,22 @@ public class McpChangeApprovals {
             if (request.status != Status.PENDING || request.telegramId != telegramId) return false;
             request.status = approve ? Status.APPROVED : Status.REJECTED;
             return true;
+        }
+    }
+
+    @EventListener
+    public void invalidatePendingChangesAfterAccountChange(TelegramAccountTransferred change) {
+        List<Request> pending;
+        synchronized (this) {
+            pending = List.copyOf(requests.values());
+        }
+        for (Request request : pending) {
+            synchronized (request) {
+                if (request.status == Status.PENDING && (request.telegramId == change.previousTelegramId()
+                        || request.telegramId == change.newTelegramId())) {
+                    request.status = Status.REJECTED;
+                }
+            }
         }
     }
 

@@ -9,19 +9,31 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
+import thor.bridge_tournament.core.domain.identity.IdentityProvider;
+import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentContextDto;
 import thor.bridge_tournament.core.port.input.BoardService;
 import thor.bridge_tournament.core.port.input.BoardDealService;
+import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.telegram.handler.AddBoardHandler;
 import thor.bridge_tournament.presentation.telegram.handler.AddPbnHandler;
+import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
+import thor.bridge_tournament.presentation.telegram.handler.TournamentCommandMenus;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.message;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.callback;
+import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.dispatcherForMenu;
+import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.menuAction;
 
 public class PbnCommandsTests {
     private final BoardService boards = mock(BoardService.class);
@@ -66,10 +78,22 @@ public class PbnCommandsTests {
         verify(boards).addBoard(99);
     }
 
-    @Test
-    public void judicialImportPassesAuthorsInternalUuidAndReturnsCountWhileInvalidFileIsNotDownloaded() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    public void directorImportsPbnThroughBoardsInEitherLookupMode(boolean byId) throws Exception {
         UUID td = UUID.randomUUID();
-        UserSession session = new AddPbnHandler(deals, files).handle(message("/addpbn"), client, td).orElseThrow();
+        Update start = message("/boards");
+        ExternalIdentity identity = new ExternalIdentity(IdentityProvider.TELEGRAM, start.getMessage().getFrom().getId().toString());
+        UserIdentityService identities = mock(UserIdentityService.class);
+        when(identities.resolve(identity, null)).thenReturn(Optional.of(td));
+        TournamentContextDto tournament = new TournamentContextDto(UUID.randomUUID(), TournamentStatus.FINISHED, false);
+        when(identities.getTournamentContexts(any())).thenReturn(Map.of(identity, new UserTournamentContextDto(td, null, tournament)));
+        AddPbnHandler importPbn = new AddPbnHandler(deals, files);
+        assertFalse(importPbn.canHandle("addpbn"));
+        MainCommandHandler dispatcher = dispatcherForMenu(identities, byId, TournamentCommandMenus::boardsMenu, importPbn);
+        UserSession session = dispatcher.handle(start, client, "boards").orElseThrow();
+        if (byId) assertFalse(session.handleMessage(menuAction(client, BoardLookupMode.INTERNAL_ID.getCallback()), client));
+        assertFalse(session.handleMessage(menuAction(client, importPbn.getName()), client));
         assertThrows(DomainValidationException.class, () -> session.handleMessage(document("wrong.txt"), client));
         verifyNoInteractions(downloads, deals);
         Update outsider = document("example.pbn");

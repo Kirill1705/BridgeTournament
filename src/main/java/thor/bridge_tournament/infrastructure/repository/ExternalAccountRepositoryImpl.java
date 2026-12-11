@@ -42,6 +42,12 @@ public class ExternalAccountRepositoryImpl implements ExternalAccountRepository 
     }
 
     @Override
+    public void replaceIdentity(ExternalIdentity previous, ExternalIdentity replacement, UUID userId) {
+        jdbcTemplate.update("UPDATE external_accounts SET external_id = ? WHERE provider = ? AND external_id = ? AND user_id = ?",
+                replacement.externalId(), previous.provider().name(), previous.externalId(), userId);
+    }
+
+    @Override
     public Optional<UUID> findPendingUserIdForUpdate(IdentityProvider provider, String username) {
         jdbcTemplate.queryForObject("SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(?, 0))",
                 Integer.class, "usernames:" + provider.name());

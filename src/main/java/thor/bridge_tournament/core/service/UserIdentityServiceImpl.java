@@ -7,6 +7,8 @@ import thor.bridge_tournament.core.domain.identity.LinkedExternalAccount;
 import thor.bridge_tournament.core.exception.AccountLinkException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.domain.player.User;
+import thor.bridge_tournament.core.domain.player.ProfileField;
+import thor.bridge_tournament.core.domain.player.SportCategory;
 import thor.bridge_tournament.core.mapping.UserMapper;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
@@ -15,7 +17,10 @@ import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.ExternalAccountRepository;
 import thor.bridge_tournament.core.port.output.repository.UserRepository;
 import thor.bridge_tournament.core.port.output.repository.UserContextRepository;
+import thor.bridge_tournament.core.port.output.repository.UserProfileMergeRepository;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Objects;
@@ -29,6 +34,7 @@ public class UserIdentityServiceImpl implements UserIdentityService {
     private final UserRepository userRepository;
     private final TransactionalManager transactionalManager;
     private final UserContextRepository userContextRepository;
+    private final UserProfileMergeRepository profileMerges;
 
     @Override
     public Map<ExternalIdentity, UserTournamentContextDto> getTournamentContexts(Collection<ExternalIdentity> identities) {
@@ -97,6 +103,80 @@ public class UserIdentityServiceImpl implements UserIdentityService {
             updateUsername(identity, currentUsername, userId);
             return userId;
         });
+    }
+
+    @Override
+    public UserDto getProfile(UUID userId, ExternalIdentity identity) {
+        return transactionalManager.executeTransactional(() -> {
+            if (externalAccountRepository.findIdentityByUserId(userId, identity.provider()).filter(identity::equals).isEmpty()) {
+                throw unlinkedProfile();
+            }
+            return userRepository.getById(userId);
+        });
+    }
+
+    @Override
+    public UserDto updateProfile(UUID userId, ExternalIdentity identity, ProfileField field, String input) {
+        return transactionalManager.executeTransactional(() -> {
+            if (externalAccountRepository.findUserIdForUpdate(identity).filter(userId::equals).isEmpty()) {
+                throw unlinkedProfile();
+            }
+            UserDto current = userRepository.getById(userId);
+            String name = field == ProfileField.NAME ? User.requireSingleWordName(input) : current.name();
+            String surname = field == ProfileField.SURNAME ? User.requireSingleWordName(input) : current.surname();
+            Double category = field == ProfileField.SPORT_CATEGORY ? parseSportCategory(input) : current.sportCategory();
+            UserDto updated = new UserDto(userId, current.username(), name, surname, category,
+                    current.externallyAvailable(), current.scopeTournamentId());
+            userRepository.addUser(updated);
+            return updated;
+        });
+    }
+
+    @Override
+    public Optional<UUID> transferTelegramAccount(UUID userId, long previousTelegramId, long newTelegramId, String username) {
+        ExternalIdentity previous = new ExternalIdentity(IdentityProvider.TELEGRAM, Long.toString(previousTelegramId));
+        ExternalIdentity replacement = new ExternalIdentity(IdentityProvider.TELEGRAM, Long.toString(newTelegramId));
+        String normalized = normalizeUsername(username);
+        if (previousTelegramId == newTelegramId || normalized == null) {
+            throw new DomainValidationException("Нужен другой аккаунт Telegram с username.");
+        }
+        return transactionalManager.executeTransactional(() -> {
+            boolean previousFirst = previousTelegramId < newTelegramId;
+            Optional<UUID> first = externalAccountRepository.findUserIdForUpdate(previousFirst ? previous : replacement);
+            Optional<UUID> second = externalAccountRepository.findUserIdForUpdate(previousFirst ? replacement : previous);
+            Optional<UUID> owner = previousFirst ? first : second;
+            Optional<UUID> destination = previousFirst ? second : first;
+            if (owner.filter(userId::equals).isEmpty()) throw unlinkedProfile();
+            if (externalAccountRepository.findPendingUserIdForUpdate(IdentityProvider.TELEGRAM, normalized)
+                    .filter(reserved -> destination.filter(reserved::equals).isEmpty()).isPresent()) {
+                throw new DomainValidationException("Новый Telegram-аккаунт зарезервирован для другого профиля.");
+            }
+            if (destination.filter(userId::equals).isPresent()) {
+                throw new DomainValidationException("Новый аккаунт уже привязан к этому профилю.");
+            }
+            destination.ifPresent(target -> profileMerges.merge(userId, target));
+            UserDto profile = userRepository.getById(userId);
+            userRepository.releaseUsername(IdentityProvider.TELEGRAM, normalized, userId);
+            userRepository.addUser(new UserDto(userId, normalized, profile.name(), profile.surname(), profile.sportCategory(),
+                    profile.externallyAvailable(), profile.scopeTournamentId()), IdentityProvider.TELEGRAM);
+            externalAccountRepository.replaceIdentity(previous, replacement, userId);
+            updateUsername(replacement, normalized, userId);
+            return destination;
+        });
+    }
+
+    private Double parseSportCategory(String input) {
+        String value = input.strip().replace(',', '.');
+        try {
+            double category = new SportCategory(value.equals("-") ? null : Double.parseDouble(value)).value();
+            return BigDecimal.valueOf(category).setScale(1, RoundingMode.HALF_UP).doubleValue();
+        } catch (NumberFormatException ignored) {
+            throw new DomainValidationException("Укажите спортивный разряд числом от −5 до 5 или введите «-».");
+        }
+    }
+
+    private DomainValidationException unlinkedProfile() {
+        return new DomainValidationException("Этот Telegram-аккаунт больше не привязан к профилю.");
     }
 
     @Override

@@ -53,3 +53,5 @@ databaseChangeLog:
       file: db/changelog/changeset/026-remove-tournament-movement-mode.sql
   - include:
       file: db/changelog/changeset/023-tournament-activity.sql
+  - include:
+      file: db/changelog/changeset/027-telegram-account-changes.sql

@@ -176,8 +176,9 @@ public class ServiceConfig {
     }
 
     @Bean
-    public UserIdentityService userIdentityService(ExternalAccountRepository externalAccountRepository, UserRepository userRepository, TransactionalManager transactionalManager, UserContextRepository userContextRepository) {
-        return new UserIdentityServiceImpl(externalAccountRepository, userRepository, transactionalManager, userContextRepository);
+    public UserIdentityService userIdentityService(ExternalAccountRepository externalAccountRepository, UserRepository userRepository,
+            TransactionalManager transactionalManager, UserContextRepository userContextRepository, UserProfileMergeRepository profileMerges) {
+        return new UserIdentityServiceImpl(externalAccountRepository, userRepository, transactionalManager, userContextRepository, profileMerges);
     }
 
     @Bean

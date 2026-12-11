@@ -71,7 +71,7 @@ public class McpTelegramConsentHandler implements TelegramPreSessionHandler {
         ExternalIdentity identity = new ExternalIdentity(IdentityProvider.TELEGRAM, sender.getId().toString());
         UserTournamentContextDto context = identities.getTournamentContexts(List.of(identity)).get(identity);
         if ((context == null || context.userId() == null) && !logins.canRegister(id)) {
-            send(client, sender.getId(), "Сначала завершите регистрацию в боте командой /register. Затем откройте ссылку из браузера ещё раз.");
+            send(client, sender.getId(), "Сначала откройте /profile и выберите «Зарегистрироваться». Затем откройте ссылку из браузера ещё раз.");
             return;
         }
         McpLoginRequests.View login = logins.requestConsent(id, sender.getId(), context == null ? null : context.userId(),
