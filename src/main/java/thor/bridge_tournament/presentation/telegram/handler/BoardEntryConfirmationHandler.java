@@ -45,7 +45,7 @@ public class BoardEntryConfirmationHandler {
         Optional<UUID> userId = identities.resolve(new ExternalIdentity(IdentityProvider.TELEGRAM, sender.getId().toString()), sender.getUserName());
         if (userId.isEmpty()) {
             client.execute(SendMessage.builder().chatId(TelegramUtils.getChatId(update))
-                    .text("Сначала зарегистрируйтесь: /register.").build());
+                    .text("В /profile выберите «Зарегистрироваться».").build());
             return;
         }
         BoardEntryConfirmationCallback decision = parsed.get();

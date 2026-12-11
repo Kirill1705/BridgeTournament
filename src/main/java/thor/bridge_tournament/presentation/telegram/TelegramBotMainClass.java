@@ -46,7 +46,7 @@ import java.util.concurrent.ExecutorService;
 @Slf4j
 public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSingleThreadUpdateConsumer {
     private static final Set<TelegramCommand> MENU_CHANGING_COMMANDS = Set.of(
-            TelegramCommand.START, TelegramCommand.REGISTER, TelegramCommand.REGISTER_USER, TelegramCommand.LINK_TG,
+            TelegramCommand.START, TelegramCommand.PROFILE, TelegramCommand.REGISTER_USER, TelegramCommand.LINK_TG,
             TelegramCommand.TOURNAMENT_SETTINGS, TelegramCommand.TOURNAMENT, TelegramCommand.PARTICIPATION,
             TelegramCommand.PLAYERS_BY_TD, TelegramCommand.MOVEMENT_BY_TD, TelegramCommand.TEAMS, TelegramCommand.TEAMS_BY_TD);
 
@@ -114,6 +114,20 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
         }
     }
 
+    @EventListener
+    public void refreshAfterAccountChange(TelegramAccountTransferred change) {
+        sessions.forEach((key, session) -> {
+            if ((key.telegramUserId() == change.previousTelegramId() || key.telegramUserId() == change.newTelegramId())
+                    && sessions.remove(key, session)) {
+                session.cancel();
+                menuChangingSessions.remove(key);
+            }
+        });
+        if (telegramEnabled) {
+            commandMenu.refreshAfterAccountChange(change.previousTelegramId(), change.newTelegramId(), change.username(), telegramClient);
+        }
+    }
+
     @Override
     public String getBotToken() {
         return botToken;
@@ -131,6 +145,13 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
         }
         if (!update.hasMessage() && !update.hasCallbackQuery()) {
             return;
+        }
+        for (TelegramPreSessionHandler extension : preSessionHandlers) {
+            try {
+                extension.observe(update, telegramClient);
+            } catch (Exception error) {
+                log.warn("Не удалось учесть входящее сообщение Telegram, updateId={}", update.getUpdateId(), error);
+            }
         }
         for (TelegramPreSessionHandler extension : preSessionHandlers) {
             if (extension.canHandle(update)) {

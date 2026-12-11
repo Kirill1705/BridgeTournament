@@ -35,14 +35,14 @@ public class BoardEntryConfirmationCommandsTests {
     public void globalConfirmationUsesAuthenticatedUuidAndRevisionWithoutLosingActiveSession() throws Exception {
         CommandHandler command = mock(CommandHandler.class);
         UserSession session = mock(UserSession.class);
-        when(command.canHandle("settings")).thenReturn(true);
-        when(command.getCommand()).thenReturn(TelegramCommand.fromName("settings").orElseThrow());
+        when(command.canHandle("profile")).thenReturn(true);
+        when(command.getCommand()).thenReturn(TelegramCommand.fromName("profile").orElseThrow());
         when(command.handle(any(), any(), eq(userId))).thenReturn(Optional.of(session));
         when(identities.resolve(any(), any())).thenReturn(Optional.of(userId));
         when(service.confirm(userId, entryId, 3)).thenReturn(BoardEntryConfirmationOutcome.APPROVED);
         var bot = new TelegramBotMainClass("test-token", new MainCommandHandler(List.of(command), identities),
                 new ExceptionHandler(), mock(TelegramCommandMenu.class), client, handler);
-        bot.consume(message("/settings"));
+        bot.consume(message("/profile"));
         bot.consume(callback(new BoardEntryConfirmationCallback(entryId, BoardEntryConfirmationCallback.Action.CONFIRM, 3).encode()));
         verify(service).confirm(userId, entryId, 3);
         verify(session, never()).handleMessage(any(), any());
@@ -71,7 +71,7 @@ public class BoardEntryConfirmationCommandsTests {
         handler.handle(callback("entry:confirm:invalid:1"), client);
         verifyNoInteractions(service);
         verify(client).execute(argThat((org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod<?> request) ->
-                request instanceof SendMessage sent && sent.getText().contains("/register")));
+                request instanceof SendMessage sent && sent.getText().contains("/profile")));
     }
 
     @Test

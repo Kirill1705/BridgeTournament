@@ -3,6 +3,7 @@ package thor.bridge_tournament.core.port.input;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.domain.identity.LinkedExternalAccount;
+import thor.bridge_tournament.core.domain.player.ProfileField;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
 
@@ -18,6 +19,12 @@ public interface UserIdentityService {
 
     /** Explicitly registers or updates a completed profile for the authenticated external account. */
     UUID register(ExternalIdentity identity, UserDto profile);
+
+    UserDto getProfile(UUID userId, ExternalIdentity identity);
+
+    UserDto updateProfile(UUID userId, ExternalIdentity identity, ProfileField field, String input);
+
+    Optional<UUID> transferTelegramAccount(UUID userId, long previousTelegramId, long newTelegramId, String username);
 
     /** Reserves an external username for an existing profile; the real external ID is linked on first contact. */
     void linkByUsername(UUID userId, IdentityProvider provider, String username);

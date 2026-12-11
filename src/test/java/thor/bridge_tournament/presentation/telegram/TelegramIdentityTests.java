@@ -91,7 +91,7 @@ public class TelegramIdentityTests {
         verify(identities, never()).register(any(), any());
         ArgumentCaptor<SendMessage> response = ArgumentCaptor.forClass(SendMessage.class);
         verify(client).execute(response.capture());
-        assertTrue(response.getValue().getText().contains("/register"));
+        assertTrue(response.getValue().getText().contains("/profile"));
     }
 
     @Test
@@ -101,11 +101,13 @@ public class TelegramIdentityTests {
         List<CommandHandler> handlers = List.<CommandHandler>of(new StartCommandHandler(), new HelpCommandHandler(List.of()),
                 new CancelCommandHandler(), new RegisterCommandHandler(identities));
         var dispatcher = new MainCommandHandler(handlers, identities);
-        for (String command : List.of("start", "help", "cancel", "register")) {
+        for (String command : List.of("start", "help", "cancel")) {
             dispatcher.handle(TournamentCommandsTests.message("/" + command), client, command);
         }
         assertThrows(CommandNotFoundException.class,
                 () -> dispatcher.handle(TournamentCommandsTests.message("/missing"), client, "missing"));
+        assertThrows(CommandNotFoundException.class,
+                () -> dispatcher.handle(TournamentCommandsTests.message("/register"), client, "register"));
         verifyNoInteractions(identities);
     }
 
@@ -114,8 +116,8 @@ public class TelegramIdentityTests {
     public void registrationSavesOnlyAfterAllFieldsAndValidCategory(String invalidCategory) throws Exception {
         UserIdentityService identities = mock(UserIdentityService.class);
         TelegramClient client = mock(TelegramClient.class);
-        var dispatcher = new MainCommandHandler(List.of(new RegisterCommandHandler(identities)), identities);
-        UserSession session = dispatcher.handle(TournamentCommandsTests.message("/register"), client, "register").orElseThrow();
+        UserSession session = new RegisterCommandHandler(identities)
+                .handle(TournamentCommandsTests.message("/profile"), client, null).orElseThrow();
         assertFalse(session.handleMessage(TournamentCommandsTests.message(" "), client));
         assertFalse(session.handleMessage(TournamentCommandsTests.message(" Анна "), client));
         assertFalse(session.handleMessage(TournamentCommandsTests.message(" "), client));

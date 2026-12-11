@@ -32,7 +32,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class MainCommandHandler {
     private static final Set<TelegramCommand> PUBLIC_COMMANDS = Set.of(TelegramCommand.START, TelegramCommand.HELP,
-            TelegramCommand.REGISTER, TelegramCommand.CANCEL, TelegramCommand.BOARDS, TelegramCommand.CURRENT);
+            TelegramCommand.PROFILE, TelegramCommand.CANCEL, TelegramCommand.BOARDS, TelegramCommand.CURRENT);
+    private static final Set<TelegramCommand> PUBLIC_COMMANDS_USING_IDENTITY = Set.of(
+            TelegramCommand.BOARDS, TelegramCommand.CURRENT, TelegramCommand.PROFILE);
     @Getter
     private final List<CommandHandler> handlers;
     private final UserIdentityService identityService;
@@ -90,14 +92,14 @@ public class MainCommandHandler {
                 if (handler.canHandle(name) && !TournamentMenu.isSubcommand(handler.getCommand())) {
                     TelegramCommand matched = handler.getCommand();
                     boolean publicCommand = PUBLIC_COMMANDS.contains(matched);
-                    if (!(handler instanceof AdminCommandHandler) && (!publicCommand || matched == TelegramCommand.BOARDS
-                            || matched == TelegramCommand.CURRENT || TelegramUtils.getUser(update).getUserName() != null)) {
+                    if (!(handler instanceof AdminCommandHandler) && (!publicCommand || PUBLIC_COMMANDS_USING_IDENTITY.contains(matched)
+                            || TelegramUtils.getUser(update).getUserName() != null)) {
                         User sender = TelegramUtils.getUser(update);
                         Optional<UUID> resolvedId = identityService.resolve(
                                 new ExternalIdentity(IdentityProvider.TELEGRAM, sender.getId().toString()), sender.getUserName());
                         if (resolvedId.isEmpty() && !publicCommand) {
                             telegramClient.execute(SendMessage.builder().chatId(TelegramUtils.getChatId(update))
-                                    .text("Сначала зарегистрируйтесь с помощью /register: укажите имя, фамилию и разряд.").build());
+                                    .text("В /profile выберите «Зарегистрироваться» и укажите имя, фамилию и разряд.").build());
                             TelegramCommandLog.write(update, null, name, "rejected_unregistered", null);
                             return Optional.empty();
                         }

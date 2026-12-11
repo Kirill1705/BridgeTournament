@@ -22,7 +22,7 @@ public class AddPbnHandler implements CommandHandler {
     @Getter private final TelegramCommand command = TelegramCommand.ADD_PBN;
     private final BoardDealService service;
     private final PbnFiles files;
-    @Override public String getDescription() { return "Загрузить расклады из PBN"; }
+    @Override public String getDescription() { return "Импорт PBN"; }
 
     @Override
     public Optional<UserSession> handle(Update update, TelegramClient client, UUID userId) {

@@ -12,6 +12,8 @@ import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.domain.identity.LinkedExternalAccount;
+import thor.bridge_tournament.core.domain.player.ProfileField;
+import thor.bridge_tournament.core.domain.settings.SettingKey;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
@@ -19,6 +21,8 @@ import thor.bridge_tournament.core.exception.AccountLinkException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.input.*;
 import thor.bridge_tournament.core.port.output.repository.UserRepository;
+import thor.bridge_tournament.core.port.output.repository.TelegramAccountChangeRepository.Change;
+import thor.bridge_tournament.core.service.TelegramAccountChangeService;
 
 import java.util.UUID;
 import java.util.List;
@@ -34,6 +38,8 @@ import static org.junit.jupiter.api.Assertions.*;
 @InfrastructureTest
 public class UserIdentityTests {
     @Autowired private UserIdentityService identities;
+    @Autowired private TelegramAccountChangeService accountChanges;
+    @Autowired private UserSettingsService settings;
     @Autowired private UserService users;
     @Autowired private TournamentService tournaments;
     @Autowired private UserRepository userRepository;
@@ -41,6 +47,97 @@ public class UserIdentityTests {
     @Autowired private BoardEntryService entries;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;
+
+    @Test
+    public void confirmedTransferMergesRegisteredAccountsKeepingTheSourceProfileAndHistory() {
+        long oldTelegramId = 9_800_000_001L;
+        long newTelegramId = 9_800_000_002L;
+        ExternalIdentity oldAccount = telegram(oldTelegramId);
+        ExternalIdentity newAccount = telegram(newTelegramId);
+        UUID source = identities.register(oldAccount, new UserDto(null, "old_profile", "Анна", "Иванова", 2d));
+        UUID target = registerIdentity(newAccount, "new_profile");
+        identities.updateProfile(source, oldAccount, ProfileField.SPORT_CATEGORY, "3.5");
+        settings.setSetting(source, SettingKey.ASK_BOARD_LOOKUP_MODE.name(), "true");
+        settings.setSetting(target, SettingKey.ASK_BOARD_LOOKUP_MODE.name(), "false");
+        tournaments.createTournament(source, "IMP", "Исходный турнир");
+        tournaments.createTournament(target, "IMP", "Второй турнир");
+        UUID sourceTournament = tournaments.getCurrentTournaments(source).directorTournament().tournament().id();
+        UUID targetTournament = tournaments.getCurrentTournaments(target).directorTournament().tournament().id();
+        UUID partner = users.register(new UserDto(null, null, "Пётр", "Петров", 2d));
+        tournaments.joinTournament(sourceTournament, target, partner);
+        int board = boards.addBoard(1);
+        PairBoardResult result = entries.addBoardEntryImps(target, board, new RawBoardEntry("pass", null, null, 0), 0d);
+        entityManager.flush();
+
+        Change change = accountChanges.request(source, oldTelegramId, "@New_Profile");
+        assertTrue(accountChanges.findContact("new_profile").isEmpty());
+        assertEquals(List.of(change.id()), accountChanges.findWaiting("new_profile").stream().map(Change::id).toList());
+        accountChanges.rememberContact(newTelegramId, "New_Profile");
+        assertEquals(newTelegramId, accountChanges.findContact("new_profile").orElseThrow());
+        assertFalse(accountChanges.claimNotification(change, oldTelegramId));
+        assertTrue(accountChanges.claimNotification(change, newTelegramId));
+        assertFalse(accountChanges.claimNotification(change, newTelegramId));
+        accountChanges.decide(change.id(), newTelegramId, "NEW_PROFILE", true);
+        entityManager.flush();
+        entityManager.clear();
+
+        assertTrue(identities.resolve(oldAccount, "old_profile").isEmpty());
+        assertEquals(source, identities.resolve(newAccount, "new_profile").orElseThrow());
+        assertEquals(new UserDto(source, "new_profile", "Анна", "Иванова", 3.5), identities.getProfile(source, newAccount));
+        assertEquals(true, settings.getSetting(source, SettingKey.ASK_BOARD_LOOKUP_MODE.name()).value());
+        assertEquals(sourceTournament, tournaments.getCurrentTournaments(source).directorTournament().tournament().id());
+        assertEquals(source, jdbc.queryForObject("SELECT owner_id FROM tournaments WHERE id = ?", UUID.class, targetTournament));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM tournament_tds WHERE tournament_id = ? AND td_id = ?",
+                Integer.class, targetTournament, source));
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM tournament_pairs tp JOIN pairs p ON p.id = tp.pair_id
+                WHERE tp.tournament_id = ? AND ? IN (p.first_player_id, p.second_player_id)
+                """, Integer.class, sourceTournament, source));
+        assertEquals(sourceTournament, tournaments.getCurrentTournaments(source).playerTournament().tournament().id());
+        assertEquals(source, jdbc.queryForObject("SELECT writer_id FROM board_entries WHERE id = ?", UUID.class, result.entryId()));
+        assertTrue(jdbc.queryForObject("SELECT removed FROM users WHERE id = ?", Boolean.class, target));
+        assertThrows(DomainValidationException.class,
+                () -> accountChanges.decide(change.id(), newTelegramId, "new_profile", true));
+    }
+
+    @Test
+    public void transferCannotBeConfirmedFromAnotherAccount() {
+        long oldTelegramId = 9_800_000_011L;
+        long newTelegramId = 9_800_000_012L;
+        ExternalIdentity oldAccount = telegram(oldTelegramId);
+        UUID source = registerIdentity(oldAccount, "transfer_source");
+        Change change = accountChanges.request(source, oldTelegramId, "@transfer_target");
+        assertTrue(accountChanges.claimNotification(change, newTelegramId));
+
+        assertThrows(DomainValidationException.class,
+                () -> accountChanges.decide(change.id(), newTelegramId + 1, "transfer_target", true));
+        assertEquals(source, identities.resolve(oldAccount, "transfer_source").orElseThrow());
+        assertTrue(identities.resolve(telegram(newTelegramId), "transfer_target").isEmpty());
+    }
+
+    @Test
+    public void transferDoesNotRemoveEitherPairWhenBothProfilesPlayInTheSameTournament() {
+        long oldTelegramId = 9_800_000_021L;
+        long newTelegramId = 9_800_000_022L;
+        ExternalIdentity oldAccount = telegram(oldTelegramId);
+        ExternalIdentity newAccount = telegram(newTelegramId);
+        UUID source = registerIdentity(oldAccount, "conflict_source");
+        UUID target = registerIdentity(newAccount, "conflict_target");
+        UUID firstPartner = users.register(new UserDto(null, null, "Анна", "Иванова", null));
+        UUID secondPartner = users.register(new UserDto(null, null, "Пётр", "Петров", null));
+        tournaments.createTournament(source, "IMP", "Турнир с двумя парами");
+        UUID tournament = tournaments.getCurrentTournaments(source).directorTournament().tournament().id();
+        tournaments.joinTournament(tournament, source, firstPartner);
+        tournaments.joinTournament(tournament, target, secondPartner);
+        Change change = accountChanges.request(source, oldTelegramId, "@conflict_target");
+        assertTrue(accountChanges.claimNotification(change, newTelegramId));
+
+        assertThrows(DomainValidationException.class,
+                () -> accountChanges.decide(change.id(), newTelegramId, "conflict_target", true));
+        assertEquals(source, identities.resolve(oldAccount, "conflict_source").orElseThrow());
+        assertEquals(target, identities.resolve(newAccount, "conflict_target").orElseThrow());
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM tournament_pairs WHERE tournament_id = ?", Integer.class, tournament));
+    }
 
     @Test
     public void pagedLinkedAccountsReturnTelegramIdsAndUsernamesWithoutPendingLinks() {

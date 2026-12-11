@@ -61,7 +61,7 @@ public class CurrentTournamentSession implements UserSession {
             client.execute(AnswerCallbackQuery.builder().callbackQueryId(callback.getId()).build());
             if ((roleToken + PLAYER).equals(selected) || (roleToken + DIRECTOR).equals(selected)) {
                 if (userId == null) {
-                    TournamentMessages.send(client, chatId, "Сначала зарегистрируйтесь через /register.");
+                    TournamentMessages.send(client, chatId, "В /profile выберите «Зарегистрироваться».");
                     return true;
                 }
                 showTournament(client, (roleToken + DIRECTOR).equals(selected));

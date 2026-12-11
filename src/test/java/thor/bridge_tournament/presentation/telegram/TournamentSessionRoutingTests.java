@@ -63,15 +63,17 @@ public class TournamentSessionRoutingTests {
     @Test
     public void cancelledRegistrationDoesNotSaveAnyProfile() {
         UserIdentityService identity = mock(UserIdentityService.class);
-        var dispatcher = new MainCommandHandler(List.of(new RegisterCommandHandler(identity), new CancelCommandHandler()), identity);
+        MainCommandHandler dispatcher = dispatcherForMenu(identity, TournamentCommandMenus::profileMenu,
+                new RegisterCommandHandler(identity), new CancelCommandHandler());
         try (MockedConstruction<OkHttpTelegramClient> clients = mockConstruction(OkHttpTelegramClient.class)) {
             var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler(), mock(TelegramCommandMenu.class));
-            bot.consume(message("/register"));
+            bot.consume(message("/profile"));
+            bot.consume(menuAction(clients.constructed().getFirst(), "register"));
             bot.consume(message("Анна"));
             bot.consume(message("Иванова"));
             bot.consume(message("/cancel"));
             bot.consume(message("2.5"));
-            verifyNoInteractions(identity);
+            verify(identity, never()).register(any(), any());
         }
     }
 

@@ -1,5 +1,6 @@
 package thor.bridge_tournament.mcp.auth;
 
+import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
@@ -14,6 +15,7 @@ import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenClaimNames;
+import thor.bridge_tournament.presentation.telegram.TelegramAccountTransferred;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -21,6 +23,7 @@ import java.security.NoSuchAlgorithmException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -91,6 +94,16 @@ public final class McpAuthorizations implements OAuth2AuthorizationService {
                 .param(authorization.getId()).update();
         codes.remove(authorization);
         exchangedCodes.remove(authorization.getId());
+    }
+
+    @EventListener
+    public void revokeReplacedSubjects(TelegramAccountTransferred change) {
+        List<String> subjects = new ArrayList<>();
+        subjects.add(McpPendingProfile.PREFIX + change.previousTelegramId());
+        subjects.add(McpPendingProfile.PREFIX + change.newTelegramId());
+        change.mergedProfile().ifPresent(id -> subjects.add(id.toString()));
+        jdbc.sql("UPDATE mcp_access_tokens SET revoked = TRUE WHERE principal_name IN (:subjects) AND NOT revoked")
+                .param("subjects", subjects).update();
     }
 
     @Override
