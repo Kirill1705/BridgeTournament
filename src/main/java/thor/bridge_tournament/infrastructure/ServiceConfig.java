@@ -72,7 +72,7 @@ public class ServiceConfig {
                 new BooleanUserSetting(SettingKey.ASK_BOARD_LOOKUP_MODE,
                         "Спрашивать ID или номер", false),
                 new BooleanUserSetting(SettingKey.CONFIRM_MCP_CHANGES,
-                        "Подтверждать изменения агента MCP", true)
+                        "Подтверждать изменения агента MCP", false)
         ));
     }
 

@@ -25,6 +25,7 @@ import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
+import thor.bridge_tournament.core.domain.identity.LinkedExternalAccount;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentContextDto;
@@ -237,6 +238,47 @@ public class TelegramCommandMenuTests {
         assertEquals(List.of("help", "register", "boards", "current"), names(requests.getAllValues().get(3)));
         verify(identities, never()).resolve(any(), any());
         verify(identities, never()).register(any(), any());
+    }
+
+    @Test
+    public void startupRefreshesRegisteredPrivateMenusAndKeepsARecentInteractiveUpdate() throws Exception {
+        UserIdentityService identities = mock(UserIdentityService.class);
+        long activeId = TD_ID + 1;
+        ExternalIdentity player = identity(PLAYER_ID);
+        ExternalIdentity director = identity(TD_ID);
+        ExternalIdentity active = identity(activeId);
+        ExternalIdentity incomplete = identity(activeId + 1);
+        when(identities.listLinkedAccounts(IdentityProvider.TELEGRAM, "", 100)).thenReturn(List.of(
+                new LinkedExternalAccount(player, null), new LinkedExternalAccount(director, "admin"),
+                new LinkedExternalAccount(active, null), new LinkedExternalAccount(incomplete, null)));
+        UserTournamentContextDto playerContext = context(tournament(TournamentStatus.STARTED, true), null);
+        UserTournamentContextDto directorContext = context(null, tournament(TournamentStatus.STARTED, true));
+        when(identities.getTournamentContexts(List.of(player, director, active, incomplete))).thenReturn(
+                Map.of(player, playerContext, director, directorContext, active, context(null, null)));
+        when(identities.getTournamentContexts(List.of(active))).thenReturn(Map.of(active, directorContext));
+        when(identities.getTournamentContexts(List.of(player))).thenReturn(Map.of(player, playerContext));
+        TelegramCommandMenu menus = new TelegramCommandMenu(identities, new TelegramAdminAccess(List.of("admin")));
+        TelegramClient client = mock(TelegramClient.class);
+        List<CommandHandler> configured = new ArrayList<>(handlers());
+        CommandHandler registerUser = mock(CommandHandler.class);
+        when(registerUser.getCommand()).thenReturn(TelegramCommand.REGISTER_USER);
+        when(registerUser.getDescription()).thenReturn("Добавить игрока");
+        configured.add(registerUser);
+        menus.initialize(client, configured);
+        menus.refresh(update("/help", activeId, activeId, "private"), client);
+
+        menus.refreshRegisteredUsers(client);
+        menus.refresh(update("/help", PLAYER_ID, PLAYER_ID, "private"), client);
+
+        ArgumentCaptor<SetMyCommands> requests = ArgumentCaptor.forClass(SetMyCommands.class);
+        verify(client, times(4)).execute(requests.capture());
+        List<SetMyCommands> sent = requests.getAllValues();
+        assertInstanceOf(BotCommandScopeDefault.class, sent.get(0).getScope());
+        assertEquals(Long.toString(activeId), assertInstanceOf(BotCommandScopeChat.class, sent.get(1).getScope()).getChatId());
+        assertEquals(Long.toString(PLAYER_ID), assertInstanceOf(BotCommandScopeChat.class, sent.get(2).getScope()).getChatId());
+        assertTrue(names(sent.get(2)).contains(TelegramCommand.MOVEMENT.getName()));
+        assertEquals(Long.toString(TD_ID), assertInstanceOf(BotCommandScopeChat.class, sent.get(3).getScope()).getChatId());
+        assertTrue(names(sent.get(3)).contains(TelegramCommand.REGISTER_USER.getName()));
     }
 
     @Test

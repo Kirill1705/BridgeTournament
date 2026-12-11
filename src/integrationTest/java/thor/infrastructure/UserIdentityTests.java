@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
+import thor.bridge_tournament.core.domain.identity.LinkedExternalAccount;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
@@ -40,6 +41,22 @@ public class UserIdentityTests {
     @Autowired private BoardEntryService entries;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;
+
+    @Test
+    public void pagedLinkedAccountsReturnTelegramIdsAndUsernamesWithoutPendingLinks() {
+        ExternalIdentity first = telegram(9_900_000_001L);
+        ExternalIdentity second = telegram(9_900_000_002L);
+        identities.register(first, new UserDto(null, "meeting_first", "Анна", "Иванова", null));
+        identities.register(second, new UserDto(null, null, "Пётр", "Петров", null));
+        UUID pendingUser = users.register(new UserDto(null, null, "Иван", "Иванов", null));
+        identities.linkByUsername(pendingUser, IdentityProvider.TELEGRAM, "meeting_pending");
+
+        assertEquals(List.of(new LinkedExternalAccount(first, "meeting_first")),
+                identities.listLinkedAccounts(IdentityProvider.TELEGRAM, "9900000000", 1));
+        assertEquals(List.of(new LinkedExternalAccount(second, null)),
+                identities.listLinkedAccounts(IdentityProvider.TELEGRAM, first.externalId(), 1));
+        assertTrue(identities.listLinkedAccounts(IdentityProvider.TELEGRAM, second.externalId(), 10).isEmpty());
+    }
 
     @Test
     public void linkingRegisteringAndRenamingAnAccountPreserveTheProfilesTournamentScope() {

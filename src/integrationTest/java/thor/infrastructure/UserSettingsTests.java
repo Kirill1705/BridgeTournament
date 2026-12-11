@@ -43,7 +43,7 @@ public class UserSettingsTests {
         assertEquals(true, settings.getSetting(first, SettingKey.NOTIFY_TOURNAMENT_STATUS.name()).value());
         assertEquals(false, settings.getSetting(first, ownPairPoints).value());
         assertEquals(false, settings.getSetting(first, lookupMode).value());
-        assertEquals(true, settings.getSetting(first, mcpConfirmation).value());
+        assertEquals(false, settings.getSetting(first, mcpConfirmation).value());
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM user_settings", Integer.class));
 
         settings.setSetting(first, confirmation, "true");
@@ -72,10 +72,10 @@ public class UserSettingsTests {
         entityManager.clear();
         assertEquals(true, settings.getSetting(first, lookupMode).value());
         assertEquals(false, settings.getSetting(second, lookupMode).value());
-        settings.setSetting(first, mcpConfirmation, "false");
+        settings.setSetting(first, mcpConfirmation, "true");
         entityManager.clear();
-        assertEquals(false, settings.getSetting(first, mcpConfirmation).value());
-        assertEquals(true, settings.getSetting(second, mcpConfirmation).value());
+        assertEquals(true, settings.getSetting(first, mcpConfirmation).value());
+        assertEquals(false, settings.getSetting(second, mcpConfirmation).value());
     }
 
     @Test

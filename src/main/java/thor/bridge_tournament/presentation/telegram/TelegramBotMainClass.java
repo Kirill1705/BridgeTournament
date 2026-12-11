@@ -1,6 +1,7 @@
 package thor.bridge_tournament.presentation.telegram;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.beans.factory.annotation.Value;
@@ -51,6 +52,7 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
 
     private final String botToken;
     private final TelegramClient telegramClient;
+    private final boolean telegramEnabled;
 
     private final MainCommandHandler handler;
 
@@ -62,6 +64,8 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
     private final Map<SessionKey, UserSession> sessions = new ConcurrentHashMap<>();
     private final Set<SessionKey> menuChangingSessions = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean stopping = new AtomicBoolean();
+    private final ExecutorService startupMenus = Executors.newSingleThreadExecutor(
+            Thread.ofPlatform().daemon().name("telegram-menu-startup").factory());
     private final ExecutorService handPhotos = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(8), Thread.ofPlatform().daemon().name("hand-photo-", 0).factory());
 
@@ -95,11 +99,19 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
         this.handler = handler;
         this.botToken = botToken;
         this.telegramClient = telegramClient;
+        this.telegramEnabled = telegramEnabled;
         this.exceptionHandler = exceptionHandler;
         this.commandMenu = commandMenu;
         this.confirmationHandler = confirmationHandler;
         this.preSessionHandlers = List.copyOf(preSessionHandlers);
         if (telegramEnabled) commandMenu.initialize(telegramClient, handler.getHandlers());
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void refreshMenusAfterStartup() {
+        if (telegramEnabled && !stopping.get()) {
+            startupMenus.execute(() -> commandMenu.refreshRegisteredUsers(telegramClient));
+        }
     }
 
     @Override
@@ -253,6 +265,7 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
         }
         List<Long> chats = sessions.keySet().stream().map(SessionKey::chatId).distinct().toList();
         sessions.values().forEach(UserSession::cancel);
+        startupMenus.shutdownNow();
         handPhotos.shutdownNow();
         log.info("Bot stopping: active_sessions={} notification_chats={}", sessions.size(), chats.size());
         ExecutorService notifications = Executors.newVirtualThreadPerTaskExecutor();

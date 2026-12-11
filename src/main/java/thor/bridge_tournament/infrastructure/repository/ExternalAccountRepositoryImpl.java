@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
+import thor.bridge_tournament.core.domain.identity.LinkedExternalAccount;
 import thor.bridge_tournament.core.port.output.repository.ExternalAccountRepository;
 
 import java.util.Optional;
@@ -79,6 +80,19 @@ public class ExternalAccountRepositoryImpl implements ExternalAccountRepository 
                 WHERE ea.user_id = ? AND ea.provider = ?
                 """, (row, index) -> new ExternalIdentity(provider, row.getString("external_id")), userId, provider.name());
         return linked.size() == 1 ? Optional.of(linked.getFirst()) : Optional.empty();
+    }
+
+    @Override
+    public List<LinkedExternalAccount> findLinkedAccounts(IdentityProvider provider, String afterExternalId, int limit) {
+        return jdbcTemplate.query("""
+                SELECT ea.external_id, ea.username
+                FROM external_accounts ea
+                JOIN users u ON u.id = ea.user_id AND u.removed = false
+                WHERE ea.provider = ? AND ea.external_id > ?
+                ORDER BY ea.external_id
+                LIMIT ?
+                """, (row, index) -> new LinkedExternalAccount(new ExternalIdentity(provider, row.getString("external_id")),
+                row.getString("username")), provider.name(), afterExternalId, limit);
     }
 
     @Override
