@@ -14,7 +14,6 @@ import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
-import thor.bridge_tournament.core.port.dto.tournament.TournamentChoiceDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentContextDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
 import thor.bridge_tournament.core.port.input.BoardProtocolService;
@@ -22,6 +21,7 @@ import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
 import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
 import thor.bridge_tournament.presentation.telegram.handler.ViewBoardHandler;
+import thor.bridge_tournament.presentation.telegram.handler.ViewBoardByTdHandler;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
 import java.nio.file.Files;
@@ -35,7 +35,6 @@ import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTes
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.selectionButtons;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
-import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.callback;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.message;
 
 public class ViewBoardCommandsTests {
@@ -49,8 +48,8 @@ public class ViewBoardCommandsTests {
     @ValueSource(booleans = {true, false})
     public void requireAnExplicitLookupModeThenSendOnlyTheHtmlDocument(boolean byId) throws Exception {
         TournamentProtocolDto result = new TournamentProtocolDto(board, Map.of(), "MP");
-        when(protocols.getById(player, 41)).thenReturn(result);
-        when(protocols.getByNumberWithDirectorFallback(player, 7)).thenReturn(result);
+        when(protocols.getByIdAsPlayer(player, 41)).thenReturn(result);
+        when(protocols.getByNumber(player, 7)).thenReturn(result);
         UserIdentityService identities = mock(UserIdentityService.class);
         Update start = message("/boards");
         ExternalIdentity identity = new ExternalIdentity(IdentityProvider.TELEGRAM, start.getMessage().getFrom().getId().toString());
@@ -80,30 +79,32 @@ public class ViewBoardCommandsTests {
             return null;
         });
         assertTrue(session.handleMessage(message(byId ? "41" : "7"), client));
-        if (byId) {
-            verify(protocols).getTournamentChoices(player, 41);
-            verify(protocols).getById(player, 41);
-        }
-        else verify(protocols).getByNumberWithDirectorFallback(player, 7);
+        if (byId) verify(protocols).getByIdAsPlayer(player, 41);
+        else verify(protocols).getByNumber(player, 7);
         verifyNoMoreInteractions(protocols);
         verify(client).execute(any(SendDocument.class));
         verifyNoMoreInteractions(client);
     }
 
     @Test
-    public void aLinkedBoardByIdUsesTheTournamentSelectedAfterEnteringTheId() throws Exception {
-        UUID directorTournament = UUID.randomUUID();
-        when(protocols.getTournamentChoices(player, 41)).thenReturn(List.of(
-                new TournamentChoiceDto(UUID.randomUUID(), "Клуб", false),
-                new TournamentChoiceDto(directorTournament, "Кубок", true)));
-        when(protocols.getById(player, 41, directorTournament)).thenReturn(new TournamentProtocolDto(board, Map.of(), "MP"));
-        UserSession session = handler.handle(message("/boards"), client, player, BoardLookupMode.INTERNAL_ID).orElseThrow();
-        clearInvocations(client);
-        assertFalse(session.handleMessage(message("41"), client));
-        verify(client, never()).execute(any(SendDocument.class));
-        assertTrue(session.handleMessage(callback(selectionButtons(client).getLast().getCallbackData()), client));
-        verify(protocols).getById(player, 41, directorTournament);
-        verify(protocols, never()).getById(player, 41);
+    public void directorsMenuUsesDirectorLookupEvenWhenTheActorAlsoHasAPlayerTournament() throws Exception {
+        when(protocols.getByNumberAsDirector(player, 7)).thenReturn(new TournamentProtocolDto(board, Map.of(), "MP"));
+        UserIdentityService identities = mock(UserIdentityService.class);
+        Update start = message("/entriesbytd");
+        ExternalIdentity identity = new ExternalIdentity(IdentityProvider.TELEGRAM, start.getMessage().getFrom().getId().toString());
+        when(identities.resolve(identity, null)).thenReturn(Optional.of(player));
+        TournamentContextDto playing = new TournamentContextDto(UUID.randomUUID(), TournamentStatus.STARTED, false);
+        TournamentContextDto directing = new TournamentContextDto(UUID.randomUUID(), TournamentStatus.STARTED, false);
+        when(identities.getTournamentContexts(any())).thenReturn(Map.of(identity, new UserTournamentContextDto(player, playing, directing)));
+        MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::entriesByTdMenu,
+                new ViewBoardByTdHandler(protocols, new HtmlProtocolCreator()));
+        UserSession session = dispatcher.handle(start, client, "entriesbytd").orElseThrow();
+
+        assertEquals(List.of("Посмотреть сдачу"), selectionButtons(client).stream().map(button -> button.getText()).toList());
+        assertFalse(session.handleMessage(menuAction(client, "viewboardbytd"), client));
+        assertTrue(session.handleMessage(message("7"), client));
+        verify(protocols).getByNumberAsDirector(player, 7);
+        verifyNoMoreInteractions(protocols);
         verify(client).execute(any(SendDocument.class));
     }
 
@@ -117,7 +118,7 @@ public class ViewBoardCommandsTests {
         MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::boardsMenu, handler);
         UserSession session = dispatcher.handle(start, client, "boards").orElseThrow();
         assertFalse(session.handleMessage(menuAction(client, "viewboard"), client));
-        when(protocols.getById(player, 41)).thenThrow(new DomainValidationException("Сдача ещё не сыграна"));
+        when(protocols.getByIdAsPlayer(player, 41)).thenThrow(new DomainValidationException("Сдача ещё не сыграна"));
         assertThrows(DomainValidationException.class, () -> session.handleMessage(message("41"), client));
         verify(client, never()).execute(any(SendDocument.class));
         verify(identities).resolve(identity, null);
@@ -131,9 +132,9 @@ public class ViewBoardCommandsTests {
 
         assertEquals(List.of("Посмотреть сдачу"), selectionButtons(client).stream().map(button -> button.getText()).toList());
         assertFalse(session.handleMessage(menuAction(client, "viewboard"), client));
-        when(protocols.getById(null, 41)).thenReturn(new TournamentProtocolDto(board, Map.of(), "MP"));
+        when(protocols.getByIdAsPlayer(null, 41)).thenReturn(new TournamentProtocolDto(board, Map.of(), "MP"));
         assertTrue(session.handleMessage(message("41"), client));
-        verify(protocols).getById(null, 41);
+        verify(protocols).getByIdAsPlayer(null, 41);
         assertThrows(thor.bridge_tournament.presentation.telegram.exception.CommandNotFoundException.class,
                 () -> dispatcher.handle(message("/viewboard"), client, "viewboard"));
     }

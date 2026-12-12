@@ -10,6 +10,7 @@ import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
+import thor.bridge_tournament.core.exception.ResourceNotFoundException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
@@ -65,7 +66,7 @@ public class BoardProtocolServiceTests {
     @EnumSource(value = TournamentStatus.class, names = "FINISHED", mode = EnumSource.Mode.EXCLUDE)
     public void unfinishedTournamentPreventsBothLookupModesUntilPlayerHasPlayed(TournamentStatus status) {
         when(tournaments.getById(tournament)).thenReturn(tournament(tournament, status));
-        assertThrows(TournamentAccessException.class, () -> service.getById(player, board.id()));
+        assertThrows(TournamentAccessException.class, () -> service.getByIdAsPlayer(player, board.id()));
         assertThrows(TournamentAccessException.class, () -> service.getByNumber(player, board.number()));
         verifyNoInteractions(entries);
     }
@@ -103,8 +104,38 @@ public class BoardProtocolServiceTests {
         assertEquals(board, service.getById(director, board.id()).board());
         assertEquals(board, service.getById(null, board.id()).board());
         assertThrows(TournamentNotFoundException.class, () -> service.getByNumber(director, board.number()));
-        assertEquals(board, service.getByNumberWithDirectorFallback(director, board.number()).board());
+        assertEquals(board, service.getByNumberAsDirector(director, board.number()).board());
         verifyNoInteractions(nodes);
+    }
+
+    @Test
+    public void directorLookupUsesTheDirectorBindingAndDoesNotRequireTheActorToHavePlayed() {
+        when(bindings.getTournamentIdByTd(director)).thenReturn(Optional.of(tournament));
+        when(bindings.getTournamentIdByPlayer(director)).thenReturn(Optional.of(otherTournament));
+        when(tournaments.getAllPlayerIds(tournament)).thenReturn(List.of(director));
+
+        assertEquals(board, service.getByNumberAsDirector(director, board.number()).board());
+        verify(bindings, never()).getTournamentIdByPlayer(director);
+        verifyNoInteractions(nodes);
+    }
+
+    @Test
+    public void staleDirectorBindingDoesNotGrantUnrestrictedView() {
+        when(bindings.getTournamentIdByTd(player)).thenReturn(Optional.of(tournament));
+
+        TournamentAccessException error = assertThrows(TournamentAccessException.class,
+                () -> service.getByNumberAsDirector(player, board.number()));
+        assertEquals(TournamentAccessException.Reason.DIRECTOR_REQUIRED, error.getReason());
+        verify(boards, never()).findByTournament(any(), anyInt());
+    }
+
+    @Test
+    public void playerLookupByIdDoesNotUseAnExistingDirectorBinding() {
+        when(bindings.getTournamentIdByPlayer(director)).thenReturn(Optional.of(otherTournament));
+        when(bindings.getTournamentIdByTd(director)).thenReturn(Optional.of(tournament));
+
+        assertThrows(ResourceNotFoundException.class, () -> service.getByIdAsPlayer(director, board.id()));
+        verify(bindings, never()).getTournamentIdByTd(director);
     }
 
     @Test

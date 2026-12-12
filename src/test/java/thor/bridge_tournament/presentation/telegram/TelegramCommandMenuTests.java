@@ -224,9 +224,7 @@ public class TelegramCommandMenuTests {
     @EnumSource(TournamentStatus.class)
     public void directorStatusMenuShowsCreateAndTheApplicableTransition(TournamentStatus status) {
         UserTournamentContextDto context = context(null, tournament(status, false));
-        List<String> expected = new ArrayList<>(DIRECTOR);
-        if (status == TournamentStatus.CREATED) expected.remove("entriesbytd");
-        assertEquals(expected, commandNames(context));
+        assertEquals(DIRECTOR, commandNames(context));
         List<TelegramCommand> actions = TournamentMenu.STATUS.actions(context);
         assertEquals(switch (status) {
             case CREATED -> List.of(TelegramCommand.CREATE, TelegramCommand.START_TOURNAMENT);
@@ -236,6 +234,9 @@ public class TelegramCommandMenuTests {
         }, actions);
         assertTrue(TournamentMenu.PLAYERS.actions(context).contains(TelegramCommand.DETACH_DIRECTOR_TOURNAMENT));
         assertTrue(TournamentMenu.DIRECTOR_MOVEMENT.actions(context).contains(TelegramCommand.VIEW_MOVEMENT_BY_TD));
+        assertTrue(TournamentMenu.RESULTS.actions(context).contains(TelegramCommand.VIEW_BOARD_BY_TD));
+        assertFalse(TournamentMenu.boardActions(context, BoardLookupMode.TOURNAMENT_NUMBER).contains(TelegramCommand.VIEW_BOARD));
+        assertTrue(TournamentMenu.boardActions(context, BoardLookupMode.INTERNAL_ID).contains(TelegramCommand.VIEW_BOARD));
         assertFalse(TournamentMenu.PLAYER_MOVEMENT.actions(context(tournament(status, true), null))
                 .contains(TelegramCommand.VIEW_MOVEMENT_BY_TD));
     }
@@ -276,7 +277,6 @@ public class TelegramCommandMenuTests {
     @EnumSource(TournamentStatus.class)
     public void bothRolesShareOneBoardMenuWithoutHidingThePlayersMovement(TournamentStatus directorStatus) {
         List<String> expected = new ArrayList<>(DIRECTOR);
-        if (directorStatus == TournamentStatus.CREATED) expected.remove("entriesbytd");
         expected.addFirst("movement");
         List<String> names = commandNames(context(tournament(TournamentStatus.STARTED, true), tournament(directorStatus, false)));
         assertEquals(expected, names);
