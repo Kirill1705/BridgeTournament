@@ -14,7 +14,6 @@ import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.LastBoardEntryDto;
-import thor.bridge_tournament.core.port.dto.tournament.TournamentChoiceDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TeamBoardProtocolDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
@@ -42,21 +41,20 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
 
     @Override
     public TournamentProtocolDto getById(UUID userId, int boardId) {
-        return protocolById(userId, boardId, null);
+        return protocolById(userId, boardId, null, false);
     }
 
     @Override
     public TournamentProtocolDto getById(UUID userId, int boardId, UUID tournamentId) {
-        return protocolById(userId, boardId, tournamentId);
+        return protocolById(userId, boardId, tournamentId, false);
     }
 
     @Override
-    public List<TournamentChoiceDto> getTournamentChoices(UUID userId, int boardId) {
-        List<TournamentChoiceDto> choices = current.getChoices(userId);
-        return !choices.isEmpty() && !boards.getTournamentIds(boardId).isEmpty() ? choices : List.of();
+    public TournamentProtocolDto getByIdAsPlayer(UUID userId, int boardId) {
+        return protocolById(userId, boardId, null, true);
     }
 
-    private TournamentProtocolDto protocolById(UUID userId, int boardId, UUID tournamentId) {
+    private TournamentProtocolDto protocolById(UUID userId, int boardId, UUID tournamentId, boolean playerOnly) {
         return transactions.executeTransactional(() -> {
             BoardDto board = boards.getById(boardId).orElseThrow(() ->
                     new ResourceNotFoundException("Сдача с внутренним ID " + boardId + " не найдена."));
@@ -64,39 +62,52 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
             checkAccess(userId, board, tournaments);
             if (tournamentId != null) {
                 current.getSelected(userId, tournamentId, false);
-                TournamentDto selected = tournaments.stream().filter(tournament -> tournament.id().equals(tournamentId))
-                        .findFirst().orElseThrow(() -> new ResourceNotFoundException("Сдача не относится к выбранному турниру."));
-                return tournamentProtocol(userId, board, selected);
+                return tournamentProtocol(userId, board, linkedTournament(tournaments, tournamentId));
             }
             if (tournaments.isEmpty()) return standaloneProtocol(userId, board);
+            if (playerOnly) {
+                TournamentDto selected = currentPlayerTournament(userId)
+                        .map(id -> linkedTournament(tournaments, id)).orElse(tournaments.getFirst());
+                return tournamentProtocol(userId, board, selected);
+            }
             return tournamentProtocol(userId, board, preferredTournament(userId, tournaments));
         });
     }
 
+    private TournamentDto linkedTournament(List<TournamentDto> tournaments, UUID tournamentId) {
+        return tournaments.stream().filter(tournament -> tournament.id().equals(tournamentId))
+                .findFirst().orElseThrow(() -> new ResourceNotFoundException("Сдача не относится к выбранному турниру."));
+    }
+
     @Override
     public TournamentProtocolDto getByNumber(UUID userId, int boardNumber) {
-        return protocolByNumber(userId, boardNumber, false);
-    }
-
-    @Override
-    public TournamentProtocolDto getByNumberWithDirectorFallback(UUID userId, int boardNumber) {
-        return protocolByNumber(userId, boardNumber, true);
-    }
-
-    private TournamentProtocolDto protocolByNumber(UUID userId, int boardNumber, boolean allowDirectorFallback) {
         return transactions.executeTransactional(() -> {
             UUID tournamentId = currentPlayerTournament(userId)
-                    .or(() -> allowDirectorFallback && userId != null
-                            ? current.getCurrentTournamentRepository().getTournamentIdByTd(userId) : Optional.empty())
-                    .orElseThrow(() -> new TournamentNotFoundException(userId));
-            BoardDto board = boards.findByTournament(tournamentId, boardNumber)
-                    .orElseThrow(() -> new BoardNotFoundException(boardNumber));
+                    .orElseThrow(() -> new TournamentNotFoundException(userId, TournamentNotFoundException.Role.PLAYER));
+            BoardDto board = getTournamentBoard(tournamentId, boardNumber);
             List<TournamentDto> tournaments = linkedTournaments(board);
             checkAccess(userId, board, tournaments);
             TournamentDto tournament = tournaments.stream().filter(linked -> linked.id().equals(tournamentId))
                     .findFirst().orElseThrow(() -> new BoardNotFoundException(boardNumber));
             return tournamentProtocol(userId, board, tournament);
         });
+    }
+
+    @Override
+    public TournamentProtocolDto getByNumberAsDirector(UUID userId, int boardNumber) {
+        return transactions.executeTransactional(() -> {
+            UUID tournamentId = current.getCurrentTournamentRepository().getTournamentIdByTd(userId)
+                    .orElseThrow(() -> new TournamentNotFoundException(userId, TournamentNotFoundException.Role.DIRECTOR));
+            TournamentDto tournament = current.getTournamentRepository().getById(tournamentId);
+            if (!tournament.tds().contains(userId)) {
+                throw new TournamentAccessException(tournamentId, TournamentAccessException.Reason.DIRECTOR_REQUIRED);
+            }
+            return tournamentProtocol(userId, getTournamentBoard(tournamentId, boardNumber), tournament);
+        });
+    }
+
+    private BoardDto getTournamentBoard(UUID tournamentId, int boardNumber) {
+        return boards.findByTournament(tournamentId, boardNumber).orElseThrow(() -> new BoardNotFoundException(boardNumber));
     }
 
     private Optional<UUID> currentPlayerTournament(UUID userId) {
