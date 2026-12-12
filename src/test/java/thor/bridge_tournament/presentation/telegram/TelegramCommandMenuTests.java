@@ -2,6 +2,7 @@ package thor.bridge_tournament.presentation.telegram;
 
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -9,6 +10,7 @@ import org.mockito.MockedConstruction;
 import org.springframework.context.ApplicationEventPublisher;
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
 import org.telegram.telegrambots.meta.api.methods.commands.SetMyCommands;
+import org.telegram.telegrambots.meta.api.methods.send.SendDocument;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.chat.Chat;
@@ -38,6 +40,7 @@ import thor.bridge_tournament.presentation.telegram.exception.ExceptionHandler;
 import thor.bridge_tournament.presentation.telegram.handler.*;
 import thor.bridge_tournament.presentation.telegram.handler.CommandHandler;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Map;
@@ -155,6 +158,35 @@ public class TelegramCommandMenuTests {
         bot.consume(update("Петрова", PLAYER_ID, 100L, "private"));
 
         verify(identities).updateProfile(userId, telegram, ProfileField.SURNAME, "Петрова");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    public void profileMenuSendsTheAgentGuideAsATextFile(boolean registered) throws Exception {
+        UserIdentityService identities = mock(UserIdentityService.class);
+        UserTournamentContextDto context = registered ? context(null, null) : UserTournamentContextDto.unregistered();
+        ExternalIdentity telegram = identity(PLAYER_ID);
+        when(identities.resolve(telegram, null)).thenReturn(Optional.ofNullable(context.userId()));
+        when(identities.getTournamentContexts(List.of(telegram))).thenReturn(Map.of(telegram, context));
+        MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::profileMenu, new McpAgentGuideHandler());
+        TelegramClient client = mock(TelegramClient.class);
+        TelegramBotMainClass bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler(),
+                mock(TelegramCommandMenu.class), client);
+        when(client.execute(any(SendDocument.class))).thenAnswer(call -> {
+            SendDocument sent = call.getArgument(0);
+            assertEquals("100", sent.getChatId());
+            assertEquals("bridge-mcp-telegram-quickstart.txt", sent.getDocument().getMediaName());
+            String guide = new String(sent.getDocument().getNewMediaStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(guide.contains("\"scope\":\"bridge:read bridge:write\""));
+            assertTrue(guide.contains("/auth/telegram/start"));
+            assertTrue(guide.contains("modelcontextprotocol.io"));
+            return null;
+        });
+
+        bot.consume(update("/profile", PLAYER_ID, 100L, "private"));
+        bot.consume(menuAction(client, "mcpagentguide"));
+
+        verify(client).execute(any(SendDocument.class));
     }
 
     @ParameterizedTest

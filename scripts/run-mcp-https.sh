@@ -43,7 +43,6 @@ export MCP_BIND_ADDRESS=127.0.0.1
 export MCP_PORT="${MCP_HTTPS_PORT:-8443}"
 export MCP_ISSUER="https://$MCP_BIND_ADDRESS:$MCP_PORT"
 export MCP_TLS_DIRECTORY="$tls_directory"
-export MCP_SECURE_COOKIE=true
 
 printf 'MCP: %s/mcp\nTLS CA: %s/ca.pem\n' "$MCP_ISSUER" "$MCP_TLS_DIRECTORY"
 exec ./gradlew bootRunMcp "$@"

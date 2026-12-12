@@ -2,14 +2,6 @@ server:
   address: ${MCP_BIND_ADDRESS:127.0.0.1}
   port: ${MCP_PORT:8082}
   max-http-request-header-size: 16KB
-  servlet:
-    session:
-      timeout: ${bridge.mcp.login-timeout}
-      cookie:
-        name: BRIDGE_MCP_LOGIN
-        http-only: true
-        same-site: lax
-        secure: ${MCP_SECURE_COOKIE:false}
 
 spring:
   jpa:
@@ -19,8 +11,5 @@ spring:
 
 bridge:
   mcp:
-    login-timeout: ${MCP_LOGIN_TIMEOUT:1h}
+    login-timeout: ${MCP_LOGIN_TIMEOUT:5m}
     issuer: ${MCP_ISSUER:http://127.0.0.1:8082}
-    client-id: ${MCP_CLIENT_ID:bridge-mcp-pilot}
-    client-name: ${MCP_CLIENT_NAME:MCP Inspector}
-    redirect-uris: ${MCP_REDIRECT_URIS:http://127.0.0.1:6276/oauth/callback}
