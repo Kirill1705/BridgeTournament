@@ -2,20 +2,12 @@ package thor.bridge_tournament.mcp;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestComponent;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
-import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
-import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
-import org.springframework.security.oauth2.server.resource.introspection.BadOpaqueTokenException;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.telegram.telegrambots.meta.api.methods.groupadministration.GetChat;
@@ -23,50 +15,32 @@ import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.User;
+import org.telegram.telegrambots.meta.api.objects.chat.Chat;
 import org.telegram.telegrambots.meta.api.objects.chat.ChatFullInfo;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import thor.bridge_tournament.BridgeTournamentApplication;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
-import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
-import thor.bridge_tournament.core.exception.TournamentAccessException;
-import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
-import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
-import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
-import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
-import thor.bridge_tournament.core.port.dto.tournament_result.TournamentResultsDto;
-import thor.bridge_tournament.core.port.input.TournamentResultService;
+import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
+import thor.bridge_tournament.core.service.TelegramAccountChangeService;
 import thor.bridge_tournament.mcp.auth.McpAuthorizations;
-import thor.bridge_tournament.mcp.auth.McpLoginController;
 import thor.bridge_tournament.mcp.auth.McpLoginRequests;
 import thor.bridge_tournament.mcp.auth.McpSecurity;
 import thor.bridge_tournament.mcp.auth.McpTelegramConsentHandler;
 
-import java.net.CookieManager;
-import java.net.CookiePolicy;
 import java.net.URI;
-import java.net.URLDecoder;
-import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.util.Base64;
-import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -75,338 +49,217 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ActiveProfiles({"test", McpApplication.PROFILE})
-@SpringBootTest(classes = McpPilotTests.TestApp.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {
-                "telegrambots.enabled=false",
-                "spring.datasource.url=jdbc:tc:postgresql:15-alpine:///mcp_pilot",
-                "server.address=127.0.0.1",
-                "bridge.mcp.issuer=http://127.0.0.1:8082",
-                "bridge.mcp.client-id=bridge-test",
-                "bridge.mcp.client-name=Test Client",
-                "bridge.mcp.redirect-uris=http://127.0.0.1:8090/callback",
-                "bot.username=BridgeTestBot"
-        })
+@SpringBootTest(classes = BridgeTournamentApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {"telegrambots.enabled=false", "bot.token=test-token", "bot.username=BridgeTestBot",
+                "spring.datasource.url=jdbc:tc:postgresql:15-alpine:///mcp_pilot"})
 public class McpPilotTests {
-    private static final String CLIENT = "bridge-test";
-    private static final String CALLBACK = "http://127.0.0.1:8090/callback";
-    private static final String RESOURCE = "http://127.0.0.1:8082/mcp";
-    private static final String OAUTH_STATE = "expected&state+=1";
-    private static final String VERIFIER = "abc".repeat(18);
-    private static final Pattern TELEGRAM_LINK = Pattern.compile("start=mcp_([0-9a-f-]{36})");
-    private static final Pattern CSRF = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
-    private static final UUID ACTOR = UUID.randomUUID();
-    private static final UUID TOURNAMENT = UUID.randomUUID();
-    private static final long TELEGRAM_ID = 123456L;
-
-    @LocalServerPort
-    private int port;
-    @MockitoBean
-    private UserIdentityService identities;
-    @MockitoBean
-    private TournamentService tournaments;
-    @MockitoBean
-    private TournamentResultService results;
-    @MockitoBean
-    private TelegramClient telegramBotClient;
-    @Autowired
-    private McpTelegramConsentHandler telegramConsent;
-    @Autowired
-    private JdbcClient jdbc;
-    @Autowired
-    private McpProperties properties;
-    @Autowired
-    private RegisteredClientRepository clients;
-
+    private static final String ISSUER = "http://127.0.0.1:8082";
+    private static final String RESOURCE = ISSUER + McpRoutes.MCP;
+    private static final String LIST_TOOLS = """
+            {"jsonrpc":"2.0","id":1,"method":"tools/list"}
+            """;
     private final ObjectMapper json = new ObjectMapper();
-    private HttpClient browser;
+    private final HttpClient http = HttpClient.newHttpClient();
 
-    @BeforeEach
-    public void browser() {
-        browser = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build();
-        ExternalIdentity identity = new ExternalIdentity(IdentityProvider.TELEGRAM, Long.toString(TELEGRAM_ID));
-        when(identities.getTournamentContexts(List.of(identity)))
-                .thenReturn(Map.of(identity, new UserTournamentContextDto(ACTOR, null, null)));
-    }
+    @LocalServerPort private int port;
+    @Autowired private UserIdentityService identities;
+    @Autowired private TournamentService tournaments;
+    @Autowired private McpTelegramConsentHandler telegramConsent;
+    @Autowired private TelegramAccountChangeService contacts;
+    @Autowired private JdbcClient jdbc;
+    @MockitoBean private TelegramClient telegram;
 
     @Test
-    public void grantsReadAfterTelegramConsentToRequestingBrowserAndPkceClient() throws Exception {
-        HttpResponse<String> unauthenticated = get(browser, McpRoutes.MCP);
+    public void grantsReadToTheHttpClientThatStartedTheApprovedRequest() throws Exception {
+        HttpResponse<String> unauthenticated = rpc(null, LIST_TOOLS, null);
         assertEquals(401, unauthenticated.statusCode());
         String challenge = unauthenticated.headers().firstValue("WWW-Authenticate").orElseThrow();
-        assertTrue(challenge.contains(McpRoutes.RESOURCE_METADATA_ROOT + "\""));
-        assertEquals(1, challenge.split("resource_metadata=", -1).length - 1);
-        assertTrue(challenge.contains("scope=\"" + McpSecurity.READ_SCOPE + "\""));
-        assertEquals(RESOURCE, json.readTree(get(browser, McpRoutes.RESOURCE_METADATA_ROOT).body()).path("resource").asText());
-        assertEquals(RESOURCE, json.readTree(get(browser, McpRoutes.RESOURCE_METADATA).body()).path("resource").asText());
-        assertEquals(McpSecurity.READ_SCOPE, json.readTree(get(browser, "/.well-known/oauth-authorization-server").body())
-                .path("scopes_supported").get(0).asText());
+        assertTrue(challenge.startsWith("Bearer resource_metadata=\"" + ISSUER + McpRoutes.RESOURCE_METADATA_ROOT + "\""), challenge);
+        assertTrue(challenge.contains("scope=\"" + McpSecurity.READ_SCOPE + "\""), challenge);
+        assertEquals(1, challenge.split("resource_metadata=", -1).length - 1, challenge);
+        JsonNode metadata = json.readTree(get(McpRoutes.RESOURCE_METADATA_ROOT).body());
+        assertEquals(RESOURCE, metadata.path("resource").asText());
+        assertEquals(ISSUER + McpRoutes.AUTH_START, metadata.path("telegram_auth").path("start_endpoint").asText());
+        assertEquals(ISSUER + McpRoutes.AUTH_TOKEN, metadata.path("telegram_auth").path("token_endpoint").asText());
+        assertEquals(RESOURCE, json.readTree(get(McpRoutes.RESOURCE_METADATA).body()).path("resource").asText());
 
-        assertEquals(McpRoutes.LOGIN, location(get(browser, authorize(McpSecurity.READ_SCOPE, CALLBACK))));
-        HttpResponse<String> login = get(browser, McpRoutes.LOGIN);
-        assertTrue(login.body().contains("Продолжить в Telegram"));
-        String requestId = capture(TELEGRAM_LINK, login.body());
-        TelegramClient telegram = mock(TelegramClient.class);
-        startInTelegram(requestId, telegram);
-        verify(telegram).execute(any(SendMessage.class));
+        long telegramId = 123456L;
+        String username = "pilot_read";
+        UUID actor = register(telegramId, username);
+        tournaments.createTournament(actor, "MP", "Тестовый турнир");
+        UUID tournament = tournaments.getCurrentTournaments(actor).directorTournament().tournament().id();
 
-        decideInTelegram("allow", requestId, TELEGRAM_ID + 1, telegram);
-        assertEquals(204, get(browser, McpRoutes.LOGIN_STATE).statusCode());
-        decideInTelegram("allow", requestId, TELEGRAM_ID, telegram);
-        assertEquals(410, get(HttpClient.newHttpClient(), McpRoutes.LOGIN).statusCode());
-        assertEquals(200, get(browser, McpRoutes.LOGIN_STATE).statusCode());
-        HttpResponse<String> approved = get(browser, McpRoutes.LOGIN);
-        assertTrue(approved.body().contains("Доступ разрешён для аккаунта &lt;Судья&gt;"));
-        assertTrue(approved.body().contains("src=\"" + McpRoutes.COMPLETE_LOGIN_SCRIPT + "\" defer"));
-        assertTrue(approved.headers().firstValue("Content-Security-Policy").orElseThrow()
-                .contains("form-action 'self' http://127.0.0.1:8090;"));
-        assertTrue(get(browser, McpRoutes.COMPLETE_LOGIN_SCRIPT).body().contains("form.requestSubmit()"));
-        assertEquals(403, form(browser, McpRoutes.COMPLETE_LOGIN, Map.of()).statusCode());
-        HttpResponse<String> completion = form(browser, McpRoutes.COMPLETE_LOGIN, Map.of("_csrf", capture(CSRF, approved.body())));
-        assertEquals(303, completion.statusCode());
-        HttpResponse<String> authorized = get(browser, location(completion));
-        assertEquals(302, authorized.statusCode(), authorized.body());
-        URI callback = URI.create(location(authorized));
-        assertTrue(callback.toString().startsWith(CALLBACK + "?"));
-        assertFalse(callback.getRawQuery().contains("error="), callback::toString);
-        assertEquals(OAUTH_STATE, parameter(callback, "state"));
-        String code = parameter(callback, "code");
-        assertFalse(code.isBlank());
+        HttpResponse<String> started = post(McpRoutes.AUTH_START, Map.of("username", "@PILOT_READ"));
+        assertEquals(202, started.statusCode(), started.body());
+        assertTrue(started.headers().firstValue("Cache-Control").orElseThrow().contains("no-store"));
+        assertTrue(started.headers().firstValue("Set-Cookie").isEmpty());
+        JsonNode grant = json.readTree(started.body());
+        assertEquals(McpLoginRequests.POLL_INTERVAL_SECONDS, grant.path("interval").asInt());
+        String deviceCode = grant.path("device_code").asText();
 
-        assertEquals(400, exchange(code, VERIFIER, "https://another.example/mcp").statusCode());
-        HttpResponse<String> token = exchange(code, VERIFIER, RESOURCE);
-        assertEquals(200, token.statusCode(), token.body());
-        JsonNode issuedToken = json.readTree(token.body());
+        SendMessage message = sentConsent();
+        assertTrue(message.getText().contains(grant.path("user_code").asText()));
+        assertFalse(message.getText().contains(deviceCode));
+        String approve = decision(message, 0);
+        decideInTelegram(approve, telegramId + 1);
+        assertEquals("authorization_pending", json.readTree(exchange(deviceCode).body()).path("error").asText());
+        decideInTelegram(approve, telegramId);
+        assertEquals(410, exchange(approve.substring(approve.lastIndexOf(':') + 1)).statusCode());
+
+        HttpResponse<String> issued = exchange(deviceCode);
+        assertEquals(200, issued.statusCode(), issued.body());
+        JsonNode issuedToken = json.readTree(issued.body());
+        String token = issuedToken.path("access_token").asText();
         assertEquals(McpSecurity.READ_SCOPE, issuedToken.path("scope").asText());
+        assertEquals("Bearer", issuedToken.path("token_type").asText());
         assertFalse(issuedToken.has("expires_in"));
-        String accessToken = issuedToken.path("access_token").asText();
+        assertEquals(actor.toString(), new McpAuthorizations(jdbc, RESOURCE).find(token).orElseThrow().subject());
+        assertEquals(410, exchange(deviceCode).statusCode());
 
-        McpAuthorizations afterRestart = new McpAuthorizations(jdbc, clients);
-        OAuth2Authorization restored = afterRestart.findByToken(accessToken, OAuth2TokenType.ACCESS_TOKEN);
-        assertNull(restored.getAccessToken().getToken().getExpiresAt());
-        assertEquals(1, jdbc.sql("UPDATE mcp_access_tokens SET issued_at = now() - INTERVAL '30 days' WHERE authorization_id = ?")
-                .param(restored.getId()).update());
-        assertEquals(ACTOR.toString(), new McpSecurity().mcpIntrospector(properties, afterRestart).introspect(accessToken).getName());
-
-        String initialize = """
-                {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25",
-                "capabilities":{},"clientInfo":{"name":"pilot-test","version":"1"}}}
-                """;
-        assertEquals(200, rpc(accessToken, initialize, null).statusCode());
-        assertEquals(403, rpc(accessToken, initialize, "https://another.example").statusCode());
-        JsonNode tools = json.readTree(rpc(accessToken, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}", null).body())
-                .path("result").path("tools");
-        assertEquals(3, tools.size());
-        assertEquals("list_my_tournaments", tools.get(0).path("name").asText());
-
-        TournamentDto tournament = new TournamentDto(TOURNAMENT, ACTOR, List.of(ACTOR), "MP", 24, 6, "Тест",
-                TournamentStatus.STARTED, true);
-        when(tournaments.getCurrentTournaments(ACTOR)).thenReturn(new CurrentTournamentsDto(null,
-                new CurrentTournamentsDto.TournamentDetails(tournament, new TournamentPlayers(List.of(), List.of(), TOURNAMENT))));
-        HttpResponse<String> tool = rpc(accessToken, """
-                {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_my_tournaments","arguments":{}}}
-                """, null);
-        assertEquals(TOURNAMENT.toString(), json.readTree(tool.body()).path("result").path("structuredContent")
-                .path("director").path("id").asText(), tool.body());
-        verify(tournaments).getCurrentTournaments(ACTOR);
-
-        when(results.getResults(ACTOR, TOURNAMENT)).thenReturn(new TournamentResultsDto(tournament, List.of()));
-        HttpResponse<String> standings = rpc(accessToken, """
-                {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_pair_tournament_results",
-                 "arguments":{"tournamentId":"%s"}}}
-                """.formatted(TOURNAMENT), null);
-        assertTrue(json.readTree(standings.body()).path("result").path("structuredContent").path("standings").isArray());
-        verify(results).getResults(ACTOR, TOURNAMENT);
-
-        when(tournaments.getAllPlayers(ACTOR, TOURNAMENT))
-                .thenThrow(new TournamentAccessException(TOURNAMENT, TournamentAccessException.Reason.DIRECTOR_REQUIRED));
-        HttpResponse<String> denied = rpc(accessToken, """
-                {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"list_tournament_players",
-                 "arguments":{"tournamentId":"%s"}}}
-                """.formatted(TOURNAMENT), null);
-        assertEquals("DIRECTOR_REQUIRED", json.readTree(denied.body()).path("result").path("structuredContent")
-                .path("code").asText());
-        assertEquals(400, exchange(code, VERIFIER, RESOURCE).statusCode());
-        assertEquals(401, rpc(accessToken, initialize, null).statusCode());
-        assertThrows(BadOpaqueTokenException.class, () -> new McpSecurity().mcpIntrospector(properties, afterRestart).introspect(accessToken));
+        assertEquals(200, rpc(token, LIST_TOOLS, null).statusCode());
+        assertEquals(403, rpc(token, LIST_TOOLS, "https://another.example").statusCode());
+        JsonNode current = tool(token, "get_my_context", Map.of());
+        assertEquals(actor.toString(), current.path("profile").path("id").asText());
+        assertEquals(tournament.toString(), current.path("director").path("id").asText());
+        assertEquals("WRITE_SCOPE_REQUIRED", tool(token, "create_tournament", Map.of("name", "Другой", "scoring", "MP")).path("code").asText());
     }
 
     @Test
-    public void hintsSendOneTelegramPromptAndCompleteOnTheOriginalBrowser() throws Exception {
-        String username = "director_pilot";
-        ExternalIdentity identity = new ExternalIdentity(IdentityProvider.TELEGRAM, Long.toString(TELEGRAM_ID));
-        when(identities.findLinkedAccount(IdentityProvider.TELEGRAM, username)).thenReturn(Optional.of(identity));
+    public void writeRequiresExplicitConsentAndTheRecipientCanDeny() throws Exception {
+        long telegramId = 123457L;
+        register(telegramId, "pilot_write");
+        assertEquals(400, post(McpRoutes.AUTH_START, Map.of("username", "pilot_write", "scope", McpSecurity.WRITE_SCOPE)).statusCode());
+        HttpResponse<String> started = post(McpRoutes.AUTH_START, Map.of("username", "pilot_write", "scope", McpSecurity.READ_WRITE_SCOPE));
+        assertEquals(202, started.statusCode(), started.body());
+        assertEquals(429, post(McpRoutes.AUTH_START, Map.of("username", "@PILOT_WRITE")).statusCode());
+
+        SendMessage message = sentConsent();
+        assertTrue(message.getText().contains("просмотр и изменение"));
+        decideInTelegram(decision(message, 1), telegramId);
+        String deviceCode = json.readTree(started.body()).path("device_code").asText();
+        HttpResponse<String> denied = exchange(deviceCode);
+        assertEquals(403, denied.statusCode(), denied.body());
+        assertEquals("access_denied", json.readTree(denied.body()).path("error").asText());
+    }
+
+    @Test
+    public void confirmedWriteRequestCanStillRegisterItsOwnTelegramProfile() throws Exception {
+        long telegramId = 123458L;
+        String username = "pilot_new";
+        contacts.rememberContact(telegramId, username);
+        mockTelegramChat(username);
+        HttpResponse<String> started = post(McpRoutes.AUTH_START, Map.of("username", username, "scope", McpSecurity.READ_WRITE_SCOPE));
+        assertEquals(202, started.statusCode(), started.body());
+        decideInTelegram(decision(sentConsent(), 0), telegramId);
+        HttpResponse<String> issued = exchange(json.readTree(started.body()).path("device_code").asText());
+        assertEquals(200, issued.statusCode(), issued.body());
+        JsonNode token = json.readTree(issued.body());
+        assertEquals(McpSecurity.READ_WRITE_SCOPE, token.path("scope").asText());
+        String access = token.path("access_token").asText();
+        JsonNode profile = tool(access, "save_my_profile", Map.of("first_name", "Иван", "surname", "Пилотов"));
+        assertTrue(profile.hasNonNull("user_id"), profile::toString);
+        assertEquals(profile.path("user_id"), tool(access, "get_my_context", Map.of()).path("profile").path("id"));
+        assertEquals("CREATED", tool(access, "create_tournament", Map.of("name", "Турнир агента", "scoring", "MP"))
+                .path("status").asText());
+    }
+
+    @Test
+    public void unknownUsernameDoesNotSendARequestAndOldBrowserEndpointsAreClosed() throws Exception {
+        HttpResponse<String> started = post(McpRoutes.AUTH_START, Map.of("username", "pilot_unknown"));
+        assertEquals(202, started.statusCode(), started.body());
+        JsonNode grant = json.readTree(started.body());
+        assertEquals("authorization_pending", json.readTree(exchange(grant.path("device_code").asText()).body()).path("error").asText());
+        verify(telegram, never()).execute(any(SendMessage.class));
+        assertEquals(403, get("/oauth2/authorize").statusCode());
+        assertEquals(403, get("/mcp/login").statusCode());
+        assertEquals(403, post("/oauth2/token", Map.of()).statusCode());
+    }
+
+    @Test
+    public void previouslyIssuedBearerTokensStillWorkUntilRevoked() throws Exception {
+        UUID actor = register(123459L, "pilot_legacy");
+        String bearer = UUID.randomUUID().toString();
+        String authorizationId = UUID.randomUUID().toString();
+        jdbc.sql("""
+                INSERT INTO mcp_access_tokens
+                    (authorization_id, token_hash, client_id, principal_name, resource, scopes, issued_at, revoked)
+                VALUES (?, sha256(convert_to(?, 'UTF8')), 'bridge-mcp-pilot', ?, ?, 'bridge:read', now(), false)
+                """).params(authorizationId, bearer, actor.toString(), RESOURCE).update();
+        assertEquals(200, rpc(bearer, LIST_TOOLS, null).statusCode());
+
+        jdbc.sql("UPDATE mcp_access_tokens SET revoked = true WHERE authorization_id = ?").param(authorizationId).update();
+        assertEquals(401, rpc(bearer, LIST_TOOLS, null).statusCode());
+    }
+
+    private UUID register(long telegramId, String username) throws Exception {
+        mockTelegramChat(username);
+        ExternalIdentity identity = new ExternalIdentity(IdentityProvider.TELEGRAM, Long.toString(telegramId));
+        return identities.register(identity, new UserDto(null, username, "Иван", "Пилотов", null));
+    }
+
+    private void mockTelegramChat(String username) throws Exception {
         ChatFullInfo chat = mock(ChatFullInfo.class);
         when(chat.getType()).thenReturn("private");
         when(chat.getUserName()).thenReturn(username);
-        when(chat.getFirstName()).thenReturn("Судья");
-        when(telegramBotClient.execute(any(GetChat.class))).thenReturn(chat);
-
-        assertEquals(McpRoutes.LOGIN, location(get(browser,
-                authorize(McpSecurity.READ_SCOPE + " " + McpSecurity.WRITE_SCOPE, CALLBACK)
-                        + "&login_hint=" + encode("@Director_Pilot"))));
-        String waiting = get(browser, McpRoutes.LOGIN).body();
-        assertTrue(waiting.contains("data-send-immediately"));
-        assertTrue(waiting.contains("value=\"@director_pilot\""));
-        assertEquals(204, get(browser, McpRoutes.LOGIN_STATE).statusCode());
-        String requestId = capture(TELEGRAM_LINK, waiting);
-        Map<String, String> notification = Map.of("_csrf", capture(CSRF, waiting), "username", "@director_pilot");
-        assertEquals(403, form(browser, McpRoutes.SEND_LOGIN, Map.of("username", username)).statusCode());
-        assertEquals(McpRoutes.LOGIN, location(form(browser, McpRoutes.SEND_LOGIN, notification)));
-        assertEquals(McpRoutes.LOGIN, location(form(browser, McpRoutes.SEND_LOGIN, notification)));
-        verify(telegramBotClient).execute(any(GetChat.class));
-        verify(telegramBotClient).execute(any(SendMessage.class));
-        assertFalse(get(browser, McpRoutes.LOGIN).body().contains("data-send-immediately"));
-
-        decideInTelegram("allow", requestId, TELEGRAM_ID + 1, telegramBotClient);
-        assertEquals(204, get(browser, McpRoutes.LOGIN_STATE).statusCode());
-        decideInTelegram("allow", requestId, TELEGRAM_ID, telegramBotClient);
-        assertEquals(200, get(browser, McpRoutes.LOGIN_STATE).statusCode());
-        assertEquals(410, get(HttpClient.newHttpClient(), McpRoutes.LOGIN_STATE).statusCode());
-        String approved = get(browser, McpRoutes.LOGIN).body();
-        HttpResponse<String> resume = form(browser, McpRoutes.COMPLETE_LOGIN, Map.of("_csrf", capture(CSRF, approved)));
-        String code = parameter(URI.create(location(get(browser, location(resume)))), "code");
-        HttpResponse<String> token = exchange(code, VERIFIER, RESOURCE);
-        assertEquals(200, token.statusCode());
-        assertEquals(Set.of(McpSecurity.READ_SCOPE, McpSecurity.WRITE_SCOPE),
-                Set.of(json.readTree(token.body()).path("scope").asText().split(" ")));
+        when(telegram.execute(any(GetChat.class))).thenReturn(chat);
     }
 
-    @Test
-    public void doesNotNotifyTheFormerOwnerOfATelegramUsername() throws Exception {
-        String username = "former_alias";
-        ExternalIdentity identity = new ExternalIdentity(IdentityProvider.TELEGRAM, Long.toString(TELEGRAM_ID + 2));
-        when(identities.findLinkedAccount(IdentityProvider.TELEGRAM, username)).thenReturn(Optional.of(identity));
-        when(identities.getTournamentContexts(List.of(identity)))
-                .thenReturn(Map.of(identity, new UserTournamentContextDto(ACTOR, null, null)));
-        ChatFullInfo chat = mock(ChatFullInfo.class);
-        when(chat.getType()).thenReturn("private");
-        when(chat.getUserName()).thenReturn("different_alias");
-        when(telegramBotClient.execute(any(GetChat.class))).thenReturn(chat);
-
-        assertEquals(McpRoutes.LOGIN, location(get(browser, authorize(McpSecurity.READ_SCOPE, CALLBACK))));
-        String waiting = get(browser, McpRoutes.LOGIN).body();
-        assertEquals(McpRoutes.LOGIN, location(form(browser, McpRoutes.SEND_LOGIN,
-                Map.of("_csrf", capture(CSRF, waiting), "username", username))));
-        verify(telegramBotClient).execute(any(GetChat.class));
-        verify(telegramBotClient, never()).execute(any(SendMessage.class));
-        assertEquals(204, get(browser, McpRoutes.LOGIN_STATE).statusCode());
-        assertTrue(get(browser, McpRoutes.LOGIN).body().contains("Продолжить в Telegram"));
+    private SendMessage sentConsent() throws Exception {
+        ArgumentCaptor<SendMessage> sent = ArgumentCaptor.forClass(SendMessage.class);
+        verify(telegram).execute(sent.capture());
+        return sent.getValue();
     }
 
-    @Test
-    public void rejectsWriteUnregisteredCallbackAndTelegramDenial() throws Exception {
-        HttpResponse<String> untrustedRedirect = get(browser, authorize(McpSecurity.READ_SCOPE, "https://another.example/callback"));
-        assertEquals(400, untrustedRedirect.statusCode());
-        assertTrue(untrustedRedirect.headers().firstValue("Location").isEmpty());
-        assertEquals("invalid_scope", parameter(URI.create(location(get(browser, authorize("bridge:write", CALLBACK)))), "error"));
-        assertEquals(McpRoutes.LOGIN, location(get(browser, authorize(McpSecurity.READ_SCOPE, CALLBACK))));
-        String requestId = capture(TELEGRAM_LINK, get(browser, McpRoutes.LOGIN).body());
-        TelegramClient telegram = mock(TelegramClient.class);
-        startInTelegram(requestId, telegram);
-        decideInTelegram("deny", requestId, TELEGRAM_ID, telegram);
-        HttpResponse<String> denied = get(browser, McpRoutes.LOGIN);
-        URI returned = URI.create(location(denied));
-        assertTrue(returned.toString().startsWith(CALLBACK + "?"));
-        assertEquals("access_denied", parameter(returned, "error"));
-        assertEquals(OAUTH_STATE, parameter(returned, "state"));
-        assertEquals(410, get(browser, McpRoutes.LOGIN).statusCode());
+    private static String decision(SendMessage message, int button) {
+        return ((InlineKeyboardMarkup) message.getReplyMarkup()).getKeyboard().getFirst().get(button).getCallbackData();
     }
 
-    private String authorize(String scope, String callback) throws Exception {
-        byte[] digest = MessageDigest.getInstance("SHA-256").digest(VERIFIER.getBytes(StandardCharsets.US_ASCII));
-        return McpRoutes.AUTHORIZE + "?response_type=code&client_id=" + CLIENT + "&redirect_uri=" + encode(callback)
-                + "&scope=" + encode(scope) + "&state=" + encode(OAUTH_STATE) + "&resource=" + encode(RESOURCE)
-                + "&code_challenge_method=S256&code_challenge=" + Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
-    }
-
-    private void startInTelegram(String requestId, TelegramClient client) throws Exception {
-        Update update = mock(Update.class);
-        Message message = privateChat(TELEGRAM_ID);
-        when(message.getText()).thenReturn("/start mcp_" + requestId);
-        when(update.hasMessage()).thenReturn(true);
-        when(update.getMessage()).thenReturn(message);
+    private void decideInTelegram(String data, long telegramId) throws Exception {
+        Message message = new Message();
+        message.setChat(new Chat(telegramId, "private"));
+        CallbackQuery callback = new CallbackQuery();
+        callback.setId("approval");
+        callback.setFrom(new User(telegramId, "Иван", false));
+        callback.setMessage(message);
+        callback.setData(data);
+        Update update = new Update();
+        update.setCallbackQuery(callback);
         assertTrue(telegramConsent.canHandle(update));
-        telegramConsent.handle(update, client);
+        telegramConsent.handle(update, telegram);
     }
 
-    private static Message privateChat(long telegramId) {
-        Message message = mock(Message.class);
-        User user = mock(User.class);
-        when(user.getId()).thenReturn(telegramId);
-        when(user.getFirstName()).thenReturn("<Судья>");
-        when(message.getChatId()).thenReturn(telegramId);
-        when(message.getFrom()).thenReturn(user);
-        return message;
+    private JsonNode tool(String token, String name, Map<String, Object> arguments) throws Exception {
+        String body = json.writeValueAsString(Map.of("jsonrpc", "2.0", "id", 1, "method", "tools/call",
+                "params", Map.of("name", name, "arguments", arguments)));
+        HttpResponse<String> result = rpc(token, body, null);
+        assertEquals(200, result.statusCode(), result.body());
+        return json.readTree(result.body()).path("result").path("structuredContent");
     }
 
-    private void decideInTelegram(String action, String requestId, long telegramId, TelegramClient client) throws Exception {
-        Update update = mock(Update.class);
-        Message message = privateChat(telegramId);
-        CallbackQuery callback = mock(CallbackQuery.class);
-        User sender = message.getFrom();
-        when(callback.getId()).thenReturn("callback-1");
-        when(callback.getFrom()).thenReturn(sender);
-        when(callback.getMessage()).thenReturn(message);
-        when(callback.getData()).thenReturn("mcp:" + action + ":" + requestId);
-        when(update.hasCallbackQuery()).thenReturn(true);
-        when(update.getCallbackQuery()).thenReturn(callback);
-        assertTrue(telegramConsent.canHandle(update));
-        telegramConsent.handle(update, client);
+    private HttpResponse<String> exchange(String code) throws Exception {
+        return post(McpRoutes.AUTH_TOKEN, Map.of("device_code", code));
     }
 
-    private HttpResponse<String> exchange(String code, String verifier, String resource) throws Exception {
-        return form(HttpClient.newHttpClient(), McpRoutes.TOKEN, Map.of("grant_type", "authorization_code",
-                "code", code, "code_verifier", verifier, "redirect_uri", CALLBACK, "client_id", CLIENT, "resource", resource));
-    }
-
-    private HttpResponse<String> rpc(String token, String payload, String origin) throws Exception {
-        HttpRequest.Builder request = HttpRequest.newBuilder(url(McpRoutes.MCP)).header("Authorization", "Bearer " + token)
+    private HttpResponse<String> rpc(String token, String body, String origin) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(url(McpRoutes.MCP))
                 .header("Content-Type", "application/json").header("Accept", "application/json, text/event-stream")
-                .POST(HttpRequest.BodyPublishers.ofString(payload));
+                .POST(HttpRequest.BodyPublishers.ofString(body));
+        if (token != null) request.header("Authorization", "Bearer " + token);
         if (origin != null) request.header("Origin", origin);
-        return browser.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    private HttpResponse<String> get(HttpClient client, String path) throws Exception {
-        return client.send(HttpRequest.newBuilder(url(path)).GET().build(), HttpResponse.BodyHandlers.ofString());
+    private HttpResponse<String> post(String path, Map<String, String> body) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(url(path)).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
+        return http.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
-    private HttpResponse<String> form(HttpClient client, String path, Map<String, String> parameters) throws Exception {
-        String body = String.join("&", parameters.entrySet().stream()
-                .map(item -> encode(item.getKey()) + "=" + encode(item.getValue())).toList());
-        return client.send(HttpRequest.newBuilder(url(path)).header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
+    private HttpResponse<String> get(String path) throws Exception {
+        return http.send(HttpRequest.newBuilder(url(path)).GET().build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private URI url(String path) {
         return URI.create("http://127.0.0.1:" + port + path);
     }
-
-    private static String location(HttpResponse<String> response) {
-        return response.headers().firstValue("Location").orElseThrow(() -> new AssertionError(response.toString() + " " + response.body()));
-    }
-
-    private static String parameter(URI uri, String name) {
-        for (String part : uri.getRawQuery().split("&")) {
-            if (part.startsWith(name + "=")) return URLDecoder.decode(part.substring(name.length() + 1), StandardCharsets.UTF_8);
-        }
-        throw new AssertionError("Missing query parameter " + name);
-    }
-
-    private static String encode(String text) {
-        return URLEncoder.encode(text, StandardCharsets.UTF_8);
-    }
-
-    private static String capture(Pattern pattern, String text) {
-        Matcher match = pattern.matcher(text);
-        assertTrue(match.find(), () -> "Expected " + pattern + " in " + text);
-        return match.group(1);
-    }
-
-    @TestComponent
-    @Configuration(proxyBeanMethods = false)
-    @EnableAutoConfiguration
-    @Import({McpSecurity.class, McpLoginRequests.class, McpLoginController.class, McpTelegramConsentHandler.class,
-            McpTransportConfiguration.class, McpReadTools.class})
-    public static class TestApp {}
 }

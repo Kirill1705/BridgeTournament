@@ -101,11 +101,7 @@ services:
       MCP_PUBLIC_IP: "${MCP_PUBLIC_IP}"
       MCP_TLS_DIRECTORY: "/run/bridge-tls/${MCP_PUBLIC_IP}"
       MCP_ISSUER: "https://${MCP_PUBLIC_IP}"
-      MCP_CLIENT_ID: "${MCP_CLIENT_ID:-bridge-mcp-pilot}"
-      MCP_CLIENT_NAME: "${MCP_CLIENT_NAME:-MCP Inspector}"
-      MCP_REDIRECT_URIS: "${MCP_REDIRECT_URIS:-http://127.0.0.1:6276/oauth/callback}"
-      MCP_SECURE_COOKIE: "true"
-      MCP_LOGIN_TIMEOUT: "${MCP_LOGIN_TIMEOUT:-1h}"
+      MCP_LOGIN_TIMEOUT: "${MCP_LOGIN_TIMEOUT:-5m}"
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
       POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}

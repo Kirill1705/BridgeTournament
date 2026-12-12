@@ -97,7 +97,6 @@ dependencies {
     localApiImplementation 'org.springframework.boot:spring-boot-starter-security'
     localApiImplementation 'org.springframework.boot:spring-boot-starter-validation'
     mcpImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
-    mcpImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-authorization-server'
     mcpImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
     mcpImplementation 'io.modelcontextprotocol.sdk:mcp-core:2.2.0'
     mcpImplementation 'io.modelcontextprotocol.sdk:mcp-json-jackson2:2.2.0'
@@ -140,7 +139,7 @@ tasks.register('bootMcpJar', org.springframework.boot.gradle.tasks.bundling.Boot
 
 tasks.register('mcpTest', Test) {
     group = 'verification'
-    description = 'Tests the MCP adapter and OAuth flow.'
+    description = 'Tests the MCP adapter and Telegram sign-in.'
     testClassesDirs = sourceSets.mcpTest.output.classesDirs
     classpath = sourceSets.mcpTest.runtimeClasspath
 }

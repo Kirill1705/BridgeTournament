@@ -1,0 +1,48 @@
+BRIDGETOURNAMENT MCP — КРАТКАЯ ИНСТРУКЦИЯ ДЛЯ АГЕНТА
+
+Для версии BridgeTournament со входом через Telegram.
+
+Адрес MCP — https://177.1.188.63/mcp
+
+1. Начни вход через Telegram.
+
+   POST https://177.1.188.63/auth/telegram/start
+   Content-Type: application/json
+
+   {"username":"@TELEGRAM_USERNAME","scope":"bridge:read bridge:write"}
+
+   Подставь Telegram-имя пользователя. Если нужно только чтение,
+   укажи "scope":"bridge:read" или опусти поле scope. Для чтения нужен зарегистрированный
+   профиль и личный чат с ботом. Если чат ещё неизвестен, пользователь
+   может открыть бота и отправить /start.
+
+2. Получи токен после подтверждения.
+
+   Покажи пользователю только user_code из ответа. Попроси сверить его
+   с кодом в сообщении бота и нажать «Разрешить». Сохрани device_code у себя.
+
+   POST https://177.1.188.63/auth/telegram/token
+   Content-Type: application/json
+
+   {"device_code":"<device_code из первого ответа>"}
+
+   При authorization_pending повторяй опрос через interval секунд.
+   При slow_down соблюдай Retry-After. При access_denied или expired_token
+   остановись. При HTTP 200 сохрани access_token в хранилище секретов клиента
+   и используй его повторно. Токен и device_code должны оставаться вне чата.
+
+3. Вызывай инструменты MCP.
+
+   POST https://177.1.188.63/mcp
+   Authorization: Bearer <access_token>
+   Content-Type: application/json
+   Accept: application/json, text/event-stream
+
+   Вызови tools/list, чтобы получить список инструментов и схемы аргументов.
+   {"jsonrpc":"2.0","id":1,"method":"tools/list"}
+
+   Для дальнейших вызовов используй схемы из tools/list и официальную
+   документацию MCP по инструментам и транспорту Streamable HTTP.
+
+   https://modelcontextprotocol.io/specification/2025-11-25/server/tools
+   https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#streamable-http

@@ -37,7 +37,7 @@ public enum TournamentMenu {
             JOIN, JOIN_WITHOUT_PARTNER, LEAVE, DETACH_PLAYER_TOURNAMENT,
             CREATE, START_TOURNAMENT, CANCEL_TOURNAMENT_START, PRELIMINARY_RESULTS, FINISH_TOURNAMENT,
             ADD_TEAM, LEAVE_TEAM, ADD_TEAM_BY_TD, REMOVE_TEAM_BY_TD, PAIR_RESULTS, TEAM_RESULTS,
-            REGISTER, SETTINGS, EDIT_PROFILE, CHANGE_TELEGRAM_ACCOUNT);
+            REGISTER, SETTINGS, EDIT_PROFILE, CHANGE_TELEGRAM_ACCOUNT, MCP_AGENT_GUIDE);
 
     private final TelegramCommand command;
     private final String description;
@@ -56,7 +56,7 @@ public enum TournamentMenu {
         if (context.userId() == null) {
             return switch (this) {
                 case DEALS -> List.of(VIEW_BOARD);
-                case ACCOUNT -> List.of(REGISTER);
+                case ACCOUNT -> List.of(REGISTER, MCP_AGENT_GUIDE);
                 default -> List.of();
             };
         }
@@ -79,7 +79,7 @@ public enum TournamentMenu {
             case PLAYER_TEAMS -> playerTeamActions(player);
             case DIRECTOR_TEAMS -> directorTeamActions(director);
             case REPORTS -> reportsActions(context);
-            case ACCOUNT -> List.of(SETTINGS, EDIT_PROFILE, CHANGE_TELEGRAM_ACCOUNT);
+            case ACCOUNT -> List.of(SETTINGS, EDIT_PROFILE, CHANGE_TELEGRAM_ACCOUNT, MCP_AGENT_GUIDE);
         };
     }
 

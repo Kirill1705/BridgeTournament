@@ -7,13 +7,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
-import org.springframework.security.oauth2.core.AuthorizationGrantType;
-import org.springframework.security.oauth2.core.OAuth2AccessToken;
-import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
-import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
-import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
-import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
@@ -28,6 +21,7 @@ import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.core.port.input.UserSettingsService;
+import thor.bridge_tournament.mcp.auth.McpAuthorizations;
 import thor.bridge_tournament.mcp.auth.McpPendingProfile;
 import thor.bridge_tournament.mcp.auth.McpSecurity;
 import thor.bridge_tournament.mcp.write.McpChangeApprovals;
@@ -37,12 +31,10 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -71,11 +63,7 @@ public class McpOperationsTests {
     @Autowired
     private McpChangeApprovals approvals;
     @Autowired
-    private OAuth2AuthorizationService authorizations;
-    @Autowired
-    private RegisteredClientRepository clients;
-    @Autowired
-    private McpProperties properties;
+    private McpAuthorizations authorizations;
     @Autowired
     private ApplicationEventPublisher events;
     @MockitoBean
@@ -91,9 +79,9 @@ public class McpOperationsTests {
 
         events.publishEvent(new TelegramAccountTransferred(source.telegramId(), target.telegramId(), "new_profile", Optional.of(target.id())));
 
-        assertTrue(authorizations.findByToken(sourceToken, OAuth2TokenType.ACCESS_TOKEN).getAccessToken().isActive());
-        assertFalse(authorizations.findByToken(targetToken, OAuth2TokenType.ACCESS_TOKEN).getAccessToken().isActive());
-        assertFalse(authorizations.findByToken(pendingToken, OAuth2TokenType.ACCESS_TOKEN).getAccessToken().isActive());
+        assertTrue(authorizations.find(sourceToken).isPresent());
+        assertFalse(authorizations.find(targetToken).isPresent());
+        assertFalse(authorizations.find(pendingToken).isPresent());
     }
 
     @Test
@@ -331,16 +319,7 @@ public class McpOperationsTests {
     }
 
     private String token(String subject, boolean writable) {
-        RegisteredClient client = clients.findByClientId(properties.clientId());
-        String value = UUID.randomUUID().toString();
-        Instant now = Instant.now();
-        Set<String> scopes = writable ? Set.of(McpSecurity.READ_SCOPE, McpSecurity.WRITE_SCOPE) : Set.of(McpSecurity.READ_SCOPE);
-        OAuth2AccessToken access = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, value, now, now.plusSeconds(1800), scopes);
-        authorizations.save(OAuth2Authorization.withRegisteredClient(client).principalName(subject)
-                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE).authorizedScopes(scopes)
-                .token(access, metadata -> metadata.put(OAuth2Authorization.Token.CLAIMS_METADATA_NAME,
-                        Map.of("aud", List.of(properties.resource()), "sub", subject))).build());
-        return value;
+        return authorizations.issue(subject, writable ? McpSecurity.READ_WRITE_SCOPE : McpSecurity.READ_SCOPE, null);
     }
 
     private JsonNode tool(String token, String name, Map<String, Object> arguments) throws Exception {
