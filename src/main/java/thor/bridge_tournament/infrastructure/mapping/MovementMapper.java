@@ -2,20 +2,19 @@ package thor.bridge_tournament.infrastructure.mapping;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import thor.bridge_tournament.core.domain.movement.MovementBodyNode;
+import thor.bridge_tournament.core.domain.movement.MovementBodyRows;
 import thor.bridge_tournament.core.port.dto.movement.MovementDto;
 import thor.bridge_tournament.infrastructure.jpa.MovementEntity;
 
-import java.util.ArrayList;
-import java.util.List;
-
 public class MovementMapper {
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     public static MovementDto toDto(MovementEntity entity) {
         return new MovementDto(
                 entity.getType(),
                 entity.getRoundsCount(),
                 entity.getPairsCount(),
-                mapFromJson(entity.getBody(), entity.getPairsCount() / 2)
+                MovementBodyRows.decode(readBody(entity.getBody()), entity.getPairsCount())
         );
     }
 
@@ -24,32 +23,21 @@ public class MovementMapper {
         entity.setType(dto.type());
         entity.setRoundsCount(dto.roundsCount());
         entity.setPairsCount(dto.pairsCount());
-        entity.setBody(mapToJson(dto.body()));
+        entity.setBody(writeBody(MovementBodyRows.encode(dto.body(), dto.pairsCount())));
         return entity;
     }
 
-    private static String mapToJson(List<MovementBodyNode> nodes) {
-        ObjectMapper mapper = new ObjectMapper();
-        List<List<Integer>> body = new ArrayList<>();
-        for (MovementBodyNode node: nodes) {
-            body.add(List.of(node.ns(), node.ew(), node.boardSetNumber()));
-        }
+    private static String writeBody(int[][] body) {
         try {
-            return mapper.writeValueAsString(body);
+            return JSON.writeValueAsString(body);
         } catch (JsonProcessingException e) {
             throw new RuntimeException(e);
         }
     }
 
-    private static List<MovementBodyNode> mapFromJson(String body, int tablesCount) {
-        ObjectMapper mapper = new ObjectMapper();
+    private static int[][] readBody(String body) {
         try {
-            List<MovementBodyNode> nodes = new ArrayList<>();
-            int[][] data = mapper.readValue(body, int[][].class);
-            for (int i = 0; i < data.length; i++) {
-                nodes.add(new MovementBodyNode(data[i][0], data[i][1], data[i][2], i / tablesCount + 1, i % tablesCount));
-            }
-            return nodes;
+            return JSON.readValue(body, int[][].class);
         } catch (JsonProcessingException e) {
             throw new RuntimeException(e);
         }

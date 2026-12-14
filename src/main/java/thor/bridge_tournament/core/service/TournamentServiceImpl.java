@@ -372,7 +372,7 @@ public class TournamentServiceImpl implements TournamentService {
     private void checkPairRemovalAllowed(Tournament tournament, PairDto pair) {
         if (tournament.isTeamMovement() && teams.findByTournamentId(tournament.getUuid()).stream()
                 .anyMatch(team -> team.contains(pair.id()))) {
-            throw new DomainValidationException("Пара участвует в командном движении. Для замены игрока откройте /playersbytd и выберите «Заменить игрока».");
+            throw new DomainValidationException("Пара участвует в командном движении. Для замены игрока откройте «Участники и судьи» в /tournament и выберите «Заменить игрока».");
         }
     }
 
@@ -659,7 +659,8 @@ public class TournamentServiceImpl implements TournamentService {
     }
 
     private void activatePair(UUID tournamentId, UserDto firstPlayer, UserDto secondPlayer) {
-        currentTournamentManager.getCurrentTournamentRepository().switchPlayer(tournamentId, firstPlayer.id());
-        currentTournamentManager.getCurrentTournamentRepository().switchPlayer(tournamentId, secondPlayer.id());
+        CurrentTournamentRepository current = currentTournamentManager.getCurrentTournamentRepository();
+        List.of(firstPlayer, secondPlayer).stream().map(UserDto::id).sorted()
+                .forEach(playerId -> current.switchPlayer(tournamentId, playerId));
     }
 }

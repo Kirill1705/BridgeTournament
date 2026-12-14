@@ -48,7 +48,9 @@ public class UserProfileMergeRepositoryImpl implements UserProfileMergeRepositor
         update("""
                 INSERT INTO users_current (user_id, td, player)
                 SELECT :source, td, player FROM users_current WHERE user_id = :target
-                ON CONFLICT (user_id) DO UPDATE SET td = coalesce(users_current.td, EXCLUDED.td),
+                ON CONFLICT (user_id) DO UPDATE SET
+                    td = CASE WHEN coalesce(users_current.player, EXCLUDED.player) <> coalesce(users_current.td, EXCLUDED.td)
+                              THEN NULL ELSE coalesce(users_current.td, EXCLUDED.td) END,
                     player = coalesce(users_current.player, EXCLUDED.player)
                 """, ids);
         update("DELETE FROM users_current WHERE user_id = :target", ids);

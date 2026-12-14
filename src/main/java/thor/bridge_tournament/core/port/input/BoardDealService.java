@@ -38,7 +38,24 @@ public interface BoardDealService {
 
     void clearDealById(UUID userId, int boardId);
 
+    DealClear prepareDealClear(UUID userId, int board, boolean byId);
+
+    void clearDeal(UUID userId, DealClear confirmed);
+
+    TournamentDealClear prepareTournamentDealClear(UUID directorId);
+
+    int clearTournamentDeals(UUID directorId, TournamentDealClear confirmed);
+
     BoardHandResultDto restoreHand(UUID userId, UUID tournamentId, int boardNumber);
 
     BoardHandResultDto restoreHand(UUID userId, int boardId);
+
+    record DealClear(UUID tournamentId, int boardId, int boardNumber, List<UUID> linkedTournamentIds) {
+    }
+
+    record SharedDeal(int boardId, int boardNumber, List<UUID> otherTournamentIds) {
+    }
+
+    record TournamentDealClear(UUID tournamentId, String tournamentName, List<SharedDeal> sharedDeals) {
+    }
 }

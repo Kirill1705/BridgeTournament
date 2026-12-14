@@ -3,6 +3,8 @@ package thor.bridge_tournament.core.port.input;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.movement.MovementDto;
+import thor.bridge_tournament.core.port.dto.movement.MovementTemplateDto;
+import thor.bridge_tournament.core.port.dto.movement.MovementTemplateSummaryDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementNextRoundInfo;
 
@@ -42,4 +44,8 @@ public interface MovementService {
     }
 
     void addMovementTemplate(UUID authorId, String authorLabel, String description, MovementDto movementDto);
+
+    List<MovementTemplateSummaryDto> getPersonalTemplates(UUID authorId);
+
+    MovementTemplateDto getPersonalTemplate(UUID authorId, UUID templateId);
 }

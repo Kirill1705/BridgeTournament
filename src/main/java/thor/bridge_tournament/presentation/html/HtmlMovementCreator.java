@@ -5,13 +5,17 @@ import org.jsoup.nodes.Document;
 import org.jsoup.nodes.DocumentType;
 import org.jsoup.nodes.Element;
 import org.springframework.stereotype.Component;
+import thor.bridge_tournament.core.domain.movement.MovementBodyNode;
 import thor.bridge_tournament.core.domain.movement.ScheduledBoard;
 import thor.bridge_tournament.core.domain.movement.ScheduledBoard.Placement;
 import thor.bridge_tournament.core.port.dto.UserDto;
+import thor.bridge_tournament.core.port.dto.movement.MovementDto;
+import thor.bridge_tournament.core.port.dto.movement.MovementTemplateDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService.Schedule;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -53,13 +57,7 @@ public class HtmlMovementCreator {
             """;
 
     public String create(Schedule schedule) {
-        Document document = Document.createShell("");
-        document.prependChild(new DocumentType("html", "", ""));
-        document.selectFirst("html").attr("lang", "ru");
-        document.title(TITLE);
-        document.head().appendElement("meta").attr("charset", "UTF-8");
-        document.head().appendElement("meta").attr("name", "viewport").attr("content", "width=device-width, initial-scale=1");
-        document.head().appendElement("style").appendChild(new DataNode(STYLES));
+        Document document = document(TITLE);
         Element main = document.body().appendElement("main");
         Element header = main.appendElement("header");
         header.appendElement("h1").text(TITLE);
@@ -71,13 +69,53 @@ public class HtmlMovementCreator {
             main.appendElement("p").text("В турнире пока нет запланированных встреч.");
             return document.outerHtml();
         }
-        if (rounds.size() > 1) {
-            Element nav = main.appendElement("nav").attr("aria-label", "Туры");
-            rounds.keySet().forEach(round -> nav.appendElement("a").attr("href", "#round-" + round).text("Тур " + round));
-        }
+        appendNavigation(main, rounds.keySet());
         Map<UUID, PairDto> pairs = schedule.knownPairs().stream().collect(Collectors.toMap(PairDto::id, Function.identity()));
         rounds.forEach((round, meetings) -> appendRound(main, round, meetings, pairs));
         return document.outerHtml();
+    }
+
+    public String createTemplate(MovementTemplateDto template) {
+        String title = template.description() == null || template.description().isBlank()
+                ? "Шаблон движения" : template.description();
+        Document document = document(title);
+        Element main = document.body().appendElement("main");
+        Element header = main.appendElement("header");
+        header.appendElement("h1").text(title);
+        MovementDto movement = template.movement();
+        header.appendElement("p").text(movement.type() + " · Пар: " + movement.pairsCount() + " · Туров: " + movement.roundsCount());
+        Map<Integer, List<MovementBodyNode>> rounds = movement.body().stream().collect(
+                Collectors.groupingBy(MovementBodyNode::roundNumber, TreeMap::new, Collectors.toList()));
+        appendNavigation(main, rounds.keySet());
+        rounds.forEach((round, meetings) -> {
+            Element body = appendRoundTable(main, round, "Набор сдач");
+            meetings.stream().sorted(Comparator.comparingInt(MovementBodyNode::tableNumber)).forEach(meeting -> {
+                Element row = body.appendElement("tr");
+                row.appendElement("th").attr("scope", "row").text(Integer.toString(meeting.tableNumber() + 1));
+                row.appendElement("td").text(Integer.toString(meeting.ns()));
+                row.appendElement("td").text(Integer.toString(meeting.ew()));
+                row.appendElement("td").addClass("boards").text(Integer.toString(meeting.boardSetNumber()));
+            });
+        });
+        return document.outerHtml();
+    }
+
+    private Document document(String title) {
+        Document document = Document.createShell("");
+        document.prependChild(new DocumentType("html", "", ""));
+        document.selectFirst("html").attr("lang", "ru");
+        document.title(title);
+        document.head().appendElement("meta").attr("charset", "UTF-8");
+        document.head().appendElement("meta").attr("name", "viewport").attr("content", "width=device-width, initial-scale=1");
+        document.head().appendElement("style").appendChild(new DataNode(STYLES));
+        return document;
+    }
+
+    private void appendNavigation(Element main, Collection<Integer> rounds) {
+        if (rounds.size() > 1) {
+            Element nav = main.appendElement("nav").attr("aria-label", "Туры");
+            rounds.forEach(round -> nav.appendElement("a").attr("href", "#round-" + round).text("Тур " + round));
+        }
     }
 
     private Map<Integer, Map<Seats, List<ScheduledBoard>>> rounds(List<ScheduledBoard> scheduled) {
@@ -95,14 +133,7 @@ public class HtmlMovementCreator {
     }
 
     private void appendRound(Element main, int round, Map<Seats, List<ScheduledBoard>> meetings, Map<UUID, PairDto> pairs) {
-        Element section = main.appendElement("section").attr("id", "round-" + round);
-        section.appendElement("h2").text("Тур " + round);
-        Element table = section.appendElement("table");
-        Element columns = table.appendElement("thead").appendElement("tr");
-        for (String column : List.of("Стол", "NS", "EW", "Сдачи")) {
-            columns.appendElement("th").attr("scope", "col").text(column);
-        }
-        Element body = table.appendElement("tbody");
+        Element body = appendRoundTable(main, round, "Сдачи");
         for (Map.Entry<Seats, List<ScheduledBoard>> meeting : meetings.entrySet()) {
             Seats seats = meeting.getKey();
             Element row = body.appendElement("tr");
@@ -115,6 +146,17 @@ public class HtmlMovementCreator {
             List<ScheduledBoard> withdrawn = boards.stream().filter(ScheduledBoard::withdrawn).toList();
             if (!withdrawn.isEmpty()) boardCell.appendElement("small").text("Сняты: " + boardRanges(withdrawn));
         }
+    }
+
+    private Element appendRoundTable(Element main, int round, String lastColumn) {
+        Element section = main.appendElement("section").attr("id", "round-" + round);
+        section.appendElement("h2").text("Тур " + round);
+        Element table = section.appendElement("table");
+        Element columns = table.appendElement("thead").appendElement("tr");
+        for (String column : List.of("Стол", "NS", "EW", lastColumn)) {
+            columns.appendElement("th").attr("scope", "col").text(column);
+        }
+        return table.appendElement("tbody");
     }
 
     private void appendPair(Element row, PairDto pair) {

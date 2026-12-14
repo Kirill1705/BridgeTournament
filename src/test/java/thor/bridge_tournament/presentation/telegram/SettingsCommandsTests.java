@@ -9,17 +9,25 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.settings.*;
+import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.port.dto.UserSettingDto;
+import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentContextDto;
 import thor.bridge_tournament.core.port.input.SettingsEditor;
 import thor.bridge_tournament.core.port.input.TournamentSettingsService;
+import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.core.port.input.UserSettingsService;
+import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
 import thor.bridge_tournament.presentation.telegram.handler.SettingsCommandHandler;
+import thor.bridge_tournament.presentation.telegram.handler.TournamentCommandMenus;
 import thor.bridge_tournament.presentation.telegram.handler.TournamentSettingsCommandHandler;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -52,8 +60,15 @@ public class SettingsCommandsTests {
         SettingsEditor editor = new SettingsEditor(List.of(trim), key -> new UserSettingDto<>(trim, 0.1),
                 (key, value) -> service.setSetting(userId, key, value));
         when(tournaments.editSettings(userId)).thenReturn(editor);
-        UserSession session = new TournamentSettingsCommandHandler(tournaments)
-                .handle(message("/tournamentsettings"), client, userId).orElseThrow();
+        UserIdentityService identities = mock(UserIdentityService.class);
+        TournamentContextDto tournament = new TournamentContextDto(UUID.randomUUID(), TournamentStatus.CREATED, false);
+        when(identities.resolve(any(), isNull())).thenReturn(Optional.of(userId));
+        when(identities.getTournamentContexts(any())).thenAnswer(call -> Map.of(call.<List<?>>getArgument(0).getFirst(),
+                new UserTournamentContextDto(userId, null, tournament)));
+        MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::tournamentMenu,
+                new TournamentSettingsCommandHandler(tournaments));
+        UserSession session = dispatcher.handle(message("/tournament"), client, "tournament").orElseThrow();
+        assertFalse(session.handleMessage(menuAction(client, TelegramCommand.TOURNAMENT_SETTINGS.getName()), client));
         assertFalse(session.handleMessage(callback(selectionButton(client, ":select:0")), client));
         assertTrue(lastMessage().getText().contains("10%"));
         assertFalse(session.handleMessage(callback(selectionButton(client, ":change")), client));

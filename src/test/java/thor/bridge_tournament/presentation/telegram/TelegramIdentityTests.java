@@ -37,17 +37,17 @@ public class TelegramIdentityTests {
         CommandHandler command = mock(CommandHandler.class);
         TelegramClient client = mock(TelegramClient.class);
         UUID userId = UUID.randomUUID();
-        Update update = TournamentCommandsTests.message("/TOURNAMENTSETTINGS@BridgeTournamentBot");
+        Update update = TournamentCommandsTests.message("/TOURNAMENT@BridgeTournamentBot");
         when(identities.resolve(any(), isNull())).thenReturn(Optional.of(userId));
-        when(command.canHandle("tournamentsettings")).thenReturn(true);
-        when(command.getCommand()).thenReturn(TelegramCommand.fromName("tournamentsettings").orElseThrow());
+        when(command.canHandle("tournament")).thenReturn(true);
+        when(command.getCommand()).thenReturn(TelegramCommand.TOURNAMENT);
         when(command.handle(update, client, userId)).thenReturn(Optional.empty());
         var dispatcher = new MainCommandHandler(List.of(command), identities);
 
-        assertFalse(dispatcher.isAddressedToThisBot("tournamentsettings@OtherBot"));
-        assertTrue(dispatcher.handle(update, client, "tournamentsettings@OtherBot").isEmpty());
+        assertFalse(dispatcher.isAddressedToThisBot("tournament@OtherBot"));
+        assertTrue(dispatcher.handle(update, client, "tournament@OtherBot").isEmpty());
         verifyNoInteractions(identities, command, client);
-        dispatcher.handle(update, client, "TOURNAMENTSETTINGS@BridgeTournamentBot");
+        dispatcher.handle(update, client, "TOURNAMENT@BridgeTournamentBot");
         verify(command).handle(update, client, userId);
     }
 

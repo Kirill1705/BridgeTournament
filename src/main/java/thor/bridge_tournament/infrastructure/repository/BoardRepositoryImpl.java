@@ -77,6 +77,38 @@ public class BoardRepositoryImpl implements BoardRepository {
 
     @Override
     @Transactional
+    public List<TournamentBoardDetails> lockTournamentBoardDetails(UUID tournamentId) {
+        entityManager.flush();
+        jdbc.queryForList("""
+                SELECT b.id FROM tournament_boards tb JOIN boards b ON b.id = tb.board_id
+                WHERE tb.tournament_id = ? AND NOT b.removed
+                ORDER BY b.id FOR UPDATE OF b
+                """, Integer.class, tournamentId);
+        // Check shared links after the board locks, including links committed while waiting for a lock.
+        return getTournamentBoardDetails(tournamentId);
+    }
+
+    @Override
+    public List<TournamentBoardDetails> getTournamentBoardDetails(UUID tournamentId) {
+        return jdbc.query("""
+                SELECT b.id, b.number, ARRAY(
+                    SELECT other.tournament_id FROM tournament_boards other
+                    WHERE other.board_id = b.id AND other.tournament_id <> tb.tournament_id
+                    ORDER BY other.tournament_id
+                ) AS other_tournaments
+                FROM tournament_boards tb JOIN boards b ON b.id = tb.board_id
+                WHERE tb.tournament_id = ? AND NOT b.removed AND (
+                    EXISTS (SELECT 1 FROM board_hands h WHERE h.board_id = b.id)
+                    OR EXISTS (SELECT 1 FROM board_double_dummy dd WHERE dd.board_id = b.id)
+                )
+                ORDER BY b.id
+                """, (row, index) -> new TournamentBoardDetails(row.getInt("id"), row.getInt("number"),
+                        List.of((UUID[]) row.getArray("other_tournaments").getArray())),
+                tournamentId);
+    }
+
+    @Override
+    @Transactional
     public void saveDetails(Map<Integer, BoardDetailsDto> details) {
         if (details.isEmpty()) return;
         entityManager.flush();

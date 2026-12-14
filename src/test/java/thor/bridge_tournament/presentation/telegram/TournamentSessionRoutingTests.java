@@ -39,11 +39,11 @@ public class TournamentSessionRoutingTests {
         TelegramClient client = mock(TelegramClient.class);
         var bot = new TelegramBotMainClass("test-token", new MainCommandHandler(List.of(command), identity),
                 new ExceptionHandler(), mock(TelegramCommandMenu.class), client);
-        bot.consume(message("/tournamentsettings"));
-        Update secondUser = message("/tournamentsettings");
+        bot.consume(message("/tournament"));
+        Update secondUser = message("/tournament");
         secondUser.getMessage().setFrom(new User(5_000_000_002L, "Other player", false));
         bot.consume(secondUser);
-        Update otherChat = message("/tournamentsettings");
+        Update otherChat = message("/tournament");
         otherChat.getMessage().getChat().setId(101L);
         bot.consume(otherChat);
         when(client.execute(any(SendMessage.class))).thenAnswer(call -> {
@@ -86,7 +86,7 @@ public class TournamentSessionRoutingTests {
         var dispatcher = new MainCommandHandler(List.of(command, new CancelCommandHandler()), identity);
         try (MockedConstruction<OkHttpTelegramClient> clients = mockConstruction(OkHttpTelegramClient.class)) {
             var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler(), mock(TelegramCommandMenu.class));
-            bot.consume(message("/tournamentsettings"));
+            bot.consume(message("/tournament"));
             bot.consume(message("/cancel"));
             bot.consume(message("123"));
 
@@ -103,7 +103,7 @@ public class TournamentSessionRoutingTests {
         var dispatcher = new MainCommandHandler(List.of(command, new CancelCommandHandler()), identity);
         try (MockedConstruction<OkHttpTelegramClient> clients = mockConstruction(OkHttpTelegramClient.class)) {
             var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler(), mock(TelegramCommandMenu.class));
-            bot.consume(message("/tournamentsettings"));
+            bot.consume(message("/tournament"));
             bot.consume(message("/cancel@AnotherBot"));
             Update someoneElse = message("/cancel");
             someoneElse.getMessage().setFrom(new User(5_000_000_002L, "Other user", false));
@@ -138,7 +138,7 @@ public class TournamentSessionRoutingTests {
         try {
             bot.consume(opened);
             String button = menuAction(client, view.getName()).getCallbackQuery().getData();
-            bot.consume(message("/tournamentsettings"));
+            bot.consume(message("/tournament"));
             Update foreign = callback(button);
             foreign.getCallbackQuery().setFrom(new User(5_000_000_002L, "Other player", false));
             bot.consume(foreign);
@@ -161,10 +161,10 @@ public class TournamentSessionRoutingTests {
 
     private CommandHandler selectionCommand(UserSession session) throws Exception {
         CommandHandler command = mock(CommandHandler.class);
-        when(command.getName()).thenReturn("tournamentsettings");
+        when(command.getName()).thenReturn("tournament");
         when(command.getDescription()).thenReturn("Выбрать игрока");
-        when(command.canHandle("tournamentsettings")).thenReturn(true);
-        when(command.getCommand()).thenReturn(TelegramCommand.fromName("tournamentsettings").orElseThrow());
+        when(command.canHandle("tournament")).thenReturn(true);
+        when(command.getCommand()).thenReturn(TelegramCommand.fromName("tournament").orElseThrow());
         when(command.handle(any(), any(), any())).thenReturn(Optional.of(session));
         return command;
     }

@@ -12,6 +12,7 @@ import thor.bridge_tournament.core.exception.BoardNotFoundException;
 import thor.bridge_tournament.core.exception.BoardWithdrawalConfirmationRequiredException;
 import thor.bridge_tournament.core.exception.InvalidBoardNumberException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.ResourceNotFoundException;
 import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.mapping.MovementMapper;
@@ -19,6 +20,7 @@ import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.movement.MovementDto;
 import thor.bridge_tournament.core.port.dto.movement.MovementTemplateDto;
+import thor.bridge_tournament.core.port.dto.movement.MovementTemplateSummaryDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementNextRoundInfo;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
@@ -186,6 +188,17 @@ public class MovementServiceImpl implements MovementService {
         }
         transactionalManager.executeTransactional(() -> movementRepository.saveTemplate(
                 new MovementTemplateDto(null, authorId, label, title.isEmpty() ? null : title, MovementMapper.toDto(movement))));
+    }
+
+    @Override
+    public List<MovementTemplateSummaryDto> getPersonalTemplates(UUID authorId) {
+        return movementRepository.findPersonalTemplates(authorId);
+    }
+
+    @Override
+    public MovementTemplateDto getPersonalTemplate(UUID authorId, UUID templateId) {
+        return movementRepository.findPersonalTemplate(authorId, templateId)
+                .orElseThrow(() -> new ResourceNotFoundException("Личный шаблон движения не найден."));
     }
 
     private List<PairMovementEntryDto> movementEntries(List<TournamentNode> nodes, UUID playerId,

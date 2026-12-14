@@ -10,6 +10,7 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.BridgeTournamentApplication;
 import thor.bridge_tournament.core.port.output.BoardResultSender;
 import thor.bridge_tournament.presentation.telegram.TelegramCommand;
+import thor.bridge_tournament.presentation.telegram.TournamentMenu;
 import thor.bridge_tournament.presentation.telegram.handler.CommandHandler;
 
 import java.util.Collection;
@@ -40,7 +41,9 @@ public class ApplicationStartupTests {
         assertNotNull(context.getBean(BoardResultSender.class));
         Collection<CommandHandler> handlers = context.getBeansOfType(CommandHandler.class).values();
         Set<TelegramCommand> commands = handlers.stream().map(CommandHandler::getCommand).collect(Collectors.toSet());
-        assertEquals(EnumSet.allOf(TelegramCommand.class), commands);
+        Set<TelegramCommand> expected = EnumSet.allOf(TelegramCommand.class);
+        expected.removeIf(command -> TournamentMenu.nestedSection(command).isPresent());
+        assertEquals(expected, commands);
         assertEquals(commands.size(), handlers.size(), "Each command must have exactly one handler");
         handlers.forEach(handler ->
                 assertTrue(handler.getDescription().codePointCount(0, handler.getDescription().length()) <= 35, handler.getName()));

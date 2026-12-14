@@ -27,5 +27,12 @@ public interface BoardRepository {
 
     Optional<BoardDto> findByTournamentForUpdate(UUID tournamentId, int boardNumber);
 
+    List<TournamentBoardDetails> getTournamentBoardDetails(UUID tournamentId);
+
+    List<TournamentBoardDetails> lockTournamentBoardDetails(UUID tournamentId);
+
     void saveDetails(Map<Integer, BoardDetailsDto> details);
+
+    record TournamentBoardDetails(int boardId, int boardNumber, List<UUID> otherTournamentIds) {
+    }
 }

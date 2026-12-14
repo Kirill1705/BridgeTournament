@@ -111,12 +111,12 @@ public class TournamentReportsCommandsTests {
         when(identities.getTournamentContexts(any())).thenReturn(java.util.Map.of(
                 new thor.bridge_tournament.core.domain.identity.ExternalIdentity(thor.bridge_tournament.core.domain.identity.IdentityProvider.TELEGRAM, "5000000001"), context));
         MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::tournamentMenu, handler(command));
-        UserSession session = dispatcher.handle(message("/tournament"), client, "tournament").orElseThrow();
+        UserSession session = TournamentCommandsTests.openDirectorSection(dispatcher, client, TournamentMenu.STATUS);
         assertTrue(session.handleMessage(menuAction(client, command), client));
         if (command.equals("preliminaryresults")) verify(tournaments).setPreliminaryResultsStatus(author);
         else verify(tournaments).finishTournament(author);
         verifyNoMoreInteractions(tournaments);
-        verify(client, times(2)).execute(any(SendMessage.class));
+        verify(client, times(3)).execute(any(SendMessage.class));
     }
 
     @ParameterizedTest

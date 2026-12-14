@@ -1,6 +1,8 @@
 package thor.bridge_tournament.core.service;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.BoardAccess;
 import thor.bridge_tournament.core.domain.board.Board;
@@ -10,10 +12,12 @@ import thor.bridge_tournament.core.domain.card.Hand;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.exception.BoardDealStateException;
 import thor.bridge_tournament.core.exception.BoardNotFoundException;
+import thor.bridge_tournament.core.exception.DomainConflictException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.HandConflictConfirmationRequiredException;
 import thor.bridge_tournament.core.exception.HandOverwriteConfirmationRequiredException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentSelectionChangedException;
 import thor.bridge_tournament.core.exception.TournamentStateException;
 import thor.bridge_tournament.core.mapping.BoardMapper;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
@@ -32,19 +36,25 @@ import thor.bridge_tournament.core.port.output.PbnReader;
 import thor.bridge_tournament.core.port.output.BoardAnalysisCalculator;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
+import thor.bridge_tournament.core.port.output.repository.BoardRepository.TournamentBoardDetails;
+import thor.bridge_tournament.core.port.output.repository.CurrentTournamentRepository;
+import thor.bridge_tournament.core.service.access.OperationLogContext;
 
 import java.util.HashMap;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.UUID;
 import java.util.Objects;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import java.util.Map;
 import java.util.Set;
 import java.util.Optional;
 import java.util.List;
 
 @RequiredArgsConstructor
+@Slf4j
 public class BoardDealServiceImpl implements BoardDealService {
     private static final String CHOOSE_DIRECTION_MESSAGE = "Выберите сторону руки: N, E, S или W.";
     private final CurrentTournamentManager current;
@@ -180,6 +190,93 @@ public class BoardDealServiceImpl implements BoardDealService {
     @Override
     public void clearDealById(UUID userId, int boardId) {
         transactions.executeTransactional(() -> clearDeal(access.getById(userId, boardId, true)));
+    }
+
+    @Override
+    public DealClear prepareDealClear(UUID userId, int board, boolean byId) {
+        return transactions.executeTransactional(() -> {
+            UUID tournamentId = byId ? null : access.getContext(userId).tournamentId();
+            if (!byId && tournamentId == null) throw new TournamentNotFoundException(userId);
+            int boardId = byId ? board : boards.findIdByTournament(tournamentId, board)
+                    .orElseThrow(() -> new BoardNotFoundException(board));
+            BoardAccess.Target target = access.getByIdForSharedClear(userId, boardId, false);
+            checkDealClearAllowed(target.tournaments());
+            return new DealClear(tournamentId, boardId, target.board().number(), tournamentIds(target));
+        });
+    }
+
+    @Override
+    public void clearDeal(UUID userId, DealClear confirmed) {
+        transactions.executeTransactional(() -> {
+            BoardAccess.Target target = access.getByIdForSharedClear(userId, confirmed.boardId(), true);
+            if (confirmed.tournamentId() != null) {
+                access.getCurrentTournament(userId, confirmed.tournamentId(), false);
+                if (!confirmed.linkedTournamentIds().contains(confirmed.tournamentId())) {
+                    throw new BoardDealStateException(confirmed.boardId(), BoardDealStateException.Reason.TOURNAMENT_LINKS_CHANGED);
+                }
+            }
+            if (!tournamentIds(target).equals(confirmed.linkedTournamentIds()) || target.board().number() != confirmed.boardNumber()) {
+                throw new BoardDealStateException(confirmed.boardId(), BoardDealStateException.Reason.TOURNAMENT_LINKS_CHANGED);
+            }
+            clearDeal(target);
+            String operationId = MDC.get(OperationLogContext.ID);
+            transactions.afterCommit(() -> log.info(
+                    "board_deal_cleared operation_id={} actor_id={} board_id={} board_number={} linked_tournament_ids={}",
+                    operationId, userId, confirmed.boardId(), confirmed.boardNumber(), confirmed.linkedTournamentIds()));
+        });
+    }
+
+    private List<UUID> tournamentIds(BoardAccess.Target target) {
+        return target.tournaments().stream().map(Tournament::getUuid).toList();
+    }
+
+    @Override
+    public TournamentDealClear prepareTournamentDealClear(UUID directorId) {
+        Tournament tournament = current.getByTd(directorId);
+        tournament.checkDirector(directorId);
+        checkDealClearAllowed(List.of(tournament));
+        return new TournamentDealClear(tournament.getUuid(), tournament.getName(),
+                sharedDeals(boards.getTournamentBoardDetails(tournament.getUuid())));
+    }
+
+    @Override
+    public int clearTournamentDeals(UUID directorId, TournamentDealClear confirmed) {
+        return transactions.executeTransactional(() -> {
+            UUID tournamentId = confirmed.tournamentId();
+            List<Tournament> tournaments = Stream.concat(Stream.of(tournamentId),
+                            confirmed.sharedDeals().stream().flatMap(deal -> deal.otherTournamentIds().stream()))
+                    .distinct().sorted(Comparator.comparing(UUID::toString))
+                    .map(current.getTournamentRepository()::getByIdForUpdate).map(TournamentMapper::fromDto).toList();
+            Tournament tournament = tournaments.stream().filter(candidate -> tournamentId.equals(candidate.getUuid())).findFirst().orElseThrow();
+            tournament.checkDirector(directorId);
+            CurrentTournamentRepository selections = current.getCurrentTournamentRepository();
+            selections.lockSelection(directorId);
+            UUID selectedId = selections.getTournamentIdByTd(directorId).orElse(null);
+            if (!tournamentId.equals(selectedId)) throw new TournamentSelectionChangedException(tournamentId, selectedId);
+            checkDealClearAllowed(tournaments);
+
+            List<TournamentBoardDetails> targets = boards.lockTournamentBoardDetails(tournamentId);
+            String operationId = MDC.get(OperationLogContext.ID);
+            List<SharedDeal> shared = sharedDeals(targets);
+            if (!shared.equals(confirmed.sharedDeals())) {
+                throw new DomainConflictException("Список общих сдач изменился. Откройте массовую очистку заново.");
+            }
+            BoardDetailsDto empty = new BoardDetailsDto(null, null);
+            Map<Integer, BoardDetailsDto> cleared = new HashMap<>();
+            for (TournamentBoardDetails target : targets) cleared.put(target.boardId(), empty);
+            boards.saveDetails(cleared);
+            transactions.afterCommit(() -> log.info(
+                    "tournament_deals_cleared operation_id={} actor_id={} tournament_id={} board_count={} board_ids={} board_numbers={} shared_deals={}",
+                    operationId, directorId, tournamentId, cleared.size(),
+                    targets.stream().map(TournamentBoardDetails::boardId).toList(),
+                    targets.stream().map(TournamentBoardDetails::boardNumber).toList(), shared));
+            return cleared.size();
+        });
+    }
+
+    private List<SharedDeal> sharedDeals(List<TournamentBoardDetails> targets) {
+        return targets.stream().filter(target -> !target.otherTournamentIds().isEmpty())
+                .map(target -> new SharedDeal(target.boardId(), target.boardNumber(), target.otherTournamentIds())).toList();
     }
 
     @Override

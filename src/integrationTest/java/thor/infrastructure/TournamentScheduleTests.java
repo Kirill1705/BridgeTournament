@@ -10,9 +10,11 @@ import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.exception.DomainConflictException;
+import thor.bridge_tournament.core.exception.ResourceNotFoundException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.movement.MovementDto;
+import thor.bridge_tournament.core.port.dto.movement.MovementTemplateSummaryDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementNextRoundInfo;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
@@ -190,6 +192,24 @@ public class TournamentScheduleTests {
         assertTrue(options.stream().anyMatch(label -> label.contains("Шаблон помощника") && label.contains("Помощник")));
         assertFalse(options.stream().anyMatch(label -> label.contains("Чужой шаблон")));
         assertFalse(current.getByTd(judge).hasSchedule());
+    }
+
+    @Test
+    public void personalCatalogIsRestrictedToItsOwnerAndPreservesExplicitTables() {
+        UUID owner = user("Автор");
+        UUID other = user("Другой");
+        MovementDto sparse = new MovementDto("team_round_robin", 2, 4,
+                List.of(new MovementBodyNode(1, 3, 1, 1, 1), new MovementBodyNode(4, 2, 1, 2, 1)));
+        movements.addMovementTemplate(owner, "Свой шаблон", sparse);
+        movements.addMovementTemplate(other, "Чужой шаблон", sparse);
+        movements.addMovementTemplate(null, "Общий шаблон", sparse);
+
+        List<MovementTemplateSummaryDto> saved = movements.getPersonalTemplates(owner);
+        assertEquals(List.of("Свой шаблон"), saved.stream().map(MovementTemplateSummaryDto::description).toList());
+        UUID templateId = saved.getFirst().id();
+        assertEquals(sparse, movements.getPersonalTemplate(owner, templateId).movement());
+        assertThrows(ResourceNotFoundException.class, () -> movements.getPersonalTemplate(other, templateId));
+        assertTrue(movements.getPersonalTemplates(null).isEmpty());
     }
 
     @Test

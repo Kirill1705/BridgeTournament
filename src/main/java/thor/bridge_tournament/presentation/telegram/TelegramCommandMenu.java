@@ -19,7 +19,6 @@ import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.domain.identity.LinkedExternalAccount;
 import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
-import thor.bridge_tournament.core.port.dto.tournament.TournamentContextDto;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.telegram.handler.CommandHandler;
 
@@ -194,14 +193,11 @@ public class TelegramCommandMenu {
         }
         List<TelegramCommand> names = new ArrayList<>();
         for (TournamentMenu menu : TournamentMenu.values()) {
-            if (menu != TournamentMenu.ACCOUNT && !menu.actions(context).isEmpty()) names.add(menu.getCommand());
+            if (menu != TournamentMenu.ACCOUNT && !TournamentMenu.isSubcommand(menu.getCommand()) && !menu.actions(context).isEmpty()) {
+                names.add(menu.getCommand());
+            }
         }
-        TournamentContextDto director = context.directorTournament();
-        names.addAll(List.of(TelegramCommand.CURRENT, TelegramCommand.PROFILE));
-        if (director != null) {
-            names.add(TelegramCommand.TOURNAMENT_SETTINGS);
-        }
-        names.add(TelegramCommand.HELP);
+        names.addAll(List.of(TelegramCommand.CURRENT, TelegramCommand.PROFILE, TelegramCommand.HELP));
         return List.copyOf(names);
     }
 

@@ -106,12 +106,13 @@ public class TournamentCommandsTests {
                 new TournamentContextDto(tournamentId, TournamentStatus.STARTED, false));
         when(identities.resolve(any(), isNull())).thenReturn(Optional.of(ownerId));
         when(identities.getTournamentContexts(any())).thenAnswer(call -> Map.of(call.<List<?>>getArgument(0).getFirst(), context));
-        MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::playersByTdMenu,
+        MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::tournamentMenu,
                 new ChangeTournamentPlayerHandler(tournaments, users));
 
-        dispatcher.handle(message("/playersbytd"), client, "playersbytd");
+        openDirectorSection(dispatcher, client, TournamentMenu.PLAYERS);
         Update tap = menuAction(client, TelegramCommand.CHANGE_PLAYER.getName());
         TournamentCommandMenus.MenuAction action = dispatcher.findMenuAction(tap).orElseThrow();
+        assertEquals(TelegramCommand.TOURNAMENT, action.command());
         assertEquals(TelegramCommand.CHANGE_PLAYER.getName(), action.actionName());
         assertEquals(Optional.of(TelegramCommand.CHANGE_PLAYER), TournamentCommandMenus.callbackCommand(tap));
         UserSession session = dispatcher.handleMenuAction(tap, client, action).orElseThrow();
@@ -501,8 +502,15 @@ public class TournamentCommandsTests {
 
     @Test
     public void boardDialogValidatesInputAndPassesDatabaseIdToService() throws Exception {
-        UserSession session = new AddTournamentBoardHandler(tournaments)
-                .handle(message("/addtournamentboard"), client, ownerId).orElseThrow();
+        UserIdentityService identities = mock(UserIdentityService.class);
+        TournamentContextDto tournament = new TournamentContextDto(UUID.randomUUID(), TournamentStatus.CREATED, false);
+        when(identities.resolve(any(), isNull())).thenReturn(Optional.of(ownerId));
+        when(identities.getTournamentContexts(any())).thenAnswer(call -> Map.of(call.<List<?>>getArgument(0).getFirst(),
+                new UserTournamentContextDto(ownerId, null, tournament)));
+        MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::tournamentMenu,
+                new AddTournamentBoardHandler(tournaments));
+        UserSession session = openDirectorSection(dispatcher, client, TournamentMenu.DIRECTOR_DEALS);
+        assertFalse(session.handleMessage(menuAction(client, TelegramCommand.ADD_TOURNAMENT_BOARD.getName()), client));
         for (String input : List.of("abc", "0", "-2", "999999999999999")) {
             assertFalse(session.handleMessage(message(input), client));
         }
@@ -734,6 +742,13 @@ public class TournamentCommandsTests {
 
     public static Update menuAction(TelegramClient client, String action) {
         return callback(selectionButton(client, ":menu:" + action));
+    }
+
+    public static UserSession openDirectorSection(MainCommandHandler dispatcher, TelegramClient client, TournamentMenu section)
+            throws Exception {
+        UserSession session = dispatcher.handle(message("/tournament"), client, "tournament").orElseThrow();
+        assertFalse(session.handleMessage(menuAction(client, section.getCommand().getName()), client));
+        return session;
     }
 
     public static List<InlineKeyboardButton> selectionButtons(TelegramClient client) {

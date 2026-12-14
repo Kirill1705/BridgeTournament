@@ -17,6 +17,10 @@ public interface CurrentTournamentJpaRepository extends JpaRepository<CurrentTou
     @Query("SELECT ct FROM CurrentTournamentEntity ct WHERE ct.id = :userId")
     Optional<CurrentTournamentEntity> lockSelection(UUID userId);
 
+    @Modifying(flushAutomatically = true)
+    @Query(value = "INSERT INTO users_current (user_id) VALUES (:userId) ON CONFLICT (user_id) DO NOTHING", nativeQuery = true)
+    void ensureSelection(UUID userId);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Transactional
     @Query("UPDATE CurrentTournamentEntity ct SET ct.playerId = null WHERE ct.playerId = :tournamentId AND ct.id IN (:playerIds)")

@@ -12,12 +12,16 @@ import thor.bridge_tournament.core.exception.BoardNotFoundException;
 import thor.bridge_tournament.core.exception.ResourceNotFoundException;
 import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentSelectionChangedException;
+import thor.bridge_tournament.core.exception.DomainConflictException;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.LastBoardEntryDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TeamBoardProtocolDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.BoardViewDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.BoardViewDto.UnplayedBoard;
 import thor.bridge_tournament.core.port.input.BoardProtocolService;
 import thor.bridge_tournament.core.port.input.TournamentTeamService;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
@@ -42,6 +46,36 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
     private final TournamentTeamService teams;
 
     @Override
+    public BoardViewDto viewAsCurrentRole(UUID userId, int board, boolean byId, UnplayedBoard acknowledged) {
+        return transactions.executeTransactional(() -> {
+            UUID directorTournamentId = userId == null ? null : currentDirectorTournament(userId).orElse(null);
+            if (acknowledged != null && !acknowledged.tournamentId().equals(directorTournamentId)) {
+                throw new TournamentSelectionChangedException(acknowledged.tournamentId(), directorTournamentId);
+            }
+            if (directorTournamentId != null && (!byId || boards.getTournamentIds(board).contains(directorTournamentId))) {
+                TournamentDto tournament = directorTournament(userId, directorTournamentId);
+                BoardDto selected = byId ? boardById(board) : getTournamentBoard(directorTournamentId, board);
+                UnplayedBoard target = new UnplayedBoard(directorTournamentId, selected.id(), selected.number());
+                if (acknowledged != null && !acknowledged.equals(target)) throw changedBoard();
+                if (acknowledged == null && current.getTournamentRepository().getAllPlayerIds(directorTournamentId).contains(userId)
+                        && !hasRecordedResult(userId, selected, directorTournamentId)) {
+                    log.info("board_protocol_warning actor_id={} tournament_id={} board_id={} board_number={}",
+                            userId, directorTournamentId, selected.id(), selected.number());
+                    return new BoardViewDto(null, target);
+                }
+                String lookup = acknowledged != null ? "director_after_warning" : byId ? "director_by_id" : "director_by_number";
+                return new BoardViewDto(tournamentProtocol(userId, selected, tournament, lookup), null);
+            }
+            if (acknowledged != null) throw changedBoard();
+            return new BoardViewDto(byId ? getByIdAsPlayer(userId, board) : getByNumber(userId, board), null);
+        });
+    }
+
+    private static DomainConflictException changedBoard() {
+        return new DomainConflictException("Сдача изменилась. Откройте /boards заново.");
+    }
+
+    @Override
     public TournamentProtocolDto getById(UUID userId, int boardId) {
         return protocolById(userId, boardId, null, false);
     }
@@ -58,8 +92,7 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
 
     private TournamentProtocolDto protocolById(UUID userId, int boardId, UUID tournamentId, boolean playerOnly) {
         return transactions.executeTransactional(() -> {
-            BoardDto board = boards.getById(boardId).orElseThrow(() ->
-                    new ResourceNotFoundException("Сдача с внутренним ID " + boardId + " не найдена."));
+            BoardDto board = boardById(boardId);
             List<TournamentDto> tournaments = linkedTournaments(board);
             checkAccess(userId, board, tournaments);
             if (tournamentId != null) {
@@ -98,14 +131,24 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
     @Override
     public TournamentProtocolDto getByNumberAsDirector(UUID userId, int boardNumber) {
         return transactions.executeTransactional(() -> {
-            UUID tournamentId = current.getCurrentTournamentRepository().getTournamentIdByTd(userId)
+            UUID tournamentId = currentDirectorTournament(userId)
                     .orElseThrow(() -> new TournamentNotFoundException(userId, TournamentNotFoundException.Role.DIRECTOR));
-            TournamentDto tournament = current.getTournamentRepository().getById(tournamentId);
-            if (!tournament.tds().contains(userId)) {
-                throw new TournamentAccessException(tournamentId, TournamentAccessException.Reason.DIRECTOR_REQUIRED);
-            }
+            TournamentDto tournament = directorTournament(userId, tournamentId);
             return tournamentProtocol(userId, getTournamentBoard(tournamentId, boardNumber), tournament, "director_by_number");
         });
+    }
+
+    private TournamentDto directorTournament(UUID userId, UUID tournamentId) {
+        TournamentDto tournament = current.getTournamentRepository().getById(tournamentId);
+        if (!tournament.tds().contains(userId)) {
+            throw new TournamentAccessException(tournamentId, TournamentAccessException.Reason.DIRECTOR_REQUIRED);
+        }
+        return tournament;
+    }
+
+    private BoardDto boardById(int boardId) {
+        return boards.getById(boardId).orElseThrow(() ->
+                new ResourceNotFoundException("Сдача с внутренним ID " + boardId + " не найдена."));
     }
 
     private BoardDto getTournamentBoard(UUID tournamentId, int boardNumber) {
@@ -114,6 +157,10 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
 
     private Optional<UUID> currentPlayerTournament(UUID userId) {
         return userId == null ? Optional.empty() : current.getCurrentTournamentRepository().getTournamentIdByPlayer(userId);
+    }
+
+    private Optional<UUID> currentDirectorTournament(UUID userId) {
+        return current.getCurrentTournamentRepository().getTournamentIdByTd(userId);
     }
 
     private List<TournamentDto> linkedTournaments(BoardDto board) {
@@ -125,12 +172,15 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
         for (TournamentDto tournament : tournaments) {
             if (tournament.status() == TournamentStatus.FINISHED
                     || !current.getTournamentRepository().getAllPlayerIds(tournament.id()).contains(userId)) continue;
-            boolean played = nodes.findNode(userId, tournament.id(), board.number())
-                    .flatMap(node -> entries.findByMeeting(node.id(), board.id())).isPresent();
-            if (!played) {
+            if (!hasRecordedResult(userId, board, tournament.id())) {
                 throw new TournamentAccessException(tournament.id(), TournamentAccessException.Reason.BOARD_NOT_PLAYED);
             }
         }
+    }
+
+    private boolean hasRecordedResult(UUID userId, BoardDto board, UUID tournamentId) {
+        return nodes.findNode(userId, tournamentId, board.number())
+                .flatMap(node -> entries.findByMeeting(node.id(), board.id())).isPresent();
     }
 
     private TournamentDto preferredTournament(UUID userId, List<TournamentDto> tournaments) {

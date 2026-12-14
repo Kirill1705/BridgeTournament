@@ -4,18 +4,22 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
+import thor.bridge_tournament.core.exception.TournamentSelectionChangedException;
 import thor.bridge_tournament.core.exception.ResourceNotFoundException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.BoardViewDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.BoardViewDto.UnplayedBoard;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
@@ -117,6 +121,35 @@ public class BoardProtocolServiceTests {
         assertEquals(board, service.getByNumberAsDirector(director, board.number()).board());
         verify(bindings, never()).getTournamentIdByPlayer(director);
         verifyNoInteractions(nodes);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    public void currentDirectorViewWarnsOnlyWhenTheDirectorParticipatesAndHasNoRecordedResult(boolean byId) {
+        int lookup = byId ? board.id() : board.number();
+        when(bindings.getTournamentIdByTd(director)).thenReturn(Optional.of(tournament));
+        BoardViewDto directorOnly = service.viewAsCurrentRole(director, lookup, byId, null);
+        assertNull(directorOnly.warning());
+        assertEquals(board, directorOnly.protocol().board());
+        verifyNoInteractions(nodes);
+
+        when(tournaments.getAllPlayerIds(tournament)).thenReturn(List.of(director));
+        clearInvocations(entries);
+        BoardViewDto pending = service.viewAsCurrentRole(director, lookup, byId, null);
+        UnplayedBoard warning = new UnplayedBoard(tournament, board.id(), board.number());
+        assertEquals(warning, pending.warning());
+        assertNull(pending.protocol());
+        verify(entries, never()).findByTournamentId(any());
+        assertEquals(board, service.viewAsCurrentRole(director, lookup, byId, warning).protocol().board());
+
+        UUID nodeId = UUID.randomUUID();
+        when(nodes.findNode(director, tournament, board.number())).thenReturn(Optional.of(
+                new TournamentNode(nodeId, tournament, 1, 1, List.of(board.number()), null, null)));
+        when(entries.findByMeeting(nodeId, board.id())).thenReturn(Optional.of(entry(board, BoardEntryStatus.DRAFT)));
+        assertNull(service.viewAsCurrentRole(director, lookup, byId, null).warning());
+
+        when(bindings.getTournamentIdByTd(director)).thenReturn(Optional.of(otherTournament));
+        assertThrows(TournamentSelectionChangedException.class, () -> service.viewAsCurrentRole(director, lookup, byId, warning));
     }
 
     @Test
