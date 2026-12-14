@@ -224,7 +224,11 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
         } catch (TelegramApiException error) {
             log.debug("Не удалось подтвердить нажатие кнопки меню", error);
         }
-        if (selected.isEmpty()) return;
+        if (selected.isEmpty()) {
+            TournamentCommandMenus.callbackCommand(update)
+                    .ifPresent(command -> TelegramCommandLog.write(update, null, command.getName(), "unavailable", null));
+            return;
+        }
         MenuAction action = selected.get();
         startSession(update, sessionKey, MENU_CHANGING_COMMANDS.contains(action.command()),
                 () -> handler.handleMenuAction(update, telegramClient, action));

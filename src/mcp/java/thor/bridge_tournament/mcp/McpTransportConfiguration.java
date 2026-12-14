@@ -72,6 +72,7 @@ public class McpTransportConfiguration {
                 .capabilities(McpSchema.ServerCapabilities.builder().tools(false).build())
                 .validateToolInputs(true)
                 .tools(Stream.concat(tools.tools().stream(), catalogs.stream().flatMap(catalog -> catalog.tools().stream()))
+                        .map(McpToolLog::audit)
                         .toList()).build();
     }
 

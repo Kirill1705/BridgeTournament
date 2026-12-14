@@ -1,6 +1,7 @@
 package thor.bridge_tournament.core.service;
 
 import lombok.AllArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import thor.bridge_tournament.core.domain.BoardEntryManager;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.board.Board;
@@ -36,6 +37,7 @@ import java.util.stream.Stream;
 import java.util.Optional;
 
 @AllArgsConstructor
+@Slf4j
 public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryService {
     private final CurrentTournamentManager currentTournamentManager;
     private final TournamentNodeRepository tournamentNodeRepository;
@@ -263,6 +265,11 @@ public class TournamentBoardEntryServiceImpl implements TournamentBoardEntryServ
         PairBoardResult result = boardEntryManager.saveBoardEntry(writerId, board.id(), entryId, entry, calculator,
                 node.ns(), node.ew(), tournament.getCountType().getFormatStandardName(), allowConfirmation);
         tournamentNodeRepository.addEntry(node.id(), result.entryId());
+        transactionalManager.afterCommit(() -> log.info(
+                "tournament_result_saved tournament_id={} actor_id={} role={} meeting_id={} round={} table={} board_id={} board_number={} ns_pair_id={} ew_pair_id={} entry_id={} revision={} status={} corrected={}",
+                tournament.getUuid(), writerId, allowConfirmation ? "player" : "director", node.id(), node.round(),
+                node.round() == 0 ? null : node.table() + 1, board.id(), board.number(), node.ns().id(), node.ew().id(),
+                result.entryId(), result.revision(), result.status(), entryId != null));
         return boardEntryManager.finishTournamentEntry(tournament, result, calculator);
     }
 }

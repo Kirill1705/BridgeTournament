@@ -1,6 +1,7 @@
 package thor.bridge_tournament.core.service;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import thor.bridge_tournament.core.domain.BoardEntryResults;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.TournamentScoring;
@@ -30,6 +31,7 @@ import java.util.Set;
 import java.util.UUID;
 
 @RequiredArgsConstructor
+@Slf4j
 public class BoardProtocolServiceImpl implements BoardProtocolService {
     private final CurrentTournamentManager current;
     private final BoardRepository boards;
@@ -62,15 +64,15 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
             checkAccess(userId, board, tournaments);
             if (tournamentId != null) {
                 current.getSelected(userId, tournamentId, false);
-                return tournamentProtocol(userId, board, linkedTournament(tournaments, tournamentId));
+                return tournamentProtocol(userId, board, linkedTournament(tournaments, tournamentId), "selected");
             }
             if (tournaments.isEmpty()) return standaloneProtocol(userId, board);
             if (playerOnly) {
                 TournamentDto selected = currentPlayerTournament(userId)
                         .map(id -> linkedTournament(tournaments, id)).orElse(tournaments.getFirst());
-                return tournamentProtocol(userId, board, selected);
+                return tournamentProtocol(userId, board, selected, "player_by_id");
             }
-            return tournamentProtocol(userId, board, preferredTournament(userId, tournaments));
+            return tournamentProtocol(userId, board, preferredTournament(userId, tournaments), "by_id");
         });
     }
 
@@ -89,7 +91,7 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
             checkAccess(userId, board, tournaments);
             TournamentDto tournament = tournaments.stream().filter(linked -> linked.id().equals(tournamentId))
                     .findFirst().orElseThrow(() -> new BoardNotFoundException(boardNumber));
-            return tournamentProtocol(userId, board, tournament);
+            return tournamentProtocol(userId, board, tournament, "player_by_number");
         });
     }
 
@@ -102,7 +104,7 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
             if (!tournament.tds().contains(userId)) {
                 throw new TournamentAccessException(tournamentId, TournamentAccessException.Reason.DIRECTOR_REQUIRED);
             }
-            return tournamentProtocol(userId, getTournamentBoard(tournamentId, boardNumber), tournament);
+            return tournamentProtocol(userId, getTournamentBoard(tournamentId, boardNumber), tournament, "director_by_number");
         });
     }
 
@@ -142,13 +144,15 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
                 });
     }
 
-    private TournamentProtocolDto tournamentProtocol(UUID userId, BoardDto board, TournamentDto tournament) {
+    private TournamentProtocolDto tournamentProtocol(UUID userId, BoardDto board, TournamentDto tournament, String lookup) {
         CountType countType = CountType.valueOf(tournament.countType());
         List<BoardEntryDto> rows = entries.findByTournamentId(tournament.id()).stream()
                 .filter(row -> row.board().id().equals(board.id())).toList();
         TournamentProtocolDto protocol = new TournamentProtocolDto(board,
                 BoardEntryResults.calculateProtocol(rows, scoring.createCalculator(tournament.id(), countType)),
                 countType.getFormatStandardName());
+        log.info("board_protocol_viewed actor_id={} lookup={} tournament_id={} board_id={} board_number={} result_count={}",
+                userId, lookup, tournament.id(), board.id(), board.number(), protocol.protocol().size());
         if (userId == null) {
             return protocol;
         }
@@ -164,6 +168,10 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
         CountType countType = last.map(LastBoardEntryDto::countType).map(CountType::fromStandardName)
                 .orElse(CountType.MEDIAN_IMPS);
         BoardCalculator calculator = countType.createCalculator(last.map(LastBoardEntryDto::impTrimFraction).orElse(0d));
-        return new TournamentProtocolDto(board, BoardEntryResults.calculateProtocol(rows, calculator), countType.getFormatStandardName());
+        TournamentProtocolDto protocol = new TournamentProtocolDto(board, BoardEntryResults.calculateProtocol(rows, calculator),
+                countType.getFormatStandardName());
+        log.info("board_protocol_viewed actor_id={} lookup=standalone board_id={} board_number={} result_count={}",
+                userId, board.id(), board.number(), protocol.protocol().size());
+        return protocol;
     }
 }

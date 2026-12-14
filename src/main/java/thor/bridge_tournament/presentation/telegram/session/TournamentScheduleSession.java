@@ -183,7 +183,8 @@ public class TournamentScheduleSession implements UserSession {
         table = positiveNumber(update, client, "номер стола");
         if (table == null) return false;
         step = Step.ROUND;
-        sendButtons(client, "Введите номер тура или выберите первый подходящий тур.", button("Автоматически", AUTO));
+        sendButtons(client, "Введите номер тура или выберите «Автоматически». Бот сначала ищет подходящий тур в расписании.",
+                button("Автоматически", AUTO));
         return false;
     }
 

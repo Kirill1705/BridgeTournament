@@ -1,5 +1,7 @@
 package thor.bridge_tournament.mcp.auth;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
@@ -27,6 +29,7 @@ import java.util.UUID;
 @Component
 @Profile(McpApplication.PROFILE)
 public class McpTelegramConsentHandler implements TelegramPreSessionHandler {
+    private static final Logger LOG = LoggerFactory.getLogger(McpTelegramConsentHandler.class);
     private static final String CALLBACK_PREFIX = "mcp:";
     private static final String ALLOW = "allow";
     private static final String DENY = "deny";
@@ -53,9 +56,12 @@ public class McpTelegramConsentHandler implements TelegramPreSessionHandler {
                 if (userId == null && !writable) return;
                 if (logins.bindRecipient(challenge.id(), telegramId, userId)) {
                     sendConsent(client, telegramId, challenge, writable);
+                    LOG.info("mcp_login_consent_sent telegram_id={} actor_id={} scope={}", telegramId, userId, scope);
                 }
-            } catch (TelegramApiException ignored) {
+            } catch (TelegramApiException error) {
                 logins.clearUnsent(challenge.id());
+                LOG.warn("mcp_login_consent_delivery_failed telegram_id={} scope={} error_type={}",
+                        telegramId, scope, error.getClass().getSimpleName());
             }
         });
     }
@@ -82,6 +88,9 @@ public class McpTelegramConsentHandler implements TelegramPreSessionHandler {
                 && callback.getMessage() != null && PRIVATE.equals(callback.getMessage().getChat().getType())
                 && callback.getFrom().getId().equals(callback.getMessage().getChatId())
                 && logins.decide(id, callback.getFrom().getId(), allow);
+        LOG.info("mcp_login_consent_decided telegram_id={} decision={} accepted={}",
+                callback.getFrom() == null ? null : callback.getFrom().getId(),
+                allow ? ALLOW : parts.length == 3 && DENY.equals(parts[1]) ? DENY : "invalid", accepted);
         String text = accepted ? (allow ? "Доступ разрешён." : "Доступ отклонён.") : EXPIRED;
         client.execute(AnswerCallbackQuery.builder().callbackQueryId(callback.getId()).text(text).showAlert(true).build());
     }

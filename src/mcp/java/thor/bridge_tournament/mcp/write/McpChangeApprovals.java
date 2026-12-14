@@ -1,9 +1,13 @@
 package thor.bridge_tournament.mcp.write;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.context.annotation.Profile;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import thor.bridge_tournament.mcp.McpApplication;
+import thor.bridge_tournament.mcp.McpToolLog;
 import thor.bridge_tournament.mcp.McpToolCatalog.ToolError;
 import thor.bridge_tournament.presentation.telegram.TelegramAccountTransferred;
 
@@ -19,6 +23,7 @@ import java.util.function.Supplier;
 @Component
 @Profile(McpApplication.PROFILE)
 public class McpChangeApprovals {
+    private static final Logger LOG = LoggerFactory.getLogger(McpChangeApprovals.class);
     private static final Duration LIFETIME = Duration.ofMinutes(30);
     private static final int CAPACITY = 256;
     private final Map<UUID, Request> requests = new LinkedHashMap<>();
@@ -31,6 +36,7 @@ public class McpChangeApprovals {
         UUID id = UUID.randomUUID();
         Request request = new Request(id, actor, operation, Map.copyOf(arguments), snapshot, summary, now.plus(LIFETIME));
         requests.put(id, request);
+        logStatus(request, null);
         return request.view();
     }
 
@@ -54,6 +60,7 @@ public class McpChangeApprovals {
                 request.telegramId = 0;
                 throw error;
             }
+            logStatus(request, Status.PREVIEW);
             return true;
         }
     }
@@ -64,6 +71,7 @@ public class McpChangeApprovals {
         synchronized (request) {
             if (request.status != Status.PENDING || request.telegramId != telegramId) return false;
             request.status = approve ? Status.APPROVED : Status.REJECTED;
+            logStatus(request, Status.PENDING);
             return true;
         }
     }
@@ -79,6 +87,7 @@ public class McpChangeApprovals {
                 if (request.status == Status.PENDING && (request.telegramId == change.previousTelegramId()
                         || request.telegramId == change.newTelegramId())) {
                     request.status = Status.REJECTED;
+                    logStatus(request, Status.PENDING);
                 }
             }
         }
@@ -90,13 +99,18 @@ public class McpChangeApprovals {
             if (!request.operation.equals(operation) || !request.arguments.equals(arguments)) {
                 throw new ToolError("CONFIRMATION_MISMATCH", "Подтверждение относится к другим параметрам. Создайте новый предпросмотр.");
             }
-            if (request.status == Status.APPLIED) return request.result;
+            if (request.status == Status.APPLIED) {
+                LOG.info("mcp_approval_replayed call_id={} approval_id={} actor_id={} operation={}",
+                        MDC.get(McpToolLog.CALL_ID), request.auditId, actor, operation);
+                return request.result;
+            }
             if (request.status != Status.APPROVED) {
                 throw new ToolError("CONFIRMATION_REQUIRED", "Дождитесь подтверждения этого изменения в Telegram.");
             }
             Object result = apply.get();
             request.result = result;
             request.status = Status.APPLIED;
+            logStatus(request, Status.APPROVED);
             return result;
         }
     }
@@ -121,6 +135,12 @@ public class McpChangeApprovals {
         return request != null && request.expiresAt.isAfter(Instant.now()) ? request : null;
     }
 
+    private static void logStatus(Request request, Status previous) {
+        LOG.info("mcp_approval_status call_id={} approval_id={} actor_id={} telegram_id={} operation={} previous={} status={}",
+                MDC.get(McpToolLog.CALL_ID), request.auditId, request.actor, request.telegramId == 0 ? null : request.telegramId,
+                request.operation, previous, request.status);
+    }
+
     @FunctionalInterface
     public interface Sender {
         void send(View approval);
@@ -131,6 +151,7 @@ public class McpChangeApprovals {
 
     private static final class Request {
         private final UUID id;
+        private final UUID auditId = UUID.randomUUID();
         private final UUID actor;
         private final String operation;
         private final Map<String, Object> arguments;

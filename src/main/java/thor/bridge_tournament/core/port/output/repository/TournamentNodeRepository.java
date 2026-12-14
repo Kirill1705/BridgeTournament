@@ -28,6 +28,8 @@ public interface TournamentNodeRepository {
 
     void addNodes(List<TournamentNode> nodes);
 
+    void addBoards(UUID nodeId, List<Integer> boardNumbers);
+
     boolean hasActiveEntries(UUID tournamentId);
 
     void deleteSchedule(UUID tournamentId);
@@ -53,6 +55,8 @@ public interface TournamentNodeRepository {
     void lock(UUID nodeId);
 
     List<Integer> getDealsNotPlayed(UUID nodeId);
+
+    Map<UUID, List<Integer>> findUnplayedBoards(List<UUID> nodeIds);
 
     void addEntry(UUID nodeId, UUID boardEntryId);
 

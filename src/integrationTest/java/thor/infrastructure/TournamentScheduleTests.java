@@ -6,12 +6,15 @@ import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.movement.MovementBodyNode;
 import thor.bridge_tournament.core.domain.movement.ScheduledBoard;
 import thor.bridge_tournament.core.domain.movement.ScheduledBoard.Placement;
+import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.exception.DomainConflictException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.movement.MovementDto;
+import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
+import thor.bridge_tournament.core.port.dto.movement.PairMovementNextRoundInfo;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.input.MovementService;
 import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
@@ -24,6 +27,7 @@ import thor.bridge_tournament.core.port.input.TournamentService.PlayerRemoval;
 import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.core.port.input.UserSettingsService;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
+import thor.bridge_tournament.core.port.output.repository.TournamentNodeRepository;
 
 import java.util.List;
 import java.util.UUID;
@@ -40,6 +44,88 @@ public class TournamentScheduleTests {
     @Autowired private UserSettingsService userSettings;
     @Autowired private BoardEntryRepository entries;
     @Autowired private MovementService movements;
+    @Autowired private TournamentNodeRepository nodes;
+
+    @Test
+    public void automaticPlanningReusesTheEarliestCompatibleExistingRoundAndAppendsToItsMeeting() {
+        UUID director = user("Судья");
+        tournaments.createTournament(director, "MP", "Неполное расписание");
+        UUID tournament = current.getByTd(director).getUuid();
+        List<PairDto> pairs = addPairs(director, 4);
+        PairDto ns = pairs.get(0);
+        PairDto ew = pairs.get(1);
+        scheduling.apply(director, scheduling.planMeeting(director, tournament, 1, ns.id(), ew.id(), 1, 4), false);
+        scheduling.apply(director, scheduling.planMeeting(director, tournament, 2, pairs.get(2).id(), pairs.get(3).id(), 1, 2), false);
+
+        Edit anotherBoard = scheduling.planMeeting(director, tournament, 3, ns.id(), ew.id(), 1, null);
+        assertEquals(4, anotherBoard.additions().getFirst().round());
+        scheduling.apply(director, anotherBoard, false);
+        List<ScheduledBoard> meeting = scheduling.schedule(director).boards().stream()
+                .filter(row -> row.placement().round() == 4).toList();
+        assertEquals(List.of(1, 3), meeting.stream().map(row -> row.placement().board()).toList());
+        assertEquals(1L, meeting.stream().map(ScheduledBoard::meetingId).distinct().count());
+        assertTrue(scheduling.planMeeting(director, tournament, 3, ns.id(), ew.id(), 1, null).additions().isEmpty());
+        assertThrows(DomainConflictException.class,
+                () -> scheduling.planMeeting(director, tournament, 3, ns.id(), pairs.get(2).id(), 1, null));
+
+        Edit newRound = scheduling.planMeeting(director, tournament, 4, ns.id(), pairs.get(2).id(), 1, null);
+        assertEquals(1, newRound.additions().getFirst().round());
+        assertTrue(newRound.conflicts().isEmpty());
+    }
+
+    @Test
+    public void templateAppendsBoardsToAnExistingMeetingWithoutChangingItsResultOrWithdrawal() {
+        UUID director = user("Судья");
+        tournaments.createTournament(director, "MP", "Шаблон поверх расписания");
+        UUID tournament = current.getByTd(director).getUuid();
+        addPairs(director, 2);
+        movements.addMovementTemplate(director, "Один тур",
+                new MovementDto("howell", 1, 2, List.of(new MovementBodyNode(1, 2, 1, 1, 0))));
+        UUID template = scheduling.templates(director, tournament, 3).stream()
+                .filter(option -> option.label().contains("Один тур")).findFirst().orElseThrow().id();
+        Placement slot = scheduling.planTemplate(director, tournament, 3, template).additions().getFirst();
+        for (int board : List.of(1, 2)) {
+            scheduling.apply(director, scheduling.planMeeting(director, tournament, board, slot.ns(), slot.ew(), 1, 1), false);
+        }
+        tournaments.startTournament(director, tournament);
+        PairDto ns = scheduling.schedule(director).pairs().stream().filter(pair -> pair.id().equals(slot.ns())).findFirst().orElseThrow();
+        UUID author = ns.firstPlayer().id();
+        UUID entry = results.addTournamentBoardEntryForPlayer(author, 1, new RawBoardEntry("pass", null, null, 0), null).entryId();
+        assertFalse(movements.withdrawBoard(director, author, 2, null));
+
+        scheduling.apply(director, scheduling.planTemplate(director, tournament, 3, template), false);
+        List<ScheduledBoard> rows = scheduling.schedule(director).boards();
+        assertEquals(List.of(1, 2, 3), rows.stream().map(row -> row.placement().board()).toList());
+        assertEquals(1L, rows.stream().map(ScheduledBoard::meetingId).distinct().count());
+        assertEquals(entry, rows.getFirst().entryId());
+        assertTrue(rows.get(1).withdrawn());
+        assertEquals(List.of(3), movements.getMovementNextRound(author).dealsNotPlayed());
+    }
+
+    @Test
+    public void previouslySeparatedBoardsAreGroupedAndAllPendingBoardsOfTheSameRoundAreOffered() {
+        UUID director = user("Судья");
+        tournaments.createTournament(director, "MP", "Старые назначения");
+        UUID tournament = current.getByTd(director).getUuid();
+        List<PairDto> pairs = addPairs(director, 2);
+        PairDto ns = pairs.getFirst();
+        PairDto ew = pairs.getLast();
+        nodes.addNodes(List.of(
+                new TournamentNode(null, tournament, 1, 0, List.of(2), ns, ew),
+                new TournamentNode(null, tournament, 1, 0, List.of(1), ns, ew),
+                new TournamentNode(null, tournament, 1, 0, List.of(3), ew, ns),
+                new TournamentNode(null, tournament, 2, 0, List.of(4), ns, ew)));
+        tournaments.startTournament(director, tournament);
+
+        UUID author = ns.firstPlayer().id();
+        List<PairMovementEntryDto> card = movements.getMovementCard(author);
+        assertEquals(List.of(List.of(1, 2), List.of(3), List.of(4)),
+                card.stream().map(PairMovementEntryDto::boards).sorted(java.util.Comparator.comparing(List::getFirst)).toList());
+        PairMovementNextRoundInfo next = movements.getMovementNextRound(author);
+        assertEquals(List.of(1, 2, 3), next.dealsNotPlayed());
+        assertEquals(1, next.additionalMeetings().size());
+        assertTrue(movements.getMovementCardByTd(director, author).containsAll(card));
+    }
 
     @Test
     public void scheduleCanChangeIndependentlyAndClearingItPreservesTheApprovedResultWithSwappedAxes() {

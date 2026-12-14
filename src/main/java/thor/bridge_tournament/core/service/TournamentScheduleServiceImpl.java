@@ -1,6 +1,7 @@
 package thor.bridge_tournament.core.service;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.board.Board;
 import thor.bridge_tournament.core.domain.movement.AverageBoardSelector;
@@ -41,12 +42,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 @RequiredArgsConstructor
+@Slf4j
 public class TournamentScheduleServiceImpl implements TournamentScheduleService {
     private final CurrentTournamentManager current;
     private final TournamentNodeRepository nodes;
@@ -135,7 +138,7 @@ public class TournamentScheduleServiceImpl implements TournamentScheduleService 
                 placements.add(new Placement(board, meeting.round(), meeting.table(), meeting.ns().id(), meeting.ew().id(), team));
             }
         }
-        return preview(tournamentId, nodes.getSchedule(tournamentId), placements, playing);
+        return preview(tournamentId, nodes.getSchedule(tournamentId), placements, playing, templateId);
     }
 
     @Override
@@ -160,7 +163,15 @@ public class TournamentScheduleServiceImpl implements TournamentScheduleService 
             int availableRound = firstAvailableRound(requested, before, players);
             requested = new Placement(boardNumber, availableRound, table - 1, ns, ew, false);
         }
-        return preview(tournamentId, before, List.of(requested), selected);
+        Placement resolved = requested;
+        List<Placement> meeting = before.stream().map(ScheduledBoard::placement)
+                .filter(existing -> Meeting.of(existing).sameSeats(resolved)).toList();
+        boolean team = meeting.stream().filter(existing -> existing.board() == boardNumber).findFirst()
+                .map(Placement::team).orElseGet(() -> meeting.stream().anyMatch(Placement::team));
+        Placement placement = new Placement(boardNumber, resolved.round(), resolved.table(), ns, ew, team);
+        log.info("schedule_meeting_planned tournament_id={} actor_id={} board={} table={} requested_round={} selected_round={} ns_pair_id={} ew_pair_id={}",
+                tournamentId, directorId, boardNumber, table, round, placement.round(), ns, ew);
+        return preview(tournamentId, before, List.of(placement), selected, null);
     }
 
     @Override
@@ -168,7 +179,7 @@ public class TournamentScheduleServiceImpl implements TournamentScheduleService 
         directorTournament(directorId, tournamentId, false);
         List<ScheduledBoard> before = nodes.getSchedule(tournamentId);
         List<ScheduledBoard> removals = before.stream().filter(this::canRemove).toList();
-        return new Edit(tournamentId, before, List.of(), removals, removals, 0, false);
+        return new Edit(tournamentId, before, List.of(), removals, removals, 0, false, null);
     }
 
     @Override
@@ -179,7 +190,7 @@ public class TournamentScheduleServiceImpl implements TournamentScheduleService 
                 .filter(candidate -> candidate.placement().board() == board && candidate.placement().ns().equals(ns)
                         && candidate.placement().ew().equals(ew)).toList();
         if (removals.isEmpty()) throw new DomainConflictException("Эта встреча уже сыграна или убрана из расписания.");
-        return new Edit(tournamentId, before, List.of(), removals, removals, 0, false);
+        return new Edit(tournamentId, before, List.of(), removals, removals, 0, false, null);
     }
 
     @Override
@@ -195,41 +206,55 @@ public class TournamentScheduleServiceImpl implements TournamentScheduleService 
                 playing.add(slot.ew());
             }
             if (!playing.isEmpty()) checkParticipants(edit.tournamentId(), playing);
-            for (ScheduledBoard removed : clearAll ? edit.allRemovals() : edit.conflicts()) {
+            List<ScheduledBoard> removals = clearAll ? edit.allRemovals() : edit.conflicts();
+            for (ScheduledBoard removed : removals) {
                 if (!canRemove(removed)) throw new DomainConflictException("Сыгранную встречу нельзя удалить из расписания.");
                 if (removed.draft()) entries.softDelete(removed.entryId());
                 nodes.removeBoard(removed.meetingId(), removed.placement().board());
             }
-            savePlacements(edit.tournamentId(), edit.additions());
+            Set<ScheduledBoard> removedBoards = Set.copyOf(removals);
+            List<ScheduledBoard> remaining = edit.before().stream().filter(board -> !removedBoards.contains(board)).toList();
+            savePlacements(directorId, edit.tournamentId(), edit.additions(), remaining);
+            transactions.afterCommit(() -> {
+                log.info("schedule_applied tournament_id={} actor_id={} template_id={} added={} removed={} skipped={} clear_all={} repeated_opponents={}",
+                        edit.tournamentId(), directorId, edit.templateId(), edit.additions().size(), removals.size(), edit.skipped(),
+                        clearAll, edit.repeatedOpponents());
+                for (ScheduledBoard removed : removals) {
+                    log.info("schedule_board_removed tournament_id={} actor_id={} meeting_id={} placement={} draft_entry_id={}",
+                            edit.tournamentId(), directorId, removed.meetingId(), removed.placement(), removed.entryId());
+                }
+            });
         });
     }
 
     @Override
     public AxisChange findAxes(UUID directorId, UUID tournamentId, int board, UUID first, UUID second) {
         directorTournament(directorId, tournamentId, false);
-        return axes(tournamentId, board, first, second);
+        return axes(tournamentId, nodes.getSchedule(tournamentId), board, first, second);
     }
 
     @Override
     public void swapAxes(UUID directorId, AxisChange change) {
         transactions.executeTransactional(() -> {
             directorTournament(directorId, change.tournamentId(), true);
-            if (!axes(change.tournamentId(), change.board(), change.first(), change.second()).equals(change)) {
+            List<ScheduledBoard> before = nodes.getSchedule(change.tournamentId());
+            if (!axes(change.tournamentId(), before, change.board(), change.first(), change.second()).equals(change)) {
                 throw new DomainConflictException("Назначение или утверждённый результат изменились. Проверьте оси заново.");
             }
             Map<UUID, PairDto> byId = pairs.filterByIds(List.of(change.first(), change.second())).stream()
                     .collect(Collectors.toMap(PairDto::id, Function.identity()));
-            if (change.planned() != null) swap(change.tournamentId(), change.planned(), byId);
+            Map<Meeting, UUID> existing = existingMeetings(before);
+            if (change.planned() != null) swap(directorId, change.tournamentId(), change.planned(), byId, existing);
             if (change.recorded() != null && !change.recorded().equals(change.planned())) {
-                swap(change.tournamentId(), change.recorded(), byId);
+                swap(directorId, change.tournamentId(), change.recorded(), byId, existing);
             }
         });
     }
 
-    private AxisChange axes(UUID tournamentId, int board, UUID first, UUID second) {
+    private AxisChange axes(UUID tournamentId, List<ScheduledBoard> schedule, int board, UUID first, UUID second) {
         checkBoardNumber(board);
         if (first.equals(second)) throw new DomainValidationException("Выберите две разные пары.");
-        List<ScheduledBoard> matches = nodes.getSchedule(tournamentId).stream()
+        List<ScheduledBoard> matches = schedule.stream()
                 .filter(candidate -> candidate.placement().board() == board && candidate.placement().hasPairs(first, second)).toList();
         if (matches.stream().anyMatch(ScheduledBoard::draft)) {
             throw new DomainValidationException("У этой встречи есть черновик. Сначала подтвердите или удалите его.");
@@ -239,19 +264,32 @@ public class TournamentScheduleServiceImpl implements TournamentScheduleService 
         return new AxisChange(tournamentId, board, first, second, planned, recorded);
     }
 
-    private void swap(UUID tournamentId, ScheduledBoard board, Map<UUID, PairDto> pairsById) {
+    private void swap(UUID directorId, UUID tournamentId, ScheduledBoard board, Map<UUID, PairDto> pairsById,
+                      Map<Meeting, UUID> existing) {
         Placement original = board.placement();
-        TournamentNode newNode = nodes.saveNode(new TournamentNode(null, tournamentId, original.round(), original.table(),
-                List.of(original.board()), pairsById.get(original.ew()), pairsById.get(original.ns()), original.team()));
+        Meeting switched = new Meeting(original.round(), original.table(), original.ew(), original.ns(), original.team());
+        UUID existingId = original.round() > 0 ? existing.get(switched) : null;
+        UUID targetId;
+        if (existingId == null) {
+            targetId = nodes.saveNode(new TournamentNode(null, tournamentId, original.round(), original.table(),
+                    List.of(original.board()), pairsById.get(original.ew()), pairsById.get(original.ns()), original.team())).id();
+        } else {
+            nodes.addBoards(existingId, List.of(original.board()));
+            targetId = existingId;
+        }
         if (board.played()) {
             entries.swapApprovedSides(board.entryId());
-            nodes.moveEntry(board.entryId(), board.meetingId(), newNode.id());
+            nodes.moveEntry(board.entryId(), board.meetingId(), targetId);
         }
-        if (board.withdrawn()) nodes.withdrawBoard(newNode.id(), original.board());
+        if (board.withdrawn()) nodes.withdrawBoard(targetId, original.board());
         nodes.removeBoard(board.meetingId(), original.board());
+        transactions.afterCommit(() -> log.info(
+                "schedule_axes_swapped tournament_id={} actor_id={} placement_before={} from_meeting_id={} to_meeting_id={} entry_id={}",
+                tournamentId, directorId, original, board.meetingId(), targetId, board.entryId()));
     }
 
-    private Edit preview(UUID tournamentId, List<ScheduledBoard> before, List<Placement> proposals, List<PairDto> playing) {
+    private Edit preview(UUID tournamentId, List<ScheduledBoard> before, List<Placement> proposals, List<PairDto> playing,
+                         UUID templateId) {
         Set<Placement> unchanged = before.stream().map(ScheduledBoard::placement).collect(Collectors.toSet());
         Map<UUID, PairDto> byId = playing.stream().collect(Collectors.toMap(PairDto::id, Function.identity()));
         Map<Placement, Set<UUID>> candidates = new LinkedHashMap<>();
@@ -279,7 +317,8 @@ public class TournamentScheduleServiceImpl implements TournamentScheduleService 
             Integer previous = rounds.putIfAbsent(Opponents.of(slot), slot.round());
             if (previous != null && previous != slot.round()) repeated = true;
         }
-        return new Edit(tournamentId, before, additions, removable.stream().filter(conflicts::contains).toList(), removable, skipped, repeated);
+        return new Edit(tournamentId, before, additions, removable.stream().filter(conflicts::contains).toList(), removable,
+                skipped, repeated, templateId);
     }
 
     private Set<UUID> players(Map<UUID, PairDto> pairsById, UUID ns, UUID ew) {
@@ -290,16 +329,33 @@ public class TournamentScheduleServiceImpl implements TournamentScheduleService 
     }
 
     private int firstAvailableRound(Placement placement, List<ScheduledBoard> existing, Set<UUID> players) {
+        Set<Integer> rounds = new TreeSet<>();
         Set<Integer> blocked = new HashSet<>();
         for (ScheduledBoard row : existing) {
-            int round = row.placement().round();
-            if (round == 0) continue;
+            Placement assigned = row.placement();
+            int round = assigned.round();
             Placement sameRound = new Placement(placement.board(), round, placement.table(), placement.ns(),
                     placement.ew(), placement.team());
-            if (!sameRound.equals(row.placement()) && row.conflicts(sameRound, players)) blocked.add(round);
+            if (round > 0 && placement.board() == assigned.board() && Meeting.of(assigned).sameSeats(sameRound)) {
+                return round;
+            }
+        }
+        for (ScheduledBoard row : existing) {
+            int round = row.placement().round();
+            if (row.placement().board() == placement.board() && players.stream().anyMatch(row.players()::contains)) {
+                throw new DomainConflictException("Эта сдача уже назначена одной из пар. Чтобы изменить назначение, укажите тур явно.");
+            }
+            if (round == 0) continue;
+            rounds.add(round);
+            Placement sameRound = new Placement(placement.board(), round, placement.table(), placement.ns(),
+                    placement.ew(), placement.team());
+            if (row.conflicts(sameRound, players)) blocked.add(round);
+        }
+        for (int round : rounds) {
+            if (!blocked.contains(round)) return round;
         }
         int round = 1;
-        while (blocked.contains(round)) round = Math.addExact(round, 1);
+        while (rounds.contains(round)) round = Math.addExact(round, 1);
         return round;
     }
 
@@ -313,9 +369,26 @@ public class TournamentScheduleServiceImpl implements TournamentScheduleService 
         return board.placement().round() > 0 && !board.played();
     }
 
-    private void savePlacements(UUID tournamentId, List<Placement> additions) {
+    private record Meeting(int round, int table, UUID ns, UUID ew, boolean team) {
+        private static Meeting of(Placement slot) {
+            return new Meeting(slot.round(), slot.table(), slot.ns(), slot.ew(), slot.team());
+        }
+
+        private boolean sameSeats(Placement slot) {
+            return round == slot.round() && table == slot.table() && ns.equals(slot.ns()) && ew.equals(slot.ew());
+        }
+    }
+
+    private Map<Meeting, UUID> existingMeetings(List<ScheduledBoard> schedule) {
+        Map<Meeting, UUID> meetingIds = new LinkedHashMap<>();
+        for (ScheduledBoard board : schedule) {
+            meetingIds.putIfAbsent(Meeting.of(board.placement()), board.meetingId());
+        }
+        return meetingIds;
+    }
+
+    private void savePlacements(UUID directorId, UUID tournamentId, List<Placement> additions, List<ScheduledBoard> remaining) {
         if (additions.isEmpty()) return;
-        record Meeting(int round, int table, UUID ns, UUID ew, boolean team) {}
         Set<Integer> existingBoards = boards.getBoardsForTournament(tournamentId).stream()
                 .map(BoardDto::number).collect(Collectors.toSet());
         Map<Meeting, List<Integer>> grouped = new LinkedHashMap<>();
@@ -325,14 +398,27 @@ public class TournamentScheduleServiceImpl implements TournamentScheduleService 
                 int id = boards.save(BoardMapper.toDto(new Board(slot.board())));
                 boards.addBoardToTournament(id, tournamentId);
             }
-            pairIds.add(slot.ns());
-            pairIds.add(slot.ew());
-            Meeting meeting = new Meeting(slot.round(), slot.table(), slot.ns(), slot.ew(), slot.team());
-            grouped.computeIfAbsent(meeting, ignored -> new ArrayList<>()).add(slot.board());
+            grouped.computeIfAbsent(Meeting.of(slot), ignored -> new ArrayList<>()).add(slot.board());
         }
+        Map<Meeting, UUID> existing = existingMeetings(remaining);
+        for (Map.Entry<Meeting, List<Integer>> group : grouped.entrySet()) {
+            Meeting meeting = group.getKey();
+            UUID meetingId = existing.get(meeting);
+            if (meetingId == null) {
+                pairIds.add(meeting.ns());
+                pairIds.add(meeting.ew());
+            } else {
+                nodes.addBoards(meetingId, group.getValue());
+            }
+            transactions.afterCommit(() -> log.info(
+                    "schedule_boards_assigned tournament_id={} actor_id={} existing_meeting_id={} round={} table={} ns_pair_id={} ew_pair_id={} team={} boards={}",
+                    tournamentId, directorId, meetingId, meeting.round(), meeting.table() + 1, meeting.ns(), meeting.ew(),
+                    meeting.team(), group.getValue()));
+        }
+        if (pairIds.isEmpty()) return;
         Map<UUID, PairDto> byId = pairs.filterByIds(List.copyOf(pairIds)).stream()
                 .collect(Collectors.toMap(PairDto::id, Function.identity()));
-        nodes.addNodes(grouped.entrySet().stream().map(entry -> {
+        nodes.addNodes(grouped.entrySet().stream().filter(entry -> !existing.containsKey(entry.getKey())).map(entry -> {
             Meeting meeting = entry.getKey();
             return new TournamentNode(null, tournamentId, meeting.round(), meeting.table(), entry.getValue(),
                     byId.get(meeting.ns()), byId.get(meeting.ew()), meeting.team());

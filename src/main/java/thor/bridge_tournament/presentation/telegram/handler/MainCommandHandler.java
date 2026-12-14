@@ -21,6 +21,7 @@ import thor.bridge_tournament.presentation.telegram.handler.TournamentCommandMen
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
+import thor.bridge_tournament.core.service.access.OperationLogContext;
 
 import java.util.List;
 import java.util.Locale;
@@ -67,16 +68,19 @@ public class MainCommandHandler {
     }
 
     public Optional<UserSession> handleMenuAction(Update update, TelegramClient client, MenuAction action) throws TelegramApiException {
-        String command = action.command().getName();
+        String command = action.actionName();
         UUID userId = action.userId();
-        TelegramCommandLog.write(update, userId, command, "received", null);
-        try {
-            Optional<UserSession> session = action.action().open(client);
-            TelegramCommandLog.write(update, userId, command, session.isPresent() ? "dialog_started" : "handled", null);
-            return session.map(value -> new AuditedSession(command, userId, value));
-        } catch (RuntimeException | TelegramApiException error) {
-            TelegramCommandLog.write(update, userId, command, TelegramCommandLog.failureOutcome(error), error);
-            throw error;
+        String operationId = UUID.randomUUID().toString();
+        try (OperationLogContext.Scope scope = OperationLogContext.open(OperationLogContext.TELEGRAM, operationId)) {
+            TelegramCommandLog.write(update, userId, command, "received", null);
+            try {
+                Optional<UserSession> session = action.action().open(client);
+                TelegramCommandLog.write(update, userId, command, session.isPresent() ? "dialog_started" : "handled", null);
+                return session.map(value -> new AuditedSession(command, userId, value, operationId));
+            } catch (RuntimeException | TelegramApiException error) {
+                TelegramCommandLog.write(update, userId, command, TelegramCommandLog.failureOutcome(error), error);
+                throw error;
+            }
         }
     }
 
@@ -85,6 +89,14 @@ public class MainCommandHandler {
             return Optional.empty();
         }
         String name = command.strip().split("\\s+", 2)[0].split("@", 2)[0].toLowerCase(Locale.ROOT);
+        String operationId = UUID.randomUUID().toString();
+        try (OperationLogContext.Scope scope = OperationLogContext.open(OperationLogContext.TELEGRAM, operationId)) {
+            return handleCommand(update, telegramClient, command, name, operationId);
+        }
+    }
+
+    private Optional<UserSession> handleCommand(Update update, TelegramClient telegramClient, String command, String name,
+                                                String operationId) throws CommandNotFoundException, TelegramApiException {
         TelegramCommandLog.write(update, null, name, "received", null);
         UUID userId = null;
         try {
@@ -108,7 +120,7 @@ public class MainCommandHandler {
                     Optional<UserSession> session = handler.handle(update, telegramClient, userId);
                     TelegramCommandLog.write(update, userId, name, session.isPresent() ? "dialog_started" : "handled", null);
                     UUID actorId = userId;
-                    return session.map(value -> new AuditedSession(name, actorId, value));
+                    return session.map(value -> new AuditedSession(name, actorId, value, operationId));
                 }
             }
             throw new CommandNotFoundException(command);

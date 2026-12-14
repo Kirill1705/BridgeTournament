@@ -1,8 +1,12 @@
 package thor.bridge_tournament.mcp.write;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import thor.bridge_tournament.mcp.McpApplication;
+import thor.bridge_tournament.mcp.McpToolLog;
 import thor.bridge_tournament.mcp.McpToolCatalog.ToolError;
 
 import java.time.Duration;
@@ -15,6 +19,7 @@ import java.util.function.Supplier;
 @Component
 @Profile(McpApplication.PROFILE)
 public class McpIdempotency {
+    private static final Logger LOG = LoggerFactory.getLogger(McpIdempotency.class);
     private static final Duration LIFETIME = Duration.ofHours(1);
     private static final int CAPACITY = 1024;
     private final Map<Key, Replay> replays = new HashMap<>();
@@ -29,7 +34,10 @@ public class McpIdempotency {
             if (!replay.arguments.equals(arguments)) {
                 throw new ToolError("IDEMPOTENCY_MISMATCH", "Ключ повтора уже связан с другими параметрами.");
             }
-            if (replay.done) return replay.result;
+            if (replay.done) {
+                LOG.info("mcp_operation_replayed call_id={} actor_id={} operation={}", MDC.get(McpToolLog.CALL_ID), actor, operation);
+                return replay.result;
+            }
             Object result = work.get();
             replay.result = result;
             replay.done = true;

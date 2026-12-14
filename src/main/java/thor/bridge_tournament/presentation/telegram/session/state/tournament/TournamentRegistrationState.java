@@ -2,11 +2,7 @@ package thor.bridge_tournament.presentation.telegram.session.state.tournament;
 
 import lombok.RequiredArgsConstructor;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
-import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
-import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
-import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
-import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
@@ -32,7 +28,7 @@ public class TournamentRegistrationState implements SessionState<TournamentUserS
     private final SelectionButtons<TournamentSummaryDto> tournamentButtons = new SelectionButtons<>(
             TournamentSummaryDto::id, tournament -> TournamentMessages.shorten(tournament.name(), 60), "tournament");
     private List<TournamentSummaryDto> recentTournaments;
-    private final String registerPartnerCallback = "register-partner:" + UUID.randomUUID();
+    private final String registerPartnerCallback = RegisterPartnerState.newCallback();
 
     @Override
     public void sendInfo(TelegramClient client, long chatId, TournamentUserSelectionData data) throws TelegramApiException {
@@ -51,10 +47,7 @@ public class TournamentRegistrationState implements SessionState<TournamentUserS
                 + ".\nУкажите партнёра. Первым игроком пары будете вы.";
         if (!data.hasTournament() && recentTournaments.isEmpty()) prompt += "\nЗа последний час турниры не создавались.";
         if (data.getAction() == Action.PAIR && data.hasTournament() && !lookup.hasMatches()) {
-            client.execute(SendMessage.builder().chatId(chatId)
-                    .text(prompt + "\n" + UserLookupInput.INPUT_HINT + "\nЗарегистрировать партнёра самостоятельно?\nОтмена: /cancel.")
-                    .replyMarkup(InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(InlineKeyboardButton.builder()
-                            .text("Зарегистрировать").callbackData(registerPartnerCallback).build())).build()).build());
+            lookup.sendRegistrationInfo(client, chatId, prompt + "\nЗарегистрировать партнёра самостоятельно?", registerPartnerCallback);
             return;
         }
         lookup.sendInfo(client, chatId, prompt);
