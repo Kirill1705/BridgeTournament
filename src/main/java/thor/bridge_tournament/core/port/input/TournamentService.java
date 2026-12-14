@@ -25,6 +25,9 @@ public interface TournamentService {
 
     void addPair(UUID ownerId, UUID initiatorId, UUID partnerId);
 
+    /** Adds a pair atomically, creating a profile limited to the selected tournament for each player without an ID. */
+    void addPairWithRegistration(UUID directorId, UUID tournamentId, UserDto first, UserDto second);
+
     /** All tournaments created in the last hour, newest first. */
     List<TournamentSummaryDto> getRecentTournaments();
 

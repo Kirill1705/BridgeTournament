@@ -65,8 +65,13 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
             data.getSelected().add(initiator);
             return Optional.of(new TournamentUserSelectionSession(tournaments, users, userId, update, client, data));
         }
+        TournamentUserSelectionData data = new TournamentUserSelectionData(action, List.of());
         try {
-            tournaments.getTds(userId);
+            if (action == Action.DIRECTOR_PAIR) {
+                data.setRegistrationTournamentId(tournaments.getAllPlayers(userId).tournamentId());
+            } else {
+                tournaments.getTds(userId);
+            }
         } catch (TournamentNotFoundException e) {
             TournamentMessages.send(client, TelegramUtils.getChatId(update),
                     "Эта команда доступна создателю или судье своего текущего турнира.");
@@ -81,9 +86,9 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
                 throw new TournamentStateException(current.tournament().id(), current.tournament().status(),
                         TournamentStateException.Operation.REPLACE_PLAYER);
             }
+            data.setRegistrationTournamentId(current.tournament().id());
         }
-        return Optional.of(new TournamentUserSelectionSession(tournaments, users, userId, update, client,
-                new TournamentUserSelectionData(action, List.of())));
+        return Optional.of(new TournamentUserSelectionSession(tournaments, users, userId, update, client, data));
     }
 
     @Override
@@ -115,7 +120,14 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
                             else tournaments.addPair(data.getDirector().id(), userId, partnerId);
                         }
                     }
-                    case DIRECTOR_PAIR -> tournaments.addPair(userId, first.id(), data.getSelected().getLast().id());
+                    case DIRECTOR_PAIR -> {
+                        UserDto second = data.getSelected().getLast();
+                        if (first.id() == null || second.id() == null) {
+                            tournaments.addPairWithRegistration(userId, data.getRegistrationTournamentId(), first, second);
+                        } else {
+                            tournaments.addPair(userId, first.id(), second.id());
+                        }
+                    }
                     case REMOVE_PLAYER -> removedUsers = tournaments.removePlayer(userId, data.getPlayerRemoval());
                     case CHANGE_PLAYER -> tournaments.changePlayer(userId, first.id(), data.getSelected().getLast().id());
                 }

@@ -72,8 +72,8 @@ public class MovementCardByTdCommandsTests {
                 new TournamentContextDto(UUID.randomUUID(), TournamentStatus.STARTED, true));
         when(identities.getTournamentContexts(any())).thenReturn(java.util.Map.of(
                 new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), context));
-        MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::movementByTdMenu, handler());
-        UserSession session = dispatcher.handle(message("/movementbytd"), client, "movementbytd").orElseThrow();
+        MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::tournamentMenu, handler());
+        UserSession session = TournamentCommandsTests.openDirectorSection(dispatcher, client, TournamentMenu.DIRECTOR_MOVEMENT);
         assertFalse(session.handleMessage(menuAction(client, "movementcardbytd"), client));
         assertTrue(selectionButtons(client).stream().noneMatch(button -> "Отмена".equals(button.getText())));
         verifyNoInteractions(movements);
@@ -101,9 +101,9 @@ public class MovementCardByTdCommandsTests {
                 List.of(board(9, 2, 1, ns, ew, true, false), board(4, 1, 0, ns, ew, false, false),
                         board(2, 1, 0, ns, ew, false, true), board(1, 1, 0, ns, ew, false, false),
                         board(3, 1, 0, ew, ns, false, false), board(99, 0, 0, ew, ns, false, false))));
-        MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::movementByTdMenu,
+        MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::tournamentMenu,
                 new ViewTournamentMovementHandler(schedules, new HtmlMovementCreator()));
-        UserSession session = dispatcher.handle(message("/movementbytd"), client, "movementbytd").orElseThrow();
+        UserSession session = TournamentCommandsTests.openDirectorSection(dispatcher, client, TournamentMenu.DIRECTOR_MOVEMENT);
         assertTrue(session.handleMessage(menuAction(client, "viewmovementbytd"), client));
 
         ArgumentCaptor<SendDocument> sent = ArgumentCaptor.forClass(SendDocument.class);

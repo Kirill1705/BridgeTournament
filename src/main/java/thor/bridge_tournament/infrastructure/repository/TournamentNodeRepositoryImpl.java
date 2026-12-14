@@ -77,6 +77,12 @@ public class TournamentNodeRepositoryImpl implements TournamentNodeRepository {
     }
 
     @Override
+    @Transactional
+    public void addBoards(UUID nodeId, List<Integer> boardNumbers) {
+        repository.addBoards(nodeId, boardNumbers.toArray(Integer[]::new));
+    }
+
+    @Override
     public boolean hasActiveEntries(UUID tournamentId) {
         return repository.hasActiveEntries(tournamentId);
     }
@@ -151,7 +157,17 @@ public class TournamentNodeRepositoryImpl implements TournamentNodeRepository {
 
     @Override
     public List<Integer> getDealsNotPlayed(UUID nodeId) {
-        return repository.findNotPlayedDeals(nodeId);
+        return findUnplayedBoards(List.of(nodeId)).getOrDefault(nodeId, List.of());
+    }
+
+    @Override
+    public Map<UUID, List<Integer>> findUnplayedBoards(List<UUID> nodeIds) {
+        Map<UUID, List<Integer>> result = new HashMap<>();
+        if (!nodeIds.isEmpty()) {
+            repository.findUnplayedBoards(nodeIds).forEach(row ->
+                    result.computeIfAbsent((UUID) row[0], ignored -> new ArrayList<>()).add((Integer) row[1]));
+        }
+        return result;
     }
 
     @Override

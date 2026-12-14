@@ -17,6 +17,7 @@ import thor.bridge_tournament.core.domain.settings.SettingKey;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
+import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
 import thor.bridge_tournament.core.exception.AccountLinkException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.input.*;
@@ -48,8 +49,9 @@ public class UserIdentityTests {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;
 
-    @Test
-    public void confirmedTransferMergesRegisteredAccountsKeepingTheSourceProfileAndHistory() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    public void confirmedTransferMergesRegisteredAccountsKeepingTheSourceProfileAndHistory(boolean differentTournaments) {
         long oldTelegramId = 9_800_000_001L;
         long newTelegramId = 9_800_000_002L;
         ExternalIdentity oldAccount = telegram(oldTelegramId);
@@ -63,8 +65,9 @@ public class UserIdentityTests {
         tournaments.createTournament(target, "IMP", "Второй турнир");
         UUID sourceTournament = tournaments.getCurrentTournaments(source).directorTournament().tournament().id();
         UUID targetTournament = tournaments.getCurrentTournaments(target).directorTournament().tournament().id();
+        UUID playedTournament = differentTournaments ? targetTournament : sourceTournament;
         UUID partner = users.register(new UserDto(null, null, "Пётр", "Петров", 2d));
-        tournaments.joinTournament(sourceTournament, target, partner);
+        tournaments.joinTournament(playedTournament, target, partner);
         int board = boards.addBoard(1);
         PairBoardResult result = entries.addBoardEntryImps(target, board, new RawBoardEntry("pass", null, null, 0), 0d);
         entityManager.flush();
@@ -85,15 +88,17 @@ public class UserIdentityTests {
         assertEquals(source, identities.resolve(newAccount, "new_profile").orElseThrow());
         assertEquals(new UserDto(source, "new_profile", "Анна", "Иванова", 3.5), identities.getProfile(source, newAccount));
         assertEquals(true, settings.getSetting(source, SettingKey.ASK_BOARD_LOOKUP_MODE.name()).value());
-        assertEquals(sourceTournament, tournaments.getCurrentTournaments(source).directorTournament().tournament().id());
+        CurrentTournamentsDto selected = tournaments.getCurrentTournaments(source);
+        if (differentTournaments) assertNull(selected.directorTournament());
+        else assertEquals(sourceTournament, selected.directorTournament().tournament().id());
         assertEquals(source, jdbc.queryForObject("SELECT owner_id FROM tournaments WHERE id = ?", UUID.class, targetTournament));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM tournament_tds WHERE tournament_id = ? AND td_id = ?",
                 Integer.class, targetTournament, source));
         assertEquals(1, jdbc.queryForObject("""
                 SELECT count(*) FROM tournament_pairs tp JOIN pairs p ON p.id = tp.pair_id
                 WHERE tp.tournament_id = ? AND ? IN (p.first_player_id, p.second_player_id)
-                """, Integer.class, sourceTournament, source));
-        assertEquals(sourceTournament, tournaments.getCurrentTournaments(source).playerTournament().tournament().id());
+                """, Integer.class, playedTournament, source));
+        assertEquals(playedTournament, selected.playerTournament().tournament().id());
         assertEquals(source, jdbc.queryForObject("SELECT writer_id FROM board_entries WHERE id = ?", UUID.class, result.entryId()));
         assertTrue(jdbc.queryForObject("SELECT removed FROM users WHERE id = ?", Boolean.class, target));
         assertThrows(DomainValidationException.class,

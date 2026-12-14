@@ -256,20 +256,34 @@ public class TournamentTests {
     }
 
     @Test
-    public void switchingPlayerTournamentPreservesDirectorTournamentAndViceVersa() {
-        tournaments.createTournament(user("owner"), 2, "IMP", "First", 1, true);
-        UUID first = current.getByTd(user("owner")).getUuid();
-        tournaments.addPair(user("owner"), user("owner"), user("partner"));
-        assertEquals(first, current.getByTd(user("owner")).getUuid());
-        assertEquals(first, current.getByPlayerId(user("owner")).getUuid());
-        assertEquals(first, current.getByPlayerId(user("partner")).getUuid());
-        tournaments.createTournament(user("owner"), 2, "IMP", "Second", 1, true);
-        UUID second = current.getByTd(user("owner")).getUuid();
-        assertNotEquals(first, second);
-        assertEquals(first, current.getByPlayerId(user("owner")).getUuid());
-        currentRepository.switchPlayer(second, user("owner"));
-        assertEquals(second, current.getByPlayerId(user("owner")).getUuid());
-        assertEquals(second, current.getByTd(user("owner")).getUuid());
+    public void switchingTournamentsClearsOnlyTheConflictingBindingAndPreservesMembership() {
+        UUID actor = user("owner");
+        UUID otherDirector = user("director");
+        tournaments.createTournament(actor, "IMP", "First");
+        UUID first = current.getByTd(actor).getUuid();
+        tournaments.joinTournament(first, actor, user("partner"));
+        assertEquals(first, current.getByTd(actor).getUuid());
+        assertEquals(first, current.getByPlayerId(actor).getUuid());
+
+        tournaments.createTournament(otherDirector, "IMP", "Second");
+        UUID second = current.getByTd(otherDirector).getUuid();
+        tournaments.joinTournament(second, actor, null);
+        assertTrue(currentRepository.getTournamentIdByTd(actor).isEmpty());
+        assertEquals(second, current.getByPlayerId(actor).getUuid());
+        assertTrue(current.getTournamentRepository().getById(first).tds().contains(actor));
+        assertTrue(current.getTournamentRepository().getAllPlayerIds(first).contains(actor));
+
+        tournaments.addTournamentDirector(otherDirector, actor);
+        assertEquals(second, current.getByTd(actor).getUuid());
+        assertEquals(second, current.getByPlayerId(actor).getUuid());
+        assertTrue(tournaments.restorePlayerBinding(first, actor));
+        assertEquals(first, current.getByPlayerId(actor).getUuid());
+        assertTrue(currentRepository.getTournamentIdByTd(actor).isEmpty());
+
+        tournaments.addTournamentDirector(otherDirector, actor);
+        assertEquals(second, current.getByTd(actor).getUuid());
+        assertTrue(currentRepository.getTournamentIdByPlayer(actor).isEmpty());
+        assertTrue(current.getTournamentRepository().getAllPlayerIds(first).contains(actor));
     }
 
     private UUID registerIdentity(ExternalIdentity identity, String username) {
@@ -344,7 +358,7 @@ public class TournamentTests {
                 .handle(message("/joinwithoutpartner"), client, initiator).orElseThrow();
         assertTrue(singleSession.handleMessage(message("@DIRECTOR"), client));
         assertEquals(targetTournament, current.getByPlayerId(initiator).getUuid());
-        assertEquals(ownTournament, current.getByTd(initiator).getUuid());
+        assertTrue(currentRepository.getTournamentIdByTd(initiator).isEmpty());
         assertEquals(List.of(initiator), tournaments.getAllPlayers(owner).playersWithOutPair().stream().map(UserDto::id).toList());
 
         UserSession pairSession = new AddTournamentPairHandler(tournaments, users)
@@ -361,8 +375,9 @@ public class TournamentTests {
         assertEquals(partner, participants.pairs().getFirst().secondPlayer().id());
         assertEquals(targetTournament, current.getByPlayerId(initiator).getUuid());
         assertEquals(targetTournament, current.getByPlayerId(partner).getUuid());
-        assertEquals(ownTournament, current.getByTd(initiator).getUuid());
-        assertTrue(tournaments.getAllPlayers(initiator).pairs().isEmpty());
+        assertTrue(currentRepository.getTournamentIdByTd(initiator).isEmpty());
+        assertTrue(current.getTournamentRepository().getById(ownTournament).tds().contains(initiator));
+        assertTrue(current.getTournamentRepository().getAllPairs(ownTournament).isEmpty());
     }
 
     private Update message(String text) {

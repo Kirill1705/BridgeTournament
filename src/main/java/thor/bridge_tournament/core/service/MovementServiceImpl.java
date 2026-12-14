@@ -12,6 +12,7 @@ import thor.bridge_tournament.core.exception.BoardNotFoundException;
 import thor.bridge_tournament.core.exception.BoardWithdrawalConfirmationRequiredException;
 import thor.bridge_tournament.core.exception.InvalidBoardNumberException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
+import thor.bridge_tournament.core.exception.ResourceNotFoundException;
 import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.mapping.MovementMapper;
@@ -19,6 +20,7 @@ import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.movement.MovementDto;
 import thor.bridge_tournament.core.port.dto.movement.MovementTemplateDto;
+import thor.bridge_tournament.core.port.dto.movement.MovementTemplateSummaryDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementEntryDto;
 import thor.bridge_tournament.core.port.dto.movement.PairMovementNextRoundInfo;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
@@ -26,10 +28,14 @@ import thor.bridge_tournament.core.port.input.MovementService;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.*;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @AllArgsConstructor
@@ -65,9 +71,8 @@ public class MovementServiceImpl implements MovementService {
         if (nodes.isEmpty() && (!tournament.isTeamMovement() || !belongsToTeam(tournament.getUuid(), userId))) {
             return List.of();
         }
-        Map<Integer, List<PairMovementEntryDto>> meetings = nodes.stream()
-                .collect(Collectors.groupingBy(TournamentNode::round, Collectors.mapping(
-                        node -> movementEntry(node, userId, node.boards()), Collectors.toList())));
+        Map<Integer, List<PairMovementEntryDto>> meetings = movementEntries(nodes, userId, TournamentNode::boards).stream()
+                .collect(Collectors.groupingBy(PairMovementEntryDto::round));
         return tournamentGamesRepository.findScheduledRounds(tournament.getUuid()).stream()
                 .flatMap(round -> meetings.getOrDefault(round, List.of(PairMovementEntryDto.rest(round))).stream()).toList();
     }
@@ -83,22 +88,25 @@ public class MovementServiceImpl implements MovementService {
     public PairMovementNextRoundInfo getMovementNextRound(UUID userId) {
         Tournament tournament = currentTournamentManager.getByPlayerId(userId);
         tournament.checkHasStarted();
-        Optional<TournamentNode> scheduled = tournamentGamesRepository.findNextNodeForPlayer(userId, tournament.getUuid());
-        if (scheduled.isEmpty()) {
-            List<TournamentNode> nodes = tournamentGamesRepository.getAllMovementsForPlayer(userId, tournament.getUuid());
-            Map<UUID, List<Integer>> withdrawn = tournamentGamesRepository.findWithdrawnUnplayedBoards(nodes.stream().map(TournamentNode::id).toList());
-            List<PairMovementEntryDto> meetings = nodes.stream().filter(node -> withdrawn.containsKey(node.id()))
-                    .map(node -> movementEntry(node, userId, withdrawn.get(node.id())))
-                    .toList();
-            if (meetings.isEmpty()) {
-                throw new BoardEntryStateException(BoardEntryStateException.Reason.NO_UNRECORDED_BOARDS);
-            }
-            return new PairMovementNextRoundInfo(null, meetings.stream().flatMap(meeting -> meeting.boards().stream())
-                    .distinct().sorted().toList(), meetings);
+        List<TournamentNode> nodes = tournamentGamesRepository.getAllMovementsForPlayer(userId, tournament.getUuid());
+        List<UUID> nodeIds = nodes.stream().map(TournamentNode::id).toList();
+        Map<UUID, List<Integer>> unplayed = tournamentGamesRepository.findUnplayedBoards(nodeIds);
+        if (!unplayed.isEmpty()) {
+            int round = nodes.stream().filter(node -> unplayed.containsKey(node.id()))
+                    .mapToInt(TournamentNode::round).min().orElseThrow();
+            List<TournamentNode> roundNodes = nodes.stream().filter(node -> node.round() == round).toList();
+            List<PairMovementEntryDto> meetings = movementEntries(roundNodes, userId, TournamentNode::boards);
+            List<Integer> boards = roundNodes.stream().flatMap(node -> unplayed.getOrDefault(node.id(), List.of()).stream())
+                    .distinct().sorted().toList();
+            return new PairMovementNextRoundInfo(meetings.getFirst(), boards, List.of(), meetings.subList(1, meetings.size()));
         }
-        TournamentNode node = scheduled.get();
-        return new PairMovementNextRoundInfo(movementEntry(node, userId, node.boards()),
-                tournamentGamesRepository.getDealsNotPlayed(node.id()));
+        Map<UUID, List<Integer>> withdrawn = tournamentGamesRepository.findWithdrawnUnplayedBoards(nodeIds);
+        List<PairMovementEntryDto> meetings = movementEntries(nodes, userId, node -> withdrawn.getOrDefault(node.id(), List.of()));
+        if (meetings.isEmpty()) {
+            throw new BoardEntryStateException(BoardEntryStateException.Reason.NO_UNRECORDED_BOARDS);
+        }
+        return new PairMovementNextRoundInfo(null, meetings.stream().flatMap(meeting -> meeting.boards().stream())
+                .distinct().sorted().toList(), meetings);
     }
 
     @Override
@@ -182,12 +190,39 @@ public class MovementServiceImpl implements MovementService {
                 new MovementTemplateDto(null, authorId, label, title.isEmpty() ? null : title, MovementMapper.toDto(movement))));
     }
 
-    private PairMovementEntryDto movementEntry(TournamentNode node, UUID playerId, List<Integer> boards) {
+    @Override
+    public List<MovementTemplateSummaryDto> getPersonalTemplates(UUID authorId) {
+        return movementRepository.findPersonalTemplates(authorId);
+    }
+
+    @Override
+    public MovementTemplateDto getPersonalTemplate(UUID authorId, UUID templateId) {
+        return movementRepository.findPersonalTemplate(authorId, templateId)
+                .orElseThrow(() -> new ResourceNotFoundException("Личный шаблон движения не найден."));
+    }
+
+    private List<PairMovementEntryDto> movementEntries(List<TournamentNode> nodes, UUID playerId,
+                                                       Function<TournamentNode, List<Integer>> selectBoards) {
+        Map<PairMovementEntryDto, Set<Integer>> meetings = new LinkedHashMap<>();
+        for (TournamentNode node : nodes) {
+            List<Integer> boards = selectBoards.apply(node);
+            if (!boards.isEmpty()) {
+                meetings.computeIfAbsent(movementEntry(node, playerId), ignored -> new TreeSet<>()).addAll(boards);
+            }
+        }
+        return meetings.entrySet().stream().map(entry -> {
+            PairMovementEntryDto meeting = entry.getKey();
+            return new PairMovementEntryDto(meeting.round(), meeting.opponents(), meeting.table(),
+                    List.copyOf(entry.getValue()), meeting.pairSide());
+        }).toList();
+    }
+
+    private PairMovementEntryDto movementEntry(TournamentNode node, UUID playerId) {
         boolean playsNorthSouth = node.ns().firstPlayer().id().equals(playerId)
                 || node.ns().secondPlayer().id().equals(playerId);
         PairDto opponents = playsNorthSouth ? node.ew() : node.ns();
         PairSide side = playsNorthSouth ? PairSide.NS : PairSide.EW;
-        return new PairMovementEntryDto(node.round(), opponents, node.table(), boards, side);
+        return new PairMovementEntryDto(node.round(), opponents, node.table(), List.of(), side);
     }
 
 }

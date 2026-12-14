@@ -7,10 +7,13 @@ import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncToolSpecifi
 import io.modelcontextprotocol.spec.McpSchema;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import thor.bridge_tournament.core.exception.BoardEntryStateException;
 import thor.bridge_tournament.core.exception.DomainException;
 import thor.bridge_tournament.core.exception.ResourceNotFoundException;
 import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.exception.TournamentSelectionChangedException;
+import thor.bridge_tournament.core.exception.TournamentStateException;
 import thor.bridge_tournament.presentation.DomainErrorMessages;
 import thor.bridge_tournament.mcp.auth.McpPendingProfile;
 
@@ -62,11 +65,17 @@ public final class McpToolCatalog {
             } catch (TournamentAccessException denied) {
                 return error(denied.getReason().name(), DomainErrorMessages.describe(denied));
             } catch (DomainException validation) {
+                String reason = switch (validation) {
+                    case BoardEntryStateException board -> board.getReason().name();
+                    case TournamentStateException tournament -> tournament.getOperation() + "@" + tournament.getStatus();
+                    default -> validation.getClass().getSimpleName();
+                };
+                LOG.info("mcp_domain_rejection call_id={} tool={} actor_id={} reason={}", MDC.get(McpToolLog.CALL_ID), name, actor, reason);
                 return error("OPERATION_REJECTED", DomainErrorMessages.describe(validation));
             } catch (IllegalArgumentException ignored) {
                 return error("INVALID_ARGUMENT", "Проверьте значения аргументов инструмента.");
             } catch (RuntimeException unexpected) {
-                LOG.error("MCP tool failed, tool={}", name, unexpected);
+                LOG.error("MCP tool failed, call_id={} tool={} actor_id={}", MDC.get(McpToolLog.CALL_ID), name, actor, unexpected);
                 return error("INTERNAL_ERROR", "Операция временно недоступна. Повторите запрос позже.");
             }
         });

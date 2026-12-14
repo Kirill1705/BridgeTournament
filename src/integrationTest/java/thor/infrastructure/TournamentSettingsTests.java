@@ -49,8 +49,8 @@ public class TournamentSettingsTests {
         tournaments.addTournamentDirector(owner, judge);
         tournaments.addPlayer(owner, player);
         UUID otherOwner = player();
-        UUID otherTournament = createMpTournament(otherOwner);
-        current.getCurrentTournamentRepository().switchPlayer(otherTournament, judge);
+        createMpTournament(otherOwner);
+        tournaments.addPlayer(owner, judge);
         SettingsEditor edit = settings.editSettings(judge);
         assertEquals(List.of(TournamentSettings.IMP_TRIM, TournamentSettings.TEAMS_ENABLED), edit.settings());
         assertEquals(0.1, edit.getSetting(TRIM).value());

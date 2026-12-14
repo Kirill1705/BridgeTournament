@@ -17,13 +17,17 @@ import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentContextDto;
 import thor.bridge_tournament.core.port.input.BoardService;
 import thor.bridge_tournament.core.port.input.BoardDealService;
+import thor.bridge_tournament.core.port.input.BoardDealService.TournamentDealClear;
+import thor.bridge_tournament.core.port.input.BoardDealService.SharedDeal;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.telegram.handler.AddBoardHandler;
 import thor.bridge_tournament.presentation.telegram.handler.AddPbnHandler;
+import thor.bridge_tournament.presentation.telegram.handler.ClearTournamentDealsHandler;
 import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
 import thor.bridge_tournament.presentation.telegram.handler.TournamentCommandMenus;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -34,6 +38,7 @@ import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTes
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.callback;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.dispatcherForMenu;
 import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.menuAction;
+import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTests.selectionButton;
 
 public class PbnCommandsTests {
     private final BoardService boards = mock(BoardService.class);
@@ -78,11 +83,10 @@ public class PbnCommandsTests {
         verify(boards).addBoard(99);
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    public void directorImportsPbnThroughBoardsInEitherLookupMode(boolean byId) throws Exception {
+    @Test
+    public void directorImportsPbnThroughTournamentDeals() throws Exception {
         UUID td = UUID.randomUUID();
-        Update start = message("/boards");
+        Update start = message("/tournament");
         ExternalIdentity identity = new ExternalIdentity(IdentityProvider.TELEGRAM, start.getMessage().getFrom().getId().toString());
         UserIdentityService identities = mock(UserIdentityService.class);
         when(identities.resolve(identity, null)).thenReturn(Optional.of(td));
@@ -90,9 +94,8 @@ public class PbnCommandsTests {
         when(identities.getTournamentContexts(any())).thenReturn(Map.of(identity, new UserTournamentContextDto(td, null, tournament)));
         AddPbnHandler importPbn = new AddPbnHandler(deals, files);
         assertFalse(importPbn.canHandle("addpbn"));
-        MainCommandHandler dispatcher = dispatcherForMenu(identities, byId, TournamentCommandMenus::boardsMenu, importPbn);
-        UserSession session = dispatcher.handle(start, client, "boards").orElseThrow();
-        if (byId) assertFalse(session.handleMessage(menuAction(client, BoardLookupMode.INTERNAL_ID.getCallback()), client));
+        MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::tournamentMenu, importPbn);
+        UserSession session = TournamentCommandsTests.openDirectorSection(dispatcher, client, TournamentMenu.DIRECTOR_DEALS);
         assertFalse(session.handleMessage(menuAction(client, importPbn.getName()), client));
         assertThrows(DomainValidationException.class, () -> session.handleMessage(document("wrong.txt"), client));
         verifyNoInteractions(downloads, deals);
@@ -104,6 +107,32 @@ public class PbnCommandsTests {
         assertTrue(session.handleMessage(document("example.pbn"), client));
         verify(deals).addPbn(td, "pbn-content");
         assertTrue(lastMessage().getText().contains("7"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    public void clearingEveryDealUsesTheTournamentNamedInTheConfirmation(boolean confirm) throws Exception {
+        UUID director = UUID.randomUUID();
+        UUID tournamentId = UUID.randomUUID();
+        UserIdentityService identities = mock(UserIdentityService.class);
+        when(identities.resolve(any(), isNull())).thenReturn(Optional.of(director));
+        TournamentContextDto tournament = new TournamentContextDto(tournamentId, TournamentStatus.STARTED, false);
+        when(identities.getTournamentContexts(any())).thenAnswer(call -> Map.of(call.<List<?>>getArgument(0).getFirst(),
+                new UserTournamentContextDto(director, null, tournament)));
+        TournamentDealClear plan = new TournamentDealClear(tournamentId, "Вечерний турнир",
+                List.of(new SharedDeal(45, 7, List.of(UUID.randomUUID()))));
+        when(deals.prepareTournamentDealClear(director)).thenReturn(plan);
+        when(deals.clearTournamentDeals(director, plan)).thenReturn(3);
+        MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::tournamentMenu,
+                new ClearTournamentDealsHandler(deals));
+        UserSession session = TournamentCommandsTests.openDirectorSection(dispatcher, client, TournamentMenu.DIRECTOR_DEALS);
+        assertFalse(session.handleMessage(menuAction(client, TelegramCommand.CLEAR_TOURNAMENT_DEALS.getName()), client));
+        assertTrue(lastMessage().getText().contains("Вечерний турнир"));
+        assertTrue(lastMessage().getText().contains("Общие сдачи [7]"));
+        verify(deals, never()).clearTournamentDeals(any(), any());
+        assertTrue(session.handleMessage(callback(selectionButton(client, confirm ? ":clear" : ":cancel")), client));
+        verify(deals, times(confirm ? 1 : 0)).clearTournamentDeals(director, plan);
+        if (confirm) assertTrue(lastMessage().getText().contains("очищено сдач: 3"));
     }
 
     private Update document(String name) {

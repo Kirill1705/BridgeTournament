@@ -35,6 +35,14 @@ public class BoardAccess {
     }
 
     public Target getById(UUID userId, int boardId, boolean forUpdate) {
+        return getById(userId, boardId, forUpdate, true);
+    }
+
+    public Target getByIdForSharedClear(UUID userId, int boardId, boolean forUpdate) {
+        return getById(userId, boardId, forUpdate, false);
+    }
+
+    private Target getById(UUID userId, int boardId, boolean forUpdate, boolean requireEveryTournament) {
         if (boardId <= 0) throw new DomainValidationException("Внутренний ID сдачи должен быть положительным целым числом.");
         List<UUID> tournamentIds = boards.getTournamentIds(boardId);
         var tournaments = new ArrayList<Tournament>();
@@ -42,8 +50,11 @@ public class BoardAccess {
             Tournament tournament = TournamentMapper.fromDto(forUpdate
                     ? current.getTournamentRepository().getByIdForUpdate(tournamentId)
                     : current.getTournamentRepository().getById(tournamentId));
-            checkParticipant(userId, tournament);
+            if (requireEveryTournament) checkParticipant(userId, tournament);
             tournaments.add(tournament);
+        }
+        if (!requireEveryTournament && !tournaments.isEmpty() && tournaments.stream().noneMatch(tournament -> participates(userId, tournament))) {
+            throw new TournamentAccessException(tournamentIds.getFirst(), TournamentAccessException.Reason.PARTICIPANT_REQUIRED);
         }
         BoardDto board = (forUpdate ? boards.getByIdForUpdate(boardId) : boards.getById(boardId))
                 .orElseThrow(() -> new ResourceNotFoundException("Сдача с внутренним ID " + boardId + " не найдена."));
@@ -54,10 +65,14 @@ public class BoardAccess {
     }
 
     private void checkParticipant(UUID userId, Tournament tournament) {
-        if (!tournament.getTds().contains(userId)
-                && !current.getTournamentRepository().getAllPlayerIds(tournament.getUuid()).contains(userId)) {
+        if (!participates(userId, tournament)) {
             throw new TournamentAccessException(tournament.getUuid(), TournamentAccessException.Reason.PARTICIPANT_REQUIRED);
         }
+    }
+
+    private boolean participates(UUID userId, Tournament tournament) {
+        return tournament.getTds().contains(userId)
+                || current.getTournamentRepository().getAllPlayerIds(tournament.getUuid()).contains(userId);
     }
 
     public record Target(BoardDto board, List<Tournament> tournaments) {

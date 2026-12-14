@@ -29,6 +29,6 @@ public class AddMyMovementHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Добавить свой шаблон движения";
+        return "Добавить движение";
     }
 }

@@ -1,6 +1,7 @@
 package thor.bridge_tournament.core.service;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import thor.bridge_tournament.core.domain.BoardEntryResults;
 import thor.bridge_tournament.core.domain.BoardEntryWorkflow;
 import thor.bridge_tournament.core.domain.TournamentScoring;
@@ -25,6 +26,7 @@ import java.util.List;
 import java.util.Optional;
 
 @RequiredArgsConstructor
+@Slf4j
 public class BoardEntryConfirmationServiceImpl implements BoardEntryConfirmationService {
     private final BoardEntryRepository entries;
     private final TournamentRepository tournaments;
@@ -68,6 +70,7 @@ public class BoardEntryConfirmationServiceImpl implements BoardEntryConfirmation
             if (!approve) {
                 entries.softDelete(entryId);
                 workflow.afterRejected(BoardEntryMapper.toDto(BoardEntryMapper.fromDto(entry)));
+                logDecision(tournament, entry, userId, BoardEntryConfirmationOutcome.REJECTED);
                 return BoardEntryConfirmationOutcome.REJECTED;
             }
             BoardEntry approved = BoardEntryMapper.fromDto(entry);
@@ -79,7 +82,14 @@ public class BoardEntryConfirmationServiceImpl implements BoardEntryConfirmation
             PairBoardResult result = BoardEntryResults.calculate(dto, protocol, scoring.createCalculator(tournament),
                     tournament.getCountType().getFormatStandardName());
             workflow.afterSaved(result, TournamentMapper.toDto(tournament));
+            logDecision(tournament, dto, userId, BoardEntryConfirmationOutcome.APPROVED);
             return BoardEntryConfirmationOutcome.APPROVED;
         });
+    }
+
+    private void logDecision(Tournament tournament, BoardEntryDto entry, UUID actor, BoardEntryConfirmationOutcome outcome) {
+        transactions.afterCommit(() -> log.info(
+                "tournament_result_decided tournament_id={} actor_id={} writer_id={} entry_id={} board_number={} revision={} outcome={}",
+                tournament.getUuid(), actor, entry.writer().id(), entry.id(), entry.board().number(), entry.revision(), outcome));
     }
 }

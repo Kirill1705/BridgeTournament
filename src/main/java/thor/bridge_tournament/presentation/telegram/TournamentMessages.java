@@ -197,6 +197,7 @@ public final class TournamentMessages {
         } else {
             lines.add("Ближайший незавершённый игровой тур вашей пары (туры отдыха пропущены)");
             addMovementLines(lines, next.movementEntry());
+            next.additionalMeetings().forEach(meeting -> addMovementLines(lines, meeting));
         }
         lines.add("Осталось записать: " + boardNumbers(next.dealsNotPlayed()));
         if (!next.dealsNotPlayed().isEmpty()) {

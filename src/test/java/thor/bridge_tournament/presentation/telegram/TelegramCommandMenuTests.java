@@ -58,8 +58,7 @@ import static thor.bridge_tournament.presentation.telegram.TournamentCommandsTes
 import static org.mockito.Mockito.*;
 
 public class TelegramCommandMenuTests {
-    private static final List<String> DIRECTOR = List.of("movementbytd", "entriesbytd", "playersbytd", "boards", "participation",
-            "tournament", "tournamentresults", "current", "profile", "tournamentsettings", "help");
+    private static final List<String> DIRECTOR = List.of("boards", "participation", "tournament", "tournamentresults", "current", "profile", "help");
     private static final List<String> IDLE = List.of("boards", "participation", "tournament", "current", "profile", "help");
     private static final long PLAYER_ID = 5_000_000_001L;
     private static final long TD_ID = 5_000_000_002L;
@@ -150,7 +149,7 @@ public class TelegramCommandMenuTests {
                 mock(TelegramCommandMenu.class), client);
 
         bot.consume(update("/profile", PLAYER_ID, 100L, "private"));
-        assertEquals(List.of("Мои настройки", "Мои данные", "Сменить Telegram"),
+        assertEquals(List.of("Мои настройки", "Мои данные", "Сменить Telegram", "Движения"),
                 selectionButtons(client).stream().map(button -> button.getText()).toList());
         bot.consume(menuAction(client, "editprofile"));
         bot.consume(callback(selectionButton(client, ":SURNAME")));
@@ -192,14 +191,19 @@ public class TelegramCommandMenuTests {
     @ParameterizedTest
     @EnumSource(TournamentStatus.class)
     public void boardToolsAppearInsideTheBoardMenu(TournamentStatus status) {
-        UserTournamentContextDto context = context(tournament(status, true), tournament(status, false));
+        TournamentContextDto tournament = tournament(status, true);
+        UserTournamentContextDto context = context(tournament, tournament);
         List<String> names = commandNames(context);
         assertTrue(names.contains("boards"));
         assertTrue(Set.of("hand", "handid", "restorehand", "cleardeal", "minimax", "minimaxid", "viewboard", "addentry", "addpbn")
                 .stream().noneMatch(names::contains));
         assertTrue(TournamentMenu.DEALS.actions(context).containsAll(List.of(TelegramCommand.HAND, TelegramCommand.RESTORE_HAND,
-                TelegramCommand.CLEAR_DEAL, TelegramCommand.MINIMAX, TelegramCommand.VIEW_BOARD, TelegramCommand.ADD_PBN)));
-        assertFalse(TournamentMenu.DEALS.actions(context(tournament(status, true), null)).contains(TelegramCommand.ADD_PBN));
+                TelegramCommand.CLEAR_DEAL, TelegramCommand.MINIMAX, TelegramCommand.VIEW_BOARD)));
+        assertFalse(TournamentMenu.DEALS.actions(context).contains(TelegramCommand.ADD_PBN));
+        assertEquals(status == TournamentStatus.FINISHED ? List.of(TelegramCommand.ADD_TOURNAMENT_BOARD, TelegramCommand.ADD_PBN)
+                        : List.of(TelegramCommand.ADD_TOURNAMENT_BOARD, TelegramCommand.ADD_PBN, TelegramCommand.CLEAR_TOURNAMENT_DEALS),
+                TournamentMenu.DIRECTOR_DEALS.actions(context));
+        assertTrue(TournamentMenu.DIRECTOR_DEALS.actions(context(tournament, null)).isEmpty());
     }
 
     @ParameterizedTest
@@ -225,6 +229,11 @@ public class TelegramCommandMenuTests {
     public void directorStatusMenuShowsCreateAndTheApplicableTransition(TournamentStatus status) {
         UserTournamentContextDto context = context(null, tournament(status, false));
         assertEquals(DIRECTOR, commandNames(context));
+        List<TelegramCommand> sections = new ArrayList<>(List.of(TelegramCommand.TOURNAMENT_STATUS, TelegramCommand.MOVEMENT_BY_TD,
+                TelegramCommand.PLAYERS_BY_TD, TelegramCommand.BOARDS_BY_TD, TelegramCommand.TOURNAMENT_SETTINGS));
+        if (status != TournamentStatus.CREATED) sections.add(2, TelegramCommand.ENTRIES_BY_TD);
+        assertEquals(sections, TournamentMenu.DIRECTOR.actions(context));
+        assertEquals(List.of(TelegramCommand.TOURNAMENT_STATUS), TournamentMenu.DIRECTOR.actions(context(null, null)));
         List<TelegramCommand> actions = TournamentMenu.STATUS.actions(context);
         assertEquals(switch (status) {
             case CREATED -> List.of(TelegramCommand.CREATE, TelegramCommand.START_TOURNAMENT);
@@ -234,8 +243,8 @@ public class TelegramCommandMenuTests {
         }, actions);
         assertTrue(TournamentMenu.PLAYERS.actions(context).contains(TelegramCommand.DETACH_DIRECTOR_TOURNAMENT));
         assertTrue(TournamentMenu.DIRECTOR_MOVEMENT.actions(context).contains(TelegramCommand.VIEW_MOVEMENT_BY_TD));
-        assertTrue(TournamentMenu.RESULTS.actions(context).contains(TelegramCommand.VIEW_BOARD_BY_TD));
-        assertFalse(TournamentMenu.boardActions(context, BoardLookupMode.TOURNAMENT_NUMBER).contains(TelegramCommand.VIEW_BOARD));
+        assertFalse(TournamentMenu.RESULTS.actions(context).contains(TelegramCommand.VIEW_BOARD));
+        assertTrue(TournamentMenu.boardActions(context, BoardLookupMode.TOURNAMENT_NUMBER).contains(TelegramCommand.VIEW_BOARD));
         assertTrue(TournamentMenu.boardActions(context, BoardLookupMode.INTERNAL_ID).contains(TelegramCommand.VIEW_BOARD));
         assertFalse(TournamentMenu.PLAYER_MOVEMENT.actions(context(tournament(status, true), null))
                 .contains(TelegramCommand.VIEW_MOVEMENT_BY_TD));
@@ -252,7 +261,9 @@ public class TelegramCommandMenuTests {
         assertTrue(TournamentMenu.PLAYER_TEAMS.actions(context(finished, null)).isEmpty());
         assertEquals(List.of(TelegramCommand.ADD_TEAM_BY_TD), TournamentMenu.DIRECTOR_TEAMS.actions(context(null, finished)));
         assertTrue(TournamentMenu.PLAYER_TEAMS.actions(context(unpaired, null)).isEmpty());
-        assertTrue(commandNames(context(active, active)).containsAll(List.of("teams", "teamsbytd")));
+        assertTrue(commandNames(context(active, active)).containsAll(List.of("teams", "tournament")));
+        assertFalse(commandNames(context(active, active)).contains("teamsbytd"));
+        assertTrue(TournamentMenu.DIRECTOR.actions(context(active, active)).contains(TelegramCommand.TEAMS_BY_TD));
 
         TournamentContextDto teamMovement = new TournamentContextDto(UUID.randomUUID(), TournamentStatus.PRELIMINARY_RESULTS,
                 true, false, true, true);
@@ -275,10 +286,11 @@ public class TelegramCommandMenuTests {
 
     @ParameterizedTest
     @EnumSource(TournamentStatus.class)
-    public void bothRolesShareOneBoardMenuWithoutHidingThePlayersMovement(TournamentStatus directorStatus) {
+    public void bothRolesShareOneBoardMenuWithoutHidingThePlayersMovement(TournamentStatus status) {
         List<String> expected = new ArrayList<>(DIRECTOR);
         expected.addFirst("movement");
-        List<String> names = commandNames(context(tournament(TournamentStatus.STARTED, true), tournament(directorStatus, false)));
+        TournamentContextDto tournament = tournament(status, true);
+        List<String> names = commandNames(context(tournament, tournament));
         assertEquals(expected, names);
         assertEquals(names.size(), Set.copyOf(names).size());
     }
@@ -404,10 +416,12 @@ public class TelegramCommandMenuTests {
             var bot = new TelegramBotMainClass("test-token", dispatcher, new ExceptionHandler(), new TelegramCommandMenu(identities));
             bot.consume(update("/help", PLAYER_ID, 100L, "private"));
             bot.consume(update("/tournament", TD_ID, 101L, "private"));
-            Update selected = menuAction(clients.constructed().getFirst(), "preliminaryresults");
-            selected.getCallbackQuery().setFrom(update("Выбор", TD_ID, 101L, "private").getMessage().getFrom());
-            selected.getCallbackQuery().setMessage(update("Меню", TD_ID, 101L, "private").getMessage());
-            bot.consume(selected);
+            for (String action : List.of("tournamentstatus", "preliminaryresults")) {
+                Update selected = menuAction(clients.constructed().getFirst(), action);
+                selected.getCallbackQuery().setFrom(update("Выбор", TD_ID, 101L, "private").getMessage().getFrom());
+                selected.getCallbackQuery().setMessage(update("Меню", TD_ID, 101L, "private").getMessage());
+                bot.consume(selected);
+            }
 
             ArgumentCaptor<SetMyCommands> requests = ArgumentCaptor.forClass(SetMyCommands.class);
             verify(clients.constructed().getFirst(), times(4)).execute(requests.capture());

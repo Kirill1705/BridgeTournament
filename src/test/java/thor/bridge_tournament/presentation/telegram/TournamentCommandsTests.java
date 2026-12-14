@@ -12,6 +12,7 @@ import thor.bridge_tournament.presentation.telegram.handler.TournamentCommandMen
 
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
@@ -28,11 +29,13 @@ import org.mockito.ArgumentCaptor;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.domain.movement.ScheduledBoard.Placement;
 import thor.bridge_tournament.core.port.dto.UserDto;
+import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentTeamDto;
 import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
+import thor.bridge_tournament.core.port.dto.tournament.TournamentContextDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentSummaryDto;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.port.input.TournamentService;
@@ -45,6 +48,8 @@ import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.IntStream;
@@ -81,6 +86,41 @@ public class TournamentCommandsTests {
         assertFalse(TelegramCommandMenu.commandNames(new thor.bridge_tournament.core.port.dto.UserTournamentContextDto(ownerId,
                 null, new thor.bridge_tournament.core.port.dto.tournament.TournamentContextDto(tournament.id(),
                 TournamentStatus.PRELIMINARY_RESULTS, false))).contains(TelegramCommand.CHANGE_PLAYER));
+    }
+
+    @Test
+    public void replacementMenuIdentifiesTheActionAndFindsTemporaryPlayersWithoutTelegram() throws Exception {
+        UUID tournamentId = UUID.randomUUID();
+        UserDto outgoing = new UserDto(UUID.randomUUID(), null, "Иван", "Тестовый", null, false, tournamentId);
+        UserDto replacement = new UserDto(UUID.randomUUID(), null, "Пётр", "Гость", null, false, tournamentId);
+        TournamentPlayers participants = new TournamentPlayers(List.of(), List.of(new PairDto(UUID.randomUUID(), outgoing, alice)),
+                tournamentId);
+        TournamentDto tournament = new TournamentDto(tournamentId, ownerId, List.of(ownerId), "MP", null, null,
+                "Замена", TournamentStatus.STARTED, false);
+        when(tournaments.getAllPlayers(ownerId)).thenReturn(participants);
+        when(tournaments.getCurrentTournaments(ownerId)).thenReturn(new CurrentTournamentsDto(null,
+                new CurrentTournamentsDto.TournamentDetails(tournament, participants)));
+        doReturn(List.of(replacement)).when(users).findBySurname(replacement.surname(), tournamentId);
+        UserIdentityService identities = mock(UserIdentityService.class);
+        UserTournamentContextDto context = new UserTournamentContextDto(ownerId, null,
+                new TournamentContextDto(tournamentId, TournamentStatus.STARTED, false));
+        when(identities.resolve(any(), isNull())).thenReturn(Optional.of(ownerId));
+        when(identities.getTournamentContexts(any())).thenAnswer(call -> Map.of(call.<List<?>>getArgument(0).getFirst(), context));
+        MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::tournamentMenu,
+                new ChangeTournamentPlayerHandler(tournaments, users));
+
+        openDirectorSection(dispatcher, client, TournamentMenu.PLAYERS);
+        Update tap = menuAction(client, TelegramCommand.CHANGE_PLAYER.getName());
+        TournamentCommandMenus.MenuAction action = dispatcher.findMenuAction(tap).orElseThrow();
+        assertEquals(TelegramCommand.TOURNAMENT, action.command());
+        assertEquals(TelegramCommand.CHANGE_PLAYER.getName(), action.actionName());
+        assertEquals(Optional.of(TelegramCommand.CHANGE_PLAYER), TournamentCommandMenus.callbackCommand(tap));
+        UserSession session = dispatcher.handleMenuAction(tap, client, action).orElseThrow();
+
+        assertFalse(session.handleMessage(callback(userButton(outgoing)), client));
+        assertFalse(session.handleMessage(message(replacement.surname()), client));
+        assertTrue(session.handleMessage(callback(userButton(replacement)), client));
+        verify(tournaments).changePlayer(ownerId, outgoing.id(), replacement.id());
     }
 
     private final UUID ownerId = UUID.randomUUID();
@@ -341,6 +381,52 @@ public class TournamentCommandsTests {
         verify(users).findByUsername(IdentityProvider.TELEGRAM, "OUTSIDE_FIRST");
     }
 
+    @ParameterizedTest
+    @CsvSource({"true,true", "true,false", "false,true"})
+    public void directorCanRegisterEitherOrBothPartnersUsingTheExistingProfileForm(boolean registerFirst, boolean registerSecond)
+            throws Exception {
+        UUID tournamentId = UUID.randomUUID();
+        when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(), List.of(), tournamentId));
+        doReturn(List.of(bob)).when(users).findByUsername(IdentityProvider.TELEGRAM, "existing", tournamentId);
+        UserSession session = new AddTournamentPairByDirectorHandler(tournaments, users)
+                .handle(message("/addtournamentpair"), client, ownerId).orElseThrow();
+
+        String firstButton = registerPlayerButton();
+        if (registerFirst) {
+            assertFalse(session.handleMessage(callback(firstButton), client));
+            assertFalse(session.handleMessage(message("Иван"), client));
+            assertFalse(session.handleMessage(message("Иванов"), client));
+            assertFalse(session.handleMessage(message("-"), client));
+        } else {
+            assertFalse(session.handleMessage(message("@existing"), client));
+        }
+        assertTrue(lastMessage().getText().contains("Укажите второго игрока"));
+        String secondButton = registerPlayerButton();
+        assertNotEquals(firstButton, secondButton);
+        assertFalse(session.handleMessage(callback(firstButton), client));
+        verify(tournaments, never()).addPairWithRegistration(any(), any(), any(), any());
+        verify(users, never()).register(any());
+        if (registerSecond) {
+            assertFalse(session.handleMessage(callback(secondButton), client));
+            assertFalse(session.handleMessage(message("Пётр"), client));
+            assertFalse(session.handleMessage(message("Петров"), client));
+            assertTrue(session.handleMessage(message("2"), client));
+        } else {
+            assertTrue(session.handleMessage(message("@existing"), client));
+        }
+        assertTrue(lastMessage().getText().contains("Пара добавлена"));
+        assertTrue(session.handleMessage(message("2"), client));
+        verify(tournaments, times(1)).addPairWithRegistration(ownerId, tournamentId,
+                registerFirst ? new UserDto(null, null, "Иван", "Иванов", null) : bob,
+                registerSecond ? new UserDto(null, null, "Пётр", "Петров", 2d) : bob);
+        verify(tournaments, never()).addPair(any(), any(), any());
+    }
+
+    private String registerPlayerButton() {
+        return buttons().stream().filter(button -> button.getText().equals("Зарегистрировать"))
+                .findFirst().orElseThrow().getCallbackData();
+    }
+
     @Test
     public void directorMustConfirmRemovalOfAPairWithUnplayedMeetings() throws Exception {
         var noUsername = new UserDto(alice.id(), null, alice.name(), alice.surname(), alice.sportCategory());
@@ -416,8 +502,15 @@ public class TournamentCommandsTests {
 
     @Test
     public void boardDialogValidatesInputAndPassesDatabaseIdToService() throws Exception {
-        UserSession session = new AddTournamentBoardHandler(tournaments)
-                .handle(message("/addtournamentboard"), client, ownerId).orElseThrow();
+        UserIdentityService identities = mock(UserIdentityService.class);
+        TournamentContextDto tournament = new TournamentContextDto(UUID.randomUUID(), TournamentStatus.CREATED, false);
+        when(identities.resolve(any(), isNull())).thenReturn(Optional.of(ownerId));
+        when(identities.getTournamentContexts(any())).thenAnswer(call -> Map.of(call.<List<?>>getArgument(0).getFirst(),
+                new UserTournamentContextDto(ownerId, null, tournament)));
+        MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::tournamentMenu,
+                new AddTournamentBoardHandler(tournaments));
+        UserSession session = openDirectorSection(dispatcher, client, TournamentMenu.DIRECTOR_DEALS);
+        assertFalse(session.handleMessage(menuAction(client, TelegramCommand.ADD_TOURNAMENT_BOARD.getName()), client));
         for (String input : List.of("abc", "0", "-2", "999999999999999")) {
             assertFalse(session.handleMessage(message(input), client));
         }
@@ -649,6 +742,13 @@ public class TournamentCommandsTests {
 
     public static Update menuAction(TelegramClient client, String action) {
         return callback(selectionButton(client, ":menu:" + action));
+    }
+
+    public static UserSession openDirectorSection(MainCommandHandler dispatcher, TelegramClient client, TournamentMenu section)
+            throws Exception {
+        UserSession session = dispatcher.handle(message("/tournament"), client, "tournament").orElseThrow();
+        assertFalse(session.handleMessage(menuAction(client, section.getCommand().getName()), client));
+        return session;
     }
 
     public static List<InlineKeyboardButton> selectionButtons(TelegramClient client) {

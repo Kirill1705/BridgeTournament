@@ -40,12 +40,8 @@ public class CurrentTournamentManager {
     }
 
     public List<TournamentChoiceDto> getChoices(UUID userId) {
-        if (userId == null) return List.of();
-        Optional<UUID> playerId = currentTournamentRepository.getTournamentIdByPlayer(userId);
-        Optional<UUID> directorId = currentTournamentRepository.getTournamentIdByTd(userId);
-        if (playerId.isEmpty() || directorId.isEmpty() || playerId.equals(directorId)) return List.of();
-        return List.of(new TournamentChoiceDto(playerId.get(), tournamentRepository.getById(playerId.get()).name(), false),
-                new TournamentChoiceDto(directorId.get(), tournamentRepository.getById(directorId.get()).name(), true));
+        // A user can only have one selected tournament across both roles.
+        return List.of();
     }
 
     public Tournament getSelected(UUID userId, UUID tournamentId, boolean forUpdate) {

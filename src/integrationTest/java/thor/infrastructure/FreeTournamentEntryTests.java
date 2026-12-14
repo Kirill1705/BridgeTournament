@@ -23,6 +23,7 @@ import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.TournamentEntryConflictException;
 import thor.bridge_tournament.core.exception.TournamentParticipationException;
 import thor.bridge_tournament.core.exception.TournamentStateException;
+import thor.bridge_tournament.core.exception.TournamentSelectionChangedException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
@@ -159,6 +160,57 @@ public class FreeTournamentEntryTests {
         tournaments.finishTournament(fixture.td());
         assertThrows(TournamentStateException.class,
                 () -> tournaments.registerPartnerAndJoin(fixture.id(), fixture.player(0), profile));
+        assertEquals(usersBefore, jdbc.queryForObject("SELECT count(*) FROM users", Integer.class));
+    }
+
+    @Test
+    public void directorRegistersTwoTemporaryPlayersOnlyForTheSelectedTournament() {
+        UUID td = user();
+        tournaments.createTournament(td, "IMP", "Пара без Telegram");
+        UUID tournamentId = current.getByTd(td).getUuid();
+        var first = new UserDto(null, null, "Иван", "ПервыйБезТелефона", null);
+        var second = new UserDto(null, null, "Пётр", "ВторойБезТелефона", 2d);
+
+        tournaments.addPairWithRegistration(td, tournamentId, first, second);
+
+        PairDto pair = tournaments.getAllPlayers(td).pairs().getFirst();
+        assertEquals(first.surname(), pair.firstPlayer().surname());
+        assertEquals(second.surname(), pair.secondPlayer().surname());
+        assertNotEquals(pair.firstPlayer().id(), pair.secondPlayer().id());
+        for (UserDto player : List.of(pair.firstPlayer(), pair.secondPlayer())) {
+            assertEquals(tournamentId, player.scopeTournamentId());
+            assertFalse(player.externallyAvailable());
+            assertEquals(tournamentId, current.getByPlayerId(player.id()).getUuid());
+            assertTrue(users.findBySurname(player.surname()).isEmpty());
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM external_accounts WHERE user_id = ?", Integer.class, player.id()));
+        }
+    }
+
+    @Test
+    public void directorRegistrationDoesNotLeaveAProfileIfTheOtherPlayerIsAlreadyPaired() {
+        Fixture fixture = fixture("IMP");
+        var temporary = new UserDto(null, null, "Иван", "ЗаписьОтменена", 2d);
+        UserDto alreadyPaired = current.getUserRepository().getById(fixture.player(0));
+        int usersBefore = jdbc.queryForObject("SELECT count(*) FROM users", Integer.class);
+
+        assertThrows(TournamentParticipationException.class,
+                () -> tournaments.addPairWithRegistration(fixture.td(), fixture.id(), temporary, alreadyPaired));
+        assertEquals(usersBefore, jdbc.queryForObject("SELECT count(*) FROM users", Integer.class));
+        assertTrue(users.findBySurname(temporary.surname(), fixture.id()).isEmpty());
+    }
+
+    @Test
+    public void directorRegistrationIsRejectedIfTheSelectedTournamentHasChangedOrFinished() {
+        Fixture fixture = fixture("IMP");
+        UserDto first = new UserDto(null, null, "Иван", "Первый", null);
+        UserDto second = new UserDto(null, null, "Пётр", "Второй", null);
+        int usersBefore = jdbc.queryForObject("SELECT count(*) FROM users", Integer.class);
+        assertThrows(TournamentSelectionChangedException.class,
+                () -> tournaments.addPairWithRegistration(fixture.td(), UUID.randomUUID(), first, second));
+        tournaments.setPreliminaryResultsStatus(fixture.td());
+        tournaments.finishTournament(fixture.td());
+        assertThrows(TournamentStateException.class,
+                () -> tournaments.addPairWithRegistration(fixture.td(), fixture.id(), first, second));
         assertEquals(usersBefore, jdbc.queryForObject("SELECT count(*) FROM users", Integer.class));
     }
 

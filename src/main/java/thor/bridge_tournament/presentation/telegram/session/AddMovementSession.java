@@ -1,9 +1,6 @@
 package thor.bridge_tournament.presentation.telegram.session;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
-import lombok.Data;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Document;
@@ -13,17 +10,14 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKe
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
-import thor.bridge_tournament.core.domain.movement.MovementBodyNode;
 import thor.bridge_tournament.core.domain.movement.MovementValidator;
-import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.dto.movement.MovementDto;
 import thor.bridge_tournament.core.port.input.MovementService;
+import thor.bridge_tournament.presentation.telegram.MovementTemplateFile;
 import thor.bridge_tournament.presentation.telegram.TelegramFileUtils;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
 
 @RequiredArgsConstructor
@@ -62,19 +56,12 @@ public class AddMovementSession implements UserSession {
                 TournamentMessages.send(client, TelegramUtils.getChatId(update), "Прикрепите JSON-файл с движением. Отмена через /cancel.");
                 return false;
             }
-            String jsonString = readFile(update, client);
-            ObjectMapper mapper = new ObjectMapper();
-            MovementAddRequest request = mapper.readValue(jsonString, MovementAddRequest.class);
-            if (request == null || request.type == null || request.rounds == null || request.pairs == null
-                    || request.pairs < 2 || request.body == null) {
-                throw new DomainValidationException("В шаблоне укажите type, rounds, pairs и body.");
-            }
-            MovementDto template = new MovementDto(request.type, request.rounds, request.pairs,
-                    parseBody(request.body, request.pairs / 2));
+            MovementTemplateFile request = MovementTemplateFile.read(readFile(update, client));
+            MovementDto template = request.movement();
             long chatId = TelegramUtils.getChatId(update);
             if (new MovementValidator().repeatsOpponents(template.body())) {
                 pending = template;
-                pendingDescription = request.description;
+                pendingDescription = request.description();
                 InlineKeyboardRow buttons = new InlineKeyboardRow(
                         InlineKeyboardButton.builder().text("Добавить шаблон").callbackData(token + "save").build(),
                         InlineKeyboardButton.builder().text("Отмена").callbackData(token + "cancel").build());
@@ -83,10 +70,8 @@ public class AddMovementSession implements UserSession {
                         .replyMarkup(InlineKeyboardMarkup.builder().keyboardRow(buttons).build()).build());
                 return false;
             }
-            save(client, chatId, request.description, template);
+            save(client, chatId, request.description(), template);
             return true;
-        } catch (JsonProcessingException error) {
-            throw new DomainValidationException("JSON-файл не удалось прочитать. Проверьте формат шаблона.");
         } catch (TelegramApiException error) {
             throw new RuntimeException(error);
         }
@@ -97,33 +82,8 @@ public class AddMovementSession implements UserSession {
         TournamentMessages.send(client, chatId, "Шаблон движения добавлен.");
     }
 
-    private List<MovementBodyNode> parseBody(int[][] data, int tablesCount) {
-        List<MovementBodyNode> nodes = new ArrayList<>();
-        for (int i = 0; i < data.length; i++) {
-            int[] meeting = data[i];
-            if (meeting == null || meeting.length != 3) {
-                throw new DomainValidationException("Каждая встреча в body должна содержать номера пар NS и EW и номер набора сдач.");
-            }
-            nodes.add(new MovementBodyNode(meeting[0], meeting[1], meeting[2], i / tablesCount + 1, i % tablesCount));
-        }
-        return nodes;
-    }
-
     private String readFile(Update update, TelegramClient client) {
         Document document = update.getMessage().getDocument();
         return fileUtils.downloadFileAndRead(document.getFileId(), client);
-    }
-
-    @Data
-    public static class MovementAddRequest {
-        private String type;
-
-        private String description;
-
-        private Integer rounds;
-
-        private Integer pairs;
-
-        private int[][] body;
     }
 }

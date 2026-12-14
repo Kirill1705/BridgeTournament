@@ -36,6 +36,13 @@ public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNod
         """, nativeQuery = true)
     List<Object[]> getSchedule(UUID tournamentId);
 
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = """
+        INSERT INTO tournament_node_boards (node_id, board_number)
+        SELECT :nodeId, unnest(CAST(:boardNumbers AS integer[]))
+        """, nativeQuery = true)
+    void addBoards(UUID nodeId, Integer[] boardNumbers);
+
     @Modifying(flushAutomatically = true)
     @Query(value = """
         UPDATE tournament_node_entries SET node_id = :toNodeId
@@ -160,9 +167,9 @@ public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNod
     UUID lockNode(UUID nodeId);
 
     @Query("""
-        SELECT tnb FROM TournamentNodeEntity tn
+        SELECT tn.id, tnb FROM TournamentNodeEntity tn
         JOIN tn.boards tnb
-        WHERE tn.id = :nodeId AND NOT EXISTS (
+        WHERE tn.id IN :nodeIds AND NOT EXISTS (
             SELECT skipped.id FROM TournamentNodeBoardEntity skipped
             WHERE skipped.id.nodeId = tn.id AND skipped.id.boardNumber = tnb AND skipped.withdrawn = true
         ) AND NOT EXISTS (
@@ -173,7 +180,7 @@ public interface TournamentNodeJpaRepository extends JpaRepository<TournamentNod
         )
         ORDER BY tnb
         """)
-    List<Integer> findNotPlayedDeals(UUID nodeId);
+    List<Object[]> findUnplayedBoards(List<UUID> nodeIds);
 
     @Query("""
         SELECT tn FROM TournamentNodeEntity tn

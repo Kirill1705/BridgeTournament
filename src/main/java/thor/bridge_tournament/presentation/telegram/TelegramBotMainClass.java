@@ -47,8 +47,7 @@ import java.util.concurrent.ExecutorService;
 public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSingleThreadUpdateConsumer {
     private static final Set<TelegramCommand> MENU_CHANGING_COMMANDS = Set.of(
             TelegramCommand.START, TelegramCommand.PROFILE, TelegramCommand.REGISTER_USER, TelegramCommand.LINK_TG,
-            TelegramCommand.TOURNAMENT_SETTINGS, TelegramCommand.TOURNAMENT, TelegramCommand.PARTICIPATION,
-            TelegramCommand.PLAYERS_BY_TD, TelegramCommand.MOVEMENT_BY_TD, TelegramCommand.TEAMS, TelegramCommand.TEAMS_BY_TD);
+            TelegramCommand.TOURNAMENT, TelegramCommand.PARTICIPATION, TelegramCommand.TEAMS);
 
     private final String botToken;
     private final TelegramClient telegramClient;
@@ -224,7 +223,11 @@ public class TelegramBotMainClass implements SpringLongPollingBot, LongPollingSi
         } catch (TelegramApiException error) {
             log.debug("Не удалось подтвердить нажатие кнопки меню", error);
         }
-        if (selected.isEmpty()) return;
+        if (selected.isEmpty()) {
+            TournamentCommandMenus.callbackCommand(update)
+                    .ifPresent(command -> TelegramCommandLog.write(update, null, command.getName(), "unavailable", null));
+            return;
+        }
         MenuAction action = selected.get();
         startSession(update, sessionKey, MENU_CHANGING_COMMANDS.contains(action.command()),
                 () -> handler.handleMenuAction(update, telegramClient, action));

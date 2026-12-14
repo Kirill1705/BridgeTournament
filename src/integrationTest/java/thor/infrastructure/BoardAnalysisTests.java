@@ -11,25 +11,34 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.core.domain.board.Direction;
+import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.core.exception.BoardDealStateException;
+import thor.bridge_tournament.core.exception.DomainConflictException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.HandConflictConfirmationRequiredException;
 import thor.bridge_tournament.core.exception.TournamentAccessException;
+import thor.bridge_tournament.core.exception.TournamentSelectionChangedException;
+import thor.bridge_tournament.core.exception.TournamentStateException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardAnalysisRequestDto;
 import thor.bridge_tournament.core.port.dto.board.BoardHandConflictDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDetailsDto;
 import thor.bridge_tournament.core.port.dto.board.DoubleDummyDto;
+import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.input.BoardAnalysisService;
 import thor.bridge_tournament.core.port.input.BoardDealService;
+import thor.bridge_tournament.core.port.input.BoardDealService.DealClear;
+import thor.bridge_tournament.core.port.input.BoardDealService.TournamentDealClear;
 import thor.bridge_tournament.core.port.input.BoardMinimaxService;
+import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.core.port.output.BoardAnalysisCalculator;
 import thor.bridge_tournament.core.port.output.BoardResultSender;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
+import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
 import thor.bridge_tournament.core.port.output.repository.CurrentTournamentRepository;
 import thor.bridge_tournament.infrastructure.dds.AsyncBoardAnalysisCalculator;
 import thor.bridge_tournament.infrastructure.dds.DdsJavaSolver;
@@ -58,6 +67,8 @@ public class BoardAnalysisTests {
     @Autowired private BoardMinimaxService minimax;
     @Autowired private BoardAnalysisService analysis;
     @Autowired private BoardRepository boards;
+    @Autowired private BoardEntryRepository entries;
+    @Autowired private TournamentBoardEntryService tournamentEntries;
     @Autowired private TournamentService tournaments;
     @Autowired private UserService users;
     @Autowired private CurrentTournamentRepository current;
@@ -159,6 +170,80 @@ public class BoardAnalysisTests {
         assertThrows(TournamentAccessException.class, () -> deals.clearDealByNumber(player, original.number()));
         assertThrows(TournamentAccessException.class, () -> deals.clearDealById(player, original.id()));
         assertEquals(original, board());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    public void confirmedSingleClearAlsoRemovesTheDealFromOtherTournaments(boolean byId) {
+        BoardDto original = board();
+        UUID another = user();
+        tournaments.createTournament(another, "MP", "Другой турнир");
+        UUID anotherTournament = current.getTournamentIdByTd(another).orElseThrow();
+        tournaments.addBoardToTournament(original.id(), another);
+        DealClear plan = deals.prepareDealClear(player, byId ? original.id() : original.number(), byId);
+        assertEquals(Set.of(tournament, anotherTournament), Set.copyOf(plan.linkedTournamentIds()));
+        assertEquals(original, board());
+        deals.clearDeal(player, plan);
+        assertNull(board().deal());
+        assertNull(boards.findByTournament(anotherTournament, original.number()).orElseThrow().deal());
+    }
+
+    @Test
+    public void tournamentDealClearRemovesEveryDealAndMinimaxButKeepsBoardsAndResults() {
+        UUID opponent = user();
+        tournaments.addPair(td, opponent, user());
+        tournaments.startTournament(td, tournament);
+        UUID result = tournamentEntries.addTournamentBoardEntryForPlayer(player, 1,
+                new RawBoardEntry("pass", null, null, 0), opponent, PairSide.NS).entryId();
+        deals.setHand(td, tournament, 2, Direction.N, SPADES, null);
+        BoardDto first = board();
+        BoardDto second = boards.findByTournament(tournament, 2).orElseThrow();
+        boards.saveDetails(Map.of(first.id(), new BoardDetailsDto(first.deal(), trickCounts(5)),
+                second.id(), new BoardDetailsDto(null, trickCounts(6))));
+        TournamentDealClear plan = deals.prepareTournamentDealClear(td);
+        assertThrows(TournamentAccessException.class, () -> deals.clearTournamentDeals(player, plan));
+
+        assertEquals(2, deals.clearTournamentDeals(td, plan));
+        assertEquals(Set.of(first.id(), second.id()), Set.copyOf(boards.getBoardsForTournament(tournament).stream().map(BoardDto::id).toList()));
+        assertTrue(boards.getBoardsForTournament(tournament).stream().allMatch(board -> board.deal() == null && board.doubleDummy() == null));
+        assertTrue(entries.findByTournamentId(tournament).stream().anyMatch(entry -> entry.id().equals(result)));
+        assertEquals(0, deals.clearTournamentDeals(td, plan));
+    }
+
+    @Test
+    public void tournamentDealClearRequiresConfirmationForNewSharedLinksAndProtectsFinishedTournaments() {
+        BoardDto original = board();
+        deals.setHand(td, tournament, 2, Direction.N, SPADES, null);
+        BoardDto separate = boards.findByTournament(tournament, 2).orElseThrow();
+        TournamentDealClear oldPlan = deals.prepareTournamentDealClear(td);
+        UUID another = user();
+        tournaments.createTournament(another, null, "MP", "Другой турнир", null, false);
+        UUID anotherTournament = current.getTournamentIdByTd(another).orElseThrow();
+        tournaments.addBoardToTournament(original.id(), another);
+        assertThrows(DomainConflictException.class, () -> deals.clearTournamentDeals(td, oldPlan));
+        assertEquals(original, board());
+        assertEquals(separate, boards.findByTournament(tournament, 2).orElseThrow());
+
+        TournamentDealClear sharedPlan = deals.prepareTournamentDealClear(td);
+        assertEquals(List.of(anotherTournament), sharedPlan.sharedDeals().getFirst().otherTournamentIds());
+        assertEquals(2, deals.clearTournamentDeals(td, sharedPlan));
+        assertNull(boards.findByTournament(anotherTournament, original.number()).orElseThrow().deal());
+
+        deals.setHand(td, tournament, 1, Direction.N, SPADES, null);
+        TournamentDealClear review = deals.prepareTournamentDealClear(otherTd);
+        tournaments.createTournament(otherTd, "MP", "Новый судейский турнир");
+        assertThrows(TournamentSelectionChangedException.class, () -> deals.clearTournamentDeals(otherTd, review));
+        tournaments.startTournament(another, anotherTournament);
+        tournaments.setPreliminaryResultsStatus(another);
+        tournaments.finishTournament(another);
+        assertThrows(TournamentStateException.class, () -> deals.clearTournamentDeals(td, review));
+        assertThrows(TournamentStateException.class, () -> deals.prepareDealClear(td, original.id(), true));
+
+        tournaments.startTournament(td, tournament);
+        tournaments.setPreliminaryResultsStatus(td);
+        tournaments.finishTournament(td);
+        assertThrows(TournamentStateException.class, () -> deals.prepareTournamentDealClear(td));
+        assertNotNull(board().deal());
     }
 
     @Test

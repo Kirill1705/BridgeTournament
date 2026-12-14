@@ -1,18 +1,33 @@
 package thor.bridge_tournament.presentation.telegram.session.state.tournament;
 
-import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
+import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.presentation.telegram.session.RegisterSession;
 import thor.bridge_tournament.presentation.telegram.session.SessionWithState;
 import thor.bridge_tournament.presentation.telegram.session.state.SessionState;
 
+import java.util.UUID;
+import java.util.function.Consumer;
+
 public class RegisterPartnerState implements SessionState<TournamentUserSelectionData> {
     private final RegisterSession registration;
+    private final SessionState<TournamentUserSelectionData> next;
 
     public RegisterPartnerState(Update update, TelegramClient client, TournamentUserSelectionData data) {
-        registration = RegisterSession.forPartner(update, client, data::setNewPartner);
+        this(update, client, data::setNewPartner, null);
+    }
+
+    public RegisterPartnerState(Update update, TelegramClient client, Consumer<UserDto> accept,
+                                SessionState<TournamentUserSelectionData> next) {
+        registration = RegisterSession.forPartner(update, client, accept);
+        this.next = next;
+    }
+
+    public static String newCallback() {
+        return "register-partner:" + UUID.randomUUID();
     }
 
     @Override
@@ -29,6 +44,11 @@ public class RegisterPartnerState implements SessionState<TournamentUserSelectio
         if (!update.hasMessage() || !update.getMessage().hasText()) {
             return false;
         }
-        return registration.handleMessage(update, client);
+        if (!registration.handleMessage(update, client)) return false;
+        if (next != null && !session.getData().isComplete()) {
+            session.updateState(next);
+            return false;
+        }
+        return true;
     }
 }

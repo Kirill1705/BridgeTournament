@@ -18,6 +18,7 @@ import thor.bridge_tournament.presentation.telegram.HandPhotos;
 import thor.bridge_tournament.presentation.telegram.TelegramCommand;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.TournamentMenu;
+import thor.bridge_tournament.presentation.telegram.TelegramCommandLog;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
 import thor.bridge_tournament.presentation.telegram.session.CommandMenuSession;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
@@ -51,21 +52,6 @@ public class TournamentCommandMenus {
     }
 
     @Bean
-    public CommandHandler movementByTdMenu() {
-        return new MenuHandler(TournamentMenu.DIRECTOR_MOVEMENT);
-    }
-
-    @Bean
-    public CommandHandler entriesByTdMenu() {
-        return new MenuHandler(TournamentMenu.RESULTS);
-    }
-
-    @Bean
-    public CommandHandler playersByTdMenu() {
-        return new MenuHandler(TournamentMenu.PLAYERS);
-    }
-
-    @Bean
     public CommandHandler boardsMenu() {
         return new MenuHandler(TournamentMenu.DEALS);
     }
@@ -77,17 +63,12 @@ public class TournamentCommandMenus {
 
     @Bean
     public CommandHandler tournamentMenu() {
-        return new MenuHandler(TournamentMenu.STATUS);
+        return new MenuHandler(TournamentMenu.DIRECTOR);
     }
 
     @Bean
     public CommandHandler teamsMenu() {
         return new MenuHandler(TournamentMenu.PLAYER_TEAMS);
-    }
-
-    @Bean
-    public CommandHandler teamsByTdMenu() {
-        return new MenuHandler(TournamentMenu.DIRECTOR_TEAMS);
     }
 
     @Bean
@@ -114,7 +95,14 @@ public class TournamentCommandMenus {
                 && update.getCallbackQuery().getData().startsWith(CALLBACK_PREFIX);
     }
 
-    public record MenuAction(TelegramCommand command, UUID userId, CommandMenuSession.Action action) {
+    public static Optional<TelegramCommand> callbackCommand(Update update) {
+        if (!isMenuCallback(update)) return Optional.empty();
+        String data = update.getCallbackQuery().getData();
+        int separator = data.indexOf(ACTION_SEPARATOR);
+        return separator < 0 ? Optional.empty() : TelegramCommand.fromName(data.substring(separator + ACTION_SEPARATOR.length()));
+    }
+
+    public record MenuAction(TelegramCommand command, String actionName, UUID userId, CommandMenuSession.Action action) {
     }
 
     private record MenuKey(long chatId, long telegramId, UserTournamentContextDto context, BoardLookupMode mode,
@@ -147,12 +135,12 @@ public class TournamentCommandMenus {
         public Optional<UserSession> handle(Update update, TelegramClient client, UUID userId) throws TelegramApiException {
             ExternalIdentity identity = new ExternalIdentity(IdentityProvider.TELEGRAM, TelegramUtils.getUser(update).getId().toString());
             UserTournamentContextDto opened = context(identity);
-            if (menu != TournamentMenu.DEALS) return openActions(update, client, userId, identity, opened, null);
+            if (menu != TournamentMenu.DEALS) return openActions(menu, update, client, userId, identity, opened, null);
             if (userId == null || opened.playerTournament() == null && opened.directorTournament() == null) {
-                return openActions(update, client, userId, identity, opened, BoardLookupMode.INTERNAL_ID);
+                return openActions(menu, update, client, userId, identity, opened, BoardLookupMode.INTERNAL_ID);
             }
             if (!Boolean.TRUE.equals(settings.getSetting(userId, SettingKey.ASK_BOARD_LOOKUP_MODE.name()).value())) {
-                return openActions(update, client, userId, identity, opened, BoardLookupMode.TOURNAMENT_NUMBER);
+                return openActions(menu, update, client, userId, identity, opened, BoardLookupMode.TOURNAMENT_NUMBER);
             }
             List<CommandMenuSession.Choice> modes = Arrays.stream(BoardLookupMode.values())
                     .map(mode -> new CommandMenuSession.Choice(mode.getCallback(), mode.getLabel(),
@@ -161,41 +149,52 @@ public class TournamentCommandMenus {
                                 if (!sameTournamentContext(opened, current, userId)) {
                                     return unavailable(update, activeClient);
                                 }
-                                return openActions(update, activeClient, userId, identity, current, mode);
+                                return openActions(menu, update, activeClient, userId, identity, current, mode);
                             })).toList();
             CommandMenuSession session = menuSession(update, opened, null, modes);
             session.send(client, "Как найти сдачу?", false);
             return Optional.of(session);
         }
 
-        private Optional<UserSession> openActions(Update update, TelegramClient client, UUID userId, ExternalIdentity identity,
-                UserTournamentContextDto opened, BoardLookupMode mode) throws TelegramApiException {
+        private Optional<UserSession> openActions(TournamentMenu section, Update update, TelegramClient client, UUID userId,
+                ExternalIdentity identity, UserTournamentContextDto opened, BoardLookupMode mode) throws TelegramApiException {
             Map<TelegramCommand, CommandHandler> byCommand = new EnumMap<>(TelegramCommand.class);
             handlers.stream().forEach(handler -> byCommand.put(handler.getCommand(), handler));
-            List<CommandMenuSession.Choice> actions = actions(opened, mode).stream().map(byCommand::get).filter(Objects::nonNull)
-                    .map(handler -> new CommandMenuSession.Choice(handler.getName(), handler.getDescription(), activeClient -> {
-                        UserTournamentContextDto current = context(identity);
-                        boolean sameContext = menu == TournamentMenu.ACCOUNT ? Objects.equals(userId, current.userId())
-                                : sameTournamentContext(opened, current, userId);
-                        if (!sameContext || !actions(current, mode).contains(handler.getCommand())) {
-                            return unavailable(update, activeClient);
-                        }
-                        if (mode != null && handler instanceof BoardLookupHandler boardHandler) {
-                            return boardHandler.handle(update, activeClient, userId, mode);
-                        }
-                        return handler.handle(update, activeClient, userId);
-                    })).toList();
-            if (actions.isEmpty()) {
+            List<CommandMenuSession.Choice> choices = actions(section, opened, mode).stream()
+                    .flatMap(command -> choice(command, byCommand.get(command), section, update, userId, identity, opened, mode).stream())
+                    .toList();
+            if (choices.isEmpty()) {
                 TournamentMessages.send(client, TelegramUtils.getChatId(update), "Для этого меню сейчас нет доступных действий.");
                 return Optional.empty();
             }
-            CommandMenuSession session = menuSession(update, opened, mode, actions);
-            session.send(client, mode == null ? getDescription() : "Сдачи " + (mode == BoardLookupMode.INTERNAL_ID ? "по ID" : "по номеру"), false);
+            CommandMenuSession session = menuSession(update, opened, mode, choices);
+            session.send(client, mode == null ? section.getDescription() : "Сдачи " + (mode == BoardLookupMode.INTERNAL_ID ? "по ID" : "по номеру"), false);
             return Optional.of(session);
         }
 
-        private List<TelegramCommand> actions(UserTournamentContextDto context, BoardLookupMode mode) {
-            return mode == null ? menu.actions(context) : TournamentMenu.boardActions(context, mode);
+        private Optional<CommandMenuSession.Choice> choice(TelegramCommand command, CommandHandler handler, TournamentMenu section,
+                Update update, UUID userId, ExternalIdentity identity, UserTournamentContextDto opened, BoardLookupMode mode) {
+            TournamentMenu child = TournamentMenu.nestedSection(command).orElse(null);
+            if (child == null && handler == null) return Optional.empty();
+            String label = child == null ? handler.getDescription() : child.getDescription();
+            return Optional.of(new CommandMenuSession.Choice(command.getName(), label, activeClient -> {
+                UserTournamentContextDto current = context(identity);
+                boolean sameContext = menu == TournamentMenu.ACCOUNT ? Objects.equals(userId, current.userId())
+                        : sameTournamentContext(opened, current, userId);
+                if (!sameContext || !actions(section, current, mode).contains(command)) {
+                    TelegramCommandLog.write(update, userId, command.getName(), "unavailable", null);
+                    return unavailable(update, activeClient);
+                }
+                if (child != null) return openActions(child, update, activeClient, userId, identity, current, null);
+                if (mode != null && handler instanceof BoardLookupHandler boardHandler) {
+                    return boardHandler.handle(update, activeClient, userId, mode);
+                }
+                return handler.handle(update, activeClient, userId);
+            }));
+        }
+
+        private List<TelegramCommand> actions(TournamentMenu section, UserTournamentContextDto context, BoardLookupMode mode) {
+            return mode == null ? section.actions(context) : TournamentMenu.boardActions(context, mode);
         }
 
         private CommandMenuSession menuSession(Update update, UserTournamentContextDto opened, BoardLookupMode mode,
@@ -221,7 +220,7 @@ public class TournamentCommandMenus {
                     || saved.key().telegramId() != TelegramUtils.getUser(update).getId()) return Optional.empty();
             String action = data.substring(actionStart);
             return saved.choices().stream().filter(choice -> choice.key().equals(action)).findFirst()
-                    .map(choice -> new MenuAction(menu.getCommand(), saved.key().context().userId(), choice.action()));
+                    .map(choice -> new MenuAction(menu.getCommand(), action, saved.key().context().userId(), choice.action()));
         }
     }
 

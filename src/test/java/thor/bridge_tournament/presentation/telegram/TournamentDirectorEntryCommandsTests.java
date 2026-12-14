@@ -94,8 +94,8 @@ public class TournamentDirectorEntryCommandsTests {
                 new TournamentContextDto(UUID.randomUUID(), TournamentStatus.STARTED, true));
         when(identities.getTournamentContexts(any())).thenReturn(Map.of(
                 new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001"), context));
-        MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::entriesByTdMenu, handler());
-        UserSession session = dispatcher.handle(message("/entriesbytd"), client, "entriesbytd").orElseThrow();
+        MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::tournamentMenu, handler());
+        UserSession session = TournamentCommandsTests.openDirectorSection(dispatcher, client, TournamentMenu.RESULTS);
         assertFalse(session.handleMessage(menuAction(client, "addtournamententrybytd"), client));
         assertFalse(session.handleMessage(select(first), client));
         assertFalse(session.handleMessage(select(second), client));

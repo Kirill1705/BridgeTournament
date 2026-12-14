@@ -7,6 +7,7 @@ import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncToolSpecifi
 import io.modelcontextprotocol.spec.McpSchema;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
@@ -92,7 +93,7 @@ public class McpReadTools {
         } catch (DomainException ignored) {
             return failure("TOURNAMENT_UNAVAILABLE", "Данные турнира пока недоступны.");
         } catch (RuntimeException error) {
-            LOG.error("MCP read tool failed, tool={}", name, error);
+            LOG.error("MCP read tool failed, call_id={} tool={} actor_id={}", MDC.get(McpToolLog.CALL_ID), name, actor, error);
             return failure("INTERNAL_ERROR", "Не удалось получить данные. Повторите запрос позже.");
         }
     }

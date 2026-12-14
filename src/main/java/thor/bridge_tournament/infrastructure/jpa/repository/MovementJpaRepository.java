@@ -3,6 +3,7 @@ package thor.bridge_tournament.infrastructure.jpa.repository;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
+import thor.bridge_tournament.core.port.dto.movement.MovementTemplateSummaryDto;
 import thor.bridge_tournament.infrastructure.jpa.MovementEntity;
 
 import java.util.List;
@@ -35,4 +36,15 @@ public interface MovementJpaRepository extends JpaRepository<MovementEntity, UUI
         ORDER BY m.rounds_count, m.type, m.author_id NULLS FIRST, m.id
         """, nativeQuery = true)
     List<MovementEntity> findTemplates(Set<UUID> authors, int boardCount, int pairSlots, int teamPairCount);
+
+    @Query("""
+            SELECT new thor.bridge_tournament.core.port.dto.movement.MovementTemplateSummaryDto(
+                m.id, m.type, m.pairsCount, m.roundsCount, m.description)
+            FROM MovementEntity m WHERE m.authorId = :authorId
+            ORDER BY m.type, m.pairsCount, m.roundsCount, m.description, m.id
+            """)
+    List<MovementTemplateSummaryDto> findPersonalTemplates(UUID authorId);
+
+    @Query("SELECT m FROM MovementEntity m WHERE m.id = :templateId AND m.authorId = :authorId")
+    Optional<MovementEntity> findPersonalTemplate(UUID authorId, UUID templateId);
 }

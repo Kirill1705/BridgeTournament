@@ -2,6 +2,9 @@ package thor.bridge_tournament.mcp.write;
 
 import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncToolSpecification;
 import jakarta.annotation.PreDestroy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.context.event.EventListener;
@@ -17,6 +20,7 @@ import thor.bridge_tournament.mcp.McpApplication;
 import thor.bridge_tournament.mcp.McpExtendedCatalog;
 import thor.bridge_tournament.mcp.McpToolCatalog.Parameters;
 import thor.bridge_tournament.mcp.McpToolCatalog.ToolError;
+import thor.bridge_tournament.mcp.McpToolLog;
 import thor.bridge_tournament.presentation.telegram.HandPhotos;
 
 import java.time.Duration;
@@ -36,6 +40,7 @@ import static thor.bridge_tournament.mcp.McpToolCatalog.*;
 @Component
 @Profile(McpApplication.PROFILE)
 public class McpJobTools implements McpMutationSource, McpExtendedCatalog {
+    private static final Logger LOG = LoggerFactory.getLogger(McpJobTools.class);
     private static final Duration LIFETIME = Duration.ofHours(1);
     private static final int CAPACITY = 128;
     private final Map<UUID, Job> jobs = new HashMap<>();
@@ -123,6 +128,7 @@ public class McpJobTools implements McpMutationSource, McpExtendedCatalog {
                                 "recognized_cards", rejected.recognizedCardCount().orElse(0)));
                     }
                 } catch (RuntimeException error) {
+                    LOG.warn("mcp_photo_job_failed job_id={} error_type={}", id, error.getClass().getSimpleName());
                     finish(id, Status.FAILED, Map.of("message", "Распознавание фото сейчас недоступно."));
                 }
             });
@@ -144,12 +150,17 @@ public class McpJobTools implements McpMutationSource, McpExtendedCatalog {
         UUID id = UUID.randomUUID();
         Job job = new Job(id, actor, operation, now.plus(LIFETIME), Status.QUEUED, null);
         jobs.put(id, job);
+        LOG.info("mcp_job_status call_id={} job_id={} actor_id={} operation={} status={}",
+                MDC.get(McpToolLog.CALL_ID), id, actor, operation, job.status());
         return job;
     }
 
     private synchronized void finish(UUID id, Status status, Object result) {
-        jobs.computeIfPresent(id, (key, previous) ->
-                new Job(key, previous.actor(), previous.operation(), previous.expiresAt(), status, result));
+        jobs.computeIfPresent(id, (key, previous) -> {
+            LOG.info("mcp_job_status job_id={} actor_id={} operation={} previous={} status={}",
+                    key, previous.actor(), previous.operation(), previous.status(), status);
+            return new Job(key, previous.actor(), previous.operation(), previous.expiresAt(), status, result);
+        });
     }
 
     private synchronized void remove(UUID id) {

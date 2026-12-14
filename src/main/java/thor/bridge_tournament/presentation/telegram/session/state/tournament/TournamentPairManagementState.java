@@ -27,6 +27,7 @@ public class TournamentPairManagementState extends TournamentUserSelectionState 
     private final UserService users;
     private final UUID directorId;
     private final UserLookupInput lookup = new UserLookupInput();
+    private final String registerPlayerCallback = RegisterPartnerState.newCallback();
     private String removalToken;
 
     @Override
@@ -41,7 +42,8 @@ public class TournamentPairManagementState extends TournamentUserSelectionState 
         }
         String prompt = data.getSelected().isEmpty() ? "Укажите первого игрока новой пары."
                 : "Первый игрок: " + TournamentMessages.user(data.getSelected().getFirst()) + ".\nУкажите второго игрока.";
-        lookup.sendInfo(client, chatId, prompt);
+        lookup.sendRegistrationInfo(client, chatId, prompt + "\nНовый профиль будет доступен только в этом турнире.",
+                registerPlayerCallback);
     }
 
     @Override
@@ -56,7 +58,12 @@ public class TournamentPairManagementState extends TournamentUserSelectionState 
             }
             return true;
         }
-        UserSelectionButtons.Selection selection = lookup.handle(update, client, users);
+        if (update.hasCallbackQuery() && registerPlayerCallback.equals(update.getCallbackQuery().getData())) {
+            client.execute(AnswerCallbackQuery.builder().callbackQueryId(update.getCallbackQuery().getId()).build());
+            session.updateState(new RegisterPartnerState(update, client, data.getSelected()::add, nextState()));
+            return false;
+        }
+        UserSelectionButtons.Selection selection = lookup.handle(update, client, users, data.getRegistrationTournamentId());
         if (selection.cancelled()) {
             data.setCancelled(true);
             return true;
@@ -66,7 +73,7 @@ public class TournamentPairManagementState extends TournamentUserSelectionState 
             return false;
         }
         long chatId = TelegramUtils.getChatId(update);
-        if (data.getSelected().stream().anyMatch(user -> user.id().equals(selected.id()))) {
+        if (data.getSelected().stream().anyMatch(user -> selected.id().equals(user.id()))) {
             TournamentMessages.send(client, chatId, "В паре должны быть два разных игрока. Укажите второго игрока.");
             return false;
         }
@@ -76,9 +83,10 @@ public class TournamentPairManagementState extends TournamentUserSelectionState 
             TournamentMessages.send(client, chatId, "Этот игрок уже состоит в паре вашего турнира. Укажите другого игрока.");
             return false;
         }
-        lookup.reset();
         data.getSelected().add(selected);
-        return data.isComplete();
+        if (data.isComplete()) return true;
+        session.updateState(nextState());
+        return false;
     }
 
     private boolean handleRemoval(Update update, TelegramClient client, SessionWithState<TournamentUserSelectionData> session,

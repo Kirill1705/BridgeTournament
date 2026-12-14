@@ -1,6 +1,7 @@
 package thor.bridge_tournament.core.service;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import thor.bridge_tournament.core.domain.BoardEntryManager;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
@@ -23,6 +24,7 @@ import thor.bridge_tournament.core.port.output.TransactionalManager;
 import java.util.UUID;
 
 @RequiredArgsConstructor
+@Slf4j
 public class BoardEntryEditServiceImpl implements BoardEntryEditService {
     private final BoardEntryManager manager;
     private final TransactionalManager transactions;
@@ -61,6 +63,10 @@ public class BoardEntryEditServiceImpl implements BoardEntryEditService {
                     : manager.getTournamentScoring().createCalculator(tournament);
             PairBoardResult result = manager.saveBoardEntry(userId, previous.board().id(), previous.id(), raw, calculator,
                     previous.ns(), previous.ew(), type.getFormatStandardName(), !last.directorEntry());
+            transactions.afterCommit(() -> log.info(
+                    "board_result_edited tournament_id={} actor_id={} entry_id={} board_id={} board_number={} previous_revision={} revision={} status={}",
+                    tournament == null ? null : tournament.getUuid(), userId, entryId, previous.board().id(),
+                    previous.board().number(), revision, result.revision(), result.status()));
             if (tournament != null) {
                 return manager.finishTournamentEntry(tournament, result, calculator);
             }

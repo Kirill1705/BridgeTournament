@@ -34,6 +34,7 @@ import thor.bridge_tournament.core.port.dto.board.BoardHandResultDto;
 import thor.bridge_tournament.core.port.dto.board.DealDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentChoiceDto;
 import thor.bridge_tournament.core.port.input.BoardDealService;
+import thor.bridge_tournament.core.port.input.BoardDealService.DealClear;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.core.port.output.HandPhotoArchive;
 import thor.bridge_tournament.core.port.output.HandPhotoArchive.Outcome;
@@ -513,32 +514,29 @@ public class HandCommandsTests {
     @ValueSource(booleans = {true, false})
     public void clearDealUsesTheExplicitLookupModeBeforeMutating(boolean byId) throws Exception {
         BoardLookupMode mode = byId ? BoardLookupMode.INTERNAL_ID : BoardLookupMode.TOURNAMENT_NUMBER;
+        DealClear target = new DealClear(byId ? null : tournament, 47, 47, List.of(tournament));
+        when(service.prepareDealClear(user, 47, byId)).thenReturn(target);
         UserSession session = new ClearDealHandler(service).handle(message("/boards"), client, user, mode).orElseThrow();
         assertTrue(lastMessage().getText().contains(byId ? "внутренний ID" : "номер сдачи"));
         assertNull(lastMessage().getReplyMarkup());
         assertTrue(session.handleMessage(message("47"), client));
         assertTrue(lastMessage().getText().contains("Расклад и минимакс"));
-        if (byId) verify(service).clearDealById(user, 47);
-        else {
-            verify(service).getTournamentChoices(user);
-            verify(service).clearDealByNumber(user, 47);
-        }
+        verify(service).prepareDealClear(user, 47, byId);
+        verify(service).clearDeal(user, target);
         verifyNoMoreInteractions(service);
     }
 
-    @Test
-    public void clearDealAsksForTheTournamentOnlyAfterChoosingSearchByNumber() throws Exception {
-        UUID directorTournament = UUID.randomUUID();
-        when(service.getTournamentChoices(user)).thenReturn(List.of(new TournamentChoiceDto(tournament, "Клуб", false),
-                new TournamentChoiceDto(directorTournament, "Кубок", true)));
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    public void clearSharedDealWarnsAndWaitsForConfirmation(boolean confirm) throws Exception {
+        DealClear target = new DealClear(tournament, 144, 47, List.of(tournament, UUID.randomUUID()));
+        when(service.prepareDealClear(user, 47, false)).thenReturn(target);
         UserSession session = new ClearDealHandler(service).handle(message("/boards"), client, user).orElseThrow();
-        assertTrue(lastMessage().getText().contains("Выберите турнир"));
         assertFalse(session.handleMessage(message("47"), client));
-        assertFalse(session.handleMessage(callback(button(1)), client));
-        assertTrue(lastMessage().getText().contains("Кубок"));
-        assertTrue(session.handleMessage(message("47"), client));
-        verify(service).clearDealByNumber(user, directorTournament, 47);
-        verify(service, never()).clearDealByNumber(user, 47);
+        assertTrue(lastMessage().getText().contains("во всех этих турнирах"));
+        verify(service, never()).clearDeal(any(), any());
+        assertTrue(session.handleMessage(callback(button(confirm ? 0 : 1)), client));
+        verify(service, times(confirm ? 1 : 0)).clearDeal(user, target);
     }
 
     @Test

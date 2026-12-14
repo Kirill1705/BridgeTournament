@@ -1,6 +1,10 @@
 package thor.bridge_tournament.presentation.telegram.session.state.tournament;
 
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
@@ -30,6 +34,17 @@ public class UserLookupInput {
             buttons.sendInfo(client, chatId, prompt + "\nВыберите пользователя из результатов поиска.\n"
                     + INPUT_HINT + " Можно ввести другой запрос.", matches);
         }
+    }
+
+    public void sendRegistrationInfo(TelegramClient client, long chatId, String prompt, String callback) throws TelegramApiException {
+        if (hasMatches()) {
+            sendInfo(client, chatId, prompt);
+            return;
+        }
+        InlineKeyboardButton register = InlineKeyboardButton.builder().text("Зарегистрировать").callbackData(callback).build();
+        client.execute(SendMessage.builder().chatId(chatId)
+                .text(prompt + "\n" + INPUT_HINT + "\nОтмена: /cancel.")
+                .replyMarkup(InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(register)).build()).build());
     }
 
     public UserSelectionButtons.Selection handle(Update update, TelegramClient client, UserService users) throws TelegramApiException {

@@ -5,10 +5,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
@@ -25,6 +28,7 @@ import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.core.port.output.repository.CurrentTournamentRepository;
 
+import javax.sql.DataSource;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -44,6 +48,7 @@ public class UserTournamentContextTests {
     @Autowired private CurrentTournamentRepository pointers;
     @Autowired private EntityManager entityManager;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private DataSource dataSource;
     @MockitoSpyBean private NamedParameterJdbcTemplate namedJdbc;
 
     @Test
@@ -85,13 +90,11 @@ public class UserTournamentContextTests {
         tournaments.createTournament(td, 18, "IMP", "Player role", null, true);
         UUID playedId = current.getByTd(td).getUuid();
         tournaments.addPlayer(td, actor);
-        tournaments.createTournament(actor, null, "MP", "Director role", null, false);
-        UUID directedId = current.getByTd(actor).getUuid();
+        tournaments.addTournamentDirector(td, actor);
         pointers.switchPlayer(playedId, stranger);
         pointers.switchTd(playedId, stranger);
         entityManager.flush();
         jdbc.update("UPDATE tournaments SET status = 'STARTED' WHERE id = ?", playedId);
-        jdbc.update("UPDATE tournaments SET status = 'PRELIMINARY_RESULTS' WHERE id = ?", directedId);
 
         Map<ExternalIdentity, UserTournamentContextDto> contexts = identities.getTournamentContexts(List.of(director, player, outsider));
         UserTournamentContextDto actorContext = contexts.get(player);
@@ -99,22 +102,47 @@ public class UserTournamentContextTests {
         assertEquals(playedId, actorContext.playerTournament().id());
         assertEquals(TournamentStatus.STARTED, actorContext.playerTournament().status());
         assertFalse(actorContext.playerTournament().hasSchedule());
-        assertEquals(directedId, actorContext.directorTournament().id());
-        assertEquals(TournamentStatus.PRELIMINARY_RESULTS, actorContext.directorTournament().status());
+        assertEquals(playedId, actorContext.directorTournament().id());
+        assertEquals(TournamentStatus.STARTED, actorContext.directorTournament().status());
         assertFalse(actorContext.directorTournament().hasSchedule());
         assertEquals(playedId, contexts.get(director).directorTournament().id());
         assertEquals(new UserTournamentContextDto(stranger, null, null), contexts.get(outsider));
         CurrentTournamentsDto currentTours = tournaments.getCurrentTournaments(actor);
         assertEquals(playedId, currentTours.playerTournament().tournament().id());
-        assertEquals(directedId, currentTours.directorTournament().tournament().id());
+        assertEquals(playedId, currentTours.directorTournament().tournament().id());
         assertEquals(List.of(actor), currentTours.playerTournament().players().playersWithOutPair().stream().map(UserDto::id).toList());
         assertNull(tournaments.getCurrentTournaments(stranger).playerTournament());
         assertNull(tournaments.getCurrentTournaments(stranger).directorTournament());
 
-        jdbc.update("UPDATE tournaments SET status = 'FINISHED' WHERE id IN (?, ?)", playedId, directedId);
+        jdbc.update("UPDATE tournaments SET status = 'FINISHED' WHERE id = ?", playedId);
         UserTournamentContextDto finished = identities.getTournamentContexts(List.of(player)).get(player);
         assertEquals(TournamentStatus.FINISHED, finished.playerTournament().status());
         assertEquals(TournamentStatus.FINISHED, finished.directorTournament().status());
+    }
+
+    @Test
+    public void migrationKeepsThePlayerBindingWhenLegacyRolesPointToDifferentTournaments() {
+        UUID actor = register(identity());
+        UUID director = register(identity());
+        tournaments.createTournament(actor, "IMP", "Directed");
+        tournaments.createTournament(director, "IMP", "Played");
+        UUID directed = current.getByTd(actor).getUuid();
+        UUID played = current.getByTd(director).getUuid();
+        tournaments.addPlayer(director, director);
+        entityManager.flush();
+        jdbc.execute("ALTER TABLE users_current DROP CONSTRAINT ck_users_current_single_tournament");
+        jdbc.update("UPDATE users_current SET player = ? WHERE user_id = ?", played, actor);
+
+        new ResourceDatabasePopulator(new ClassPathResource("db/changelog/changeset/028-single-current-tournament.sql"))
+                .execute(dataSource);
+        entityManager.clear();
+
+        assertEquals(played, pointers.getTournamentIdByPlayer(actor).orElseThrow());
+        assertTrue(pointers.getTournamentIdByTd(actor).isEmpty());
+        assertEquals(played, pointers.getTournamentIdByPlayer(director).orElseThrow());
+        assertEquals(played, pointers.getTournamentIdByTd(director).orElseThrow());
+        assertThrows(DataIntegrityViolationException.class,
+                () -> jdbc.update("UPDATE users_current SET td = ? WHERE user_id = ?", directed, actor));
     }
 
     @Test

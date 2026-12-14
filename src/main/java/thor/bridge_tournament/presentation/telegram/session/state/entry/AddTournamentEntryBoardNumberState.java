@@ -30,6 +30,11 @@ public class AddTournamentEntryBoardNumberState extends AddEntryBoardIdState {
             boardButtons.sendInfo(client, chatId, "Выберите снятую сдачу для доигрывания или введите её номер.", next.dealsNotPlayed().stream().sorted().toList());
             return;
         }
+        if (!next.additionalMeetings().isEmpty()) {
+            TournamentMessages.movementNextRound(client, chatId, next);
+            boardButtons.sendInfo(client, chatId, "Выберите сдачу кнопкой или введите её номер.", next.dealsNotPlayed());
+            return;
+        }
         String opponents = meeting.opponents() == null ? "нет"
                 : TournamentMessages.user(meeting.opponents().firstPlayer()) + " — " + TournamentMessages.user(meeting.opponents().secondPlayer());
         String boards = next.dealsNotPlayed().stream().sorted().map(String::valueOf).collect(Collectors.joining(", "));

@@ -76,7 +76,8 @@ public record McpScheduleTools(TournamentScheduleService schedules, TournamentOp
                         (actor, args, lock) -> editPreview(args, schedules.removeSchedule(actor, args.id(TOURNAMENT))),
                         this::apply, TOURNAMENT_ID),
                 action("add_scheduled_meeting",
-                        "Назначить сдачу парам NS и EW. Столы нумеруются с 1. Без номера тура выбирается первый свободный.",
+                        "Назначить сдачу парам NS и EW. Столы нумеруются с 1. Без номера тура выбирается самый ранний подходящий тур "
+                                + "из существующих. Если все заняты, используется первый свободный номер.",
                         (actor, args, lock) -> editPreview(args, schedules.planMeeting(actor, args.id(TOURNAMENT),
                                 args.number(BOARD), args.id(NS), args.id(EW), args.number(TABLE),
                                 args.value(ROUND) == null ? null : args.number(ROUND))), this::apply,
