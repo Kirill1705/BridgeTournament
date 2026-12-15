@@ -79,6 +79,6 @@ public class HelpCommandHandler implements CommandHandler {
 
     @Override
     public String getDescription() {
-        return "Список команд";
+        return "Помощь";
     }
 }
