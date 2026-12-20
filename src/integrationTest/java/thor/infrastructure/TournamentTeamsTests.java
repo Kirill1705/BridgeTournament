@@ -291,6 +291,7 @@ public class TournamentTeamsTests {
         ArgumentCaptor<PairBoardResult> delivery = ArgumentCaptor.forClass(PairBoardResult.class);
         verify(sender).sendProtocol(eq(firstWriter), delivery.capture(), eq(false));
         TeamBoardProtocolDto incomplete = delivery.getValue().teamProtocol();
+        assertEquals(incomplete, first.teamProtocol());
         assertEquals(first.entryId(), incomplete.ownTable().entry().id());
         assertEquals(homeEw.id(), incomplete.teammatesTable().pair().id());
         assertNull(incomplete.teammatesTable().entry());

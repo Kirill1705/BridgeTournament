@@ -11,6 +11,9 @@ public final class ApiPaths {
     public static final String CURRENT = "/current";
     public static final String PLAYER = "/player";
     public static final String DIRECTOR = "/director";
+    public static final String DIRECTORS = "/directors";
+    public static final String TEAMS = "/teams";
+    public static final String MEETINGS = "/meetings";
     public static final String PLAYERS = "/players";
     public static final String CURRENT_TOURNAMENT = TOURNAMENTS + CURRENT;
     public static final String DIRECTOR_TOURNAMENT = CURRENT_TOURNAMENT + DIRECTOR;
@@ -27,10 +30,16 @@ public final class ApiPaths {
     public static final String DEAL = "/deal";
     public static final String HAND = DEAL + "/hands/{direction}";
     public static final String HAND_RESOLUTION = "/resolution";
+    public static final String RECOGNITION = "/recognition";
     public static final String RESTORE = DEAL + "/restore";
     public static final String MINIMAX = "/minimax";
     public static final String SETTINGS = "/settings";
     public static final String SETTING_KEY = "/{key}";
+    public static final String MOVEMENTS = "/movements";
+    public static final String PROFILE = "/profile";
+    public static final String CLEAR_PREVIEW = "/clear-preview";
+    public static final String BINDING = "/binding";
+    public static final String DEFAULT_PROVIDER = "TELEGRAM";
 
     private ApiPaths() {}
 }

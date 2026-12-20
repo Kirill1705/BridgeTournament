@@ -685,6 +685,7 @@ IMP меняют знак, MP равны `100 − MP для NS`. Внутри HT
 
 ```sh
 ./gradlew test             # Модульные тесты, без Docker
+./gradlew localApiTest     # HTTP-тесты локального REST API с PostgreSQL в Docker
 ./gradlew check            # Все тесты; нужен работающий Docker
 ./gradlew clean build      # Проверки и сборка JAR
 ./gradlew bootJar          # Обычный build/libs/app.jar
@@ -694,7 +695,7 @@ python3 -m unittest discover -s scripts/vpn-guard -p 'test_*.py'
 
 Интеграционные тесты используют отдельную PostgreSQL через Testcontainers,
 без `.env` и Telegram-токена. Обычный запуск проверяется без сервлетного контейнера,
-а сквозные тесты MCP поднимают HTTP-сервер. Релизная сборка в Actions выполняет
+а сквозные тесты REST и MCP поднимают HTTP-сервер. Релизная сборка в Actions выполняет
 `check bootMcpJar`.
 PostgreSQL: 16 в Compose, 15 в интеграционных тестах.
 

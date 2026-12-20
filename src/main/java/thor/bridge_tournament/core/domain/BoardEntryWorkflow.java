@@ -50,10 +50,8 @@ public class BoardEntryWorkflow {
         afterSaved(result, null);
     }
 
-    public void afterSaved(PairBoardResult result, TournamentDto tournament) {
-        if (result.status() == BoardEntryStatus.APPROVED) {
-            afterApproved(result, tournament);
-        }
+    public PairBoardResult afterSaved(PairBoardResult result, TournamentDto tournament) {
+        return result.status() == BoardEntryStatus.APPROVED ? afterApproved(result, tournament) : result;
     }
 
     public void afterDraftSaved(PairBoardResult result, Set<UUID> recipients) {
@@ -82,7 +80,7 @@ public class BoardEntryWorkflow {
         }
     }
 
-    private void afterApproved(PairBoardResult result, TournamentDto tournament) {
+    private PairBoardResult afterApproved(PairBoardResult result, TournamentDto tournament) {
         BoardEntryDto entry = result.entry();
         Set<UUID> others = new HashSet<>(players(entry.ns()));
         others.addAll(players(entry.ew()));
@@ -94,13 +92,14 @@ public class BoardEntryWorkflow {
         Map<UUID, TeamBoardProtocolDto> teamProtocols = tournament == null ? Map.of()
                 : teams.boardProtocols(tournament, new TournamentProtocolDto(entry.board(), result.protocol(), result.countType()),
                         protocolRecipients);
+        PairBoardResult writerResult = resultFor(result, teamProtocols.get(entry.writer().id()));
         transactions.afterCommit(() -> {
-            safely(entry.writer().id(), () -> sender.sendProtocol(entry.writer().id(),
-                    resultFor(result, teamProtocols.get(entry.writer().id())),
+            safely(entry.writer().id(), () -> sender.sendProtocol(entry.writer().id(), writerResult,
                     ownPairPoints.contains(entry.writer().id())));
             recipients.forEach(user -> safely(user, () -> sender.sendFullResult(user,
                     resultFor(result, teamProtocols.get(user)), ownPairPoints.contains(user))));
         });
+        return writerResult;
     }
 
     private PairBoardResult resultFor(PairBoardResult result, TeamBoardProtocolDto teamProtocol) {

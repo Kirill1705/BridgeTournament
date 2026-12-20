@@ -6,6 +6,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import thor.bridge_tournament.core.domain.BoardEntryManager;
+import thor.bridge_tournament.core.domain.BoardEntryWorkflow;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.CountType;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
@@ -35,6 +36,7 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.Mockito.*;
 
 public class TournamentBoardEntryServiceTests {
@@ -52,19 +54,21 @@ public class TournamentBoardEntryServiceTests {
     private final BoardRepository boards = mock(BoardRepository.class);
     private final BoardEntryRepository entries = mock(BoardEntryRepository.class);
     private final UserRepository users = mock(UserRepository.class);
+    private final BoardEntryWorkflow workflow = mock(BoardEntryWorkflow.class);
     private final TournamentBoardEntryServiceImpl service = new TournamentBoardEntryServiceImpl(current, nodes,
             new TransactionalManager() {
                 @Override
                 public <T> T executeTransactional(Supplier<T> action) { return action.get(); }
                 @Override
                 public void executeTransactional(Runnable action) { action.run(); }
-            }, new BoardEntryManager(current, entries, boards, mock(thor.bridge_tournament.core.domain.BoardEntryWorkflow.class),
+            }, new BoardEntryManager(current, entries, boards, workflow,
                     new thor.bridge_tournament.core.domain.TournamentScoring(
                             mock(thor.bridge_tournament.core.port.output.repository.TournamentSettingsRepository.class))),
             mock(thor.bridge_tournament.core.port.output.repository.PairRepository.class));
 
     @BeforeEach
     public void defaults() {
+        when(workflow.afterSaved(any(), any())).thenAnswer(returnsFirstArg());
         TournamentRepository lockedTournaments = mock(thor.bridge_tournament.core.port.output.repository.TournamentRepository.class);
         when(current.getTournamentRepository()).thenReturn(lockedTournaments);
         when(lockedTournaments.getByIdForUpdate(tournamentId)).thenAnswer(call ->

@@ -33,7 +33,7 @@ import static thor.bridge_tournament.localapi.ApiPaths.*;
 @RequestMapping(CURRENT_TOURNAMENT)
 public class TeamController {
     private static final String PLAYER_TEAM = PLAYER + "/team";
-    private static final String DIRECTOR_TEAMS = DIRECTOR + "/teams";
+    private static final String DIRECTOR_TEAMS = DIRECTOR + TEAMS;
     private static final String OPTIONS = "/registration-options";
     private final TournamentTeamService teams;
 
@@ -79,8 +79,10 @@ public class TeamController {
     }
 
     @GetMapping("/team-results")
-    public TeamReport results(@ActorId UUID actor, @RequestParam Optional<CountType> scoring) {
-        return TeamReport.from(teams.getReport(actor, teams.resultTournamentId(actor), scoring));
+    public TeamReport results(@ActorId UUID actor, @RequestParam Optional<CountType> scoring,
+                              @RequestParam(required = false) UUID tournamentId) {
+        UUID selected = tournamentId == null ? teams.resultTournamentId(actor) : tournamentId;
+        return TeamReport.from(teams.getReportIfTeamsEnabled(actor, selected, scoring));
     }
 
     private ResponseEntity<ProblemDetail> registrationResponse(List<TournamentTeamDto> conflicts) {

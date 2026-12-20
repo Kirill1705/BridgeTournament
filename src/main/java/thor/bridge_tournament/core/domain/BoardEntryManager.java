@@ -84,7 +84,6 @@ public class BoardEntryManager {
                 : boardEntryRepository.findByTournamentId(tournament.getUuid()).stream()
                         .filter(record -> record.board().id().equals(result.entry().board().id())).toList();
         PairBoardResult calculated = BoardEntryResults.calculate(result.entry(), entries, calculator, result.countType());
-        workflow.afterSaved(calculated, TournamentMapper.toDto(tournament));
-        return calculated;
+        return workflow.afterSaved(calculated, TournamentMapper.toDto(tournament));
     }
 }

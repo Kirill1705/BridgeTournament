@@ -121,15 +121,29 @@ public class UserIdentityServiceImpl implements UserIdentityService {
             if (externalAccountRepository.findUserIdForUpdate(identity).filter(userId::equals).isEmpty()) {
                 throw unlinkedProfile();
             }
-            UserDto current = userRepository.getById(userId);
-            String name = field == ProfileField.NAME ? User.requireSingleWordName(input) : current.name();
-            String surname = field == ProfileField.SURNAME ? User.requireSingleWordName(input) : current.surname();
-            Double category = field == ProfileField.SPORT_CATEGORY ? parseSportCategory(input) : current.sportCategory();
-            UserDto updated = new UserDto(userId, current.username(), name, surname, category,
-                    current.externallyAvailable(), current.scopeTournamentId());
-            userRepository.addUser(updated);
-            return updated;
+            return saveField(userId, field, input);
         });
+    }
+
+    @Override
+    public UserDto getOwnProfile(UUID authenticatedUserId) {
+        return userRepository.getById(authenticatedUserId);
+    }
+
+    @Override
+    public UserDto updateOwnProfile(UUID authenticatedUserId, ProfileField field, String input) {
+        return transactionalManager.executeTransactional(() -> saveField(authenticatedUserId, field, input));
+    }
+
+    private UserDto saveField(UUID userId, ProfileField field, String input) {
+        UserDto current = userRepository.getById(userId);
+        String name = field == ProfileField.NAME ? User.requireSingleWordName(input) : current.name();
+        String surname = field == ProfileField.SURNAME ? User.requireSingleWordName(input) : current.surname();
+        Double category = field == ProfileField.SPORT_CATEGORY ? parseSportCategory(input) : current.sportCategory();
+        UserDto updated = new UserDto(userId, current.username(), name, surname, category,
+                current.externallyAvailable(), current.scopeTournamentId());
+        userRepository.addUser(updated);
+        return updated;
     }
 
     @Override

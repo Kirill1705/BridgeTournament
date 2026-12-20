@@ -160,7 +160,7 @@ tasks.register('integrationTest', Test) {
 }
 
 tasks.named('check') {
-    dependsOn tasks.named('integrationTest'), tasks.named('mcpTest')
+    dependsOn tasks.named('integrationTest'), tasks.named('mcpTest'), tasks.named('localApiTest')
 }
 
 tasks.named('bootJar') {

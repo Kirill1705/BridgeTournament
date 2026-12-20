@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,11 +22,11 @@ import thor.bridge_tournament.core.port.dto.board.BoardHandResultDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryConflictDto;
 import thor.bridge_tournament.core.port.input.BoardDealService;
-import thor.bridge_tournament.core.port.input.BoardMinimaxService;
-import thor.bridge_tournament.core.port.input.BoardProtocolService;
+import thor.bridge_tournament.core.port.input.BoardDealService.DealClear;
+import thor.bridge_tournament.core.port.input.BoardDealService.TournamentDealClear;
 import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
 import thor.bridge_tournament.core.port.input.TournamentEntryOptionsService;
-import thor.bridge_tournament.localapi.ApiModels.CreatedId;
+import thor.bridge_tournament.core.port.input.TournamentEntryOptionsService.DirectorEntryContext;
 import thor.bridge_tournament.localapi.ApiModels.EntryInput;
 import thor.bridge_tournament.localapi.ApiModels.EntryResult;
 import thor.bridge_tournament.localapi.ApiModels.Hand;
@@ -34,8 +35,11 @@ import thor.bridge_tournament.localapi.ApiModels.HandResolution;
 import thor.bridge_tournament.localapi.ApiModels.HandSaved;
 import thor.bridge_tournament.localapi.ApiModels.PbnInput;
 import thor.bridge_tournament.localapi.ApiModels.Protocol;
+import thor.bridge_tournament.localapi.BoardOperations.Acknowledgement;
 import thor.bridge_tournament.localapi.security.ActorId;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 import java.util.UUID;
 
@@ -45,19 +49,20 @@ import static thor.bridge_tournament.localapi.ApiPaths.*;
 @RequestMapping(CURRENT_TOURNAMENT)
 public class TournamentBoardController {
     private static final String BOARD = BOARDS + BOARD_NUMBER;
+    private static final String TOURNAMENT_DEALS = DIRECTOR + BOARDS + "/deals";
     private final BoardDealService hands;
     private final TournamentBoardEntryService entries;
     private final TournamentEntryOptionsService options;
-    private final BoardMinimaxService minimax;
-    private final BoardProtocolService protocols;
+    private final MinimaxJobs minimax;
+    private final BoardOperations operations;
 
     public TournamentBoardController(BoardDealService hands, TournamentBoardEntryService entries, TournamentEntryOptionsService options,
-                                     BoardMinimaxService minimax, BoardProtocolService protocols) {
+                                     MinimaxJobs minimax, BoardOperations operations) {
         this.hands = hands;
         this.entries = entries;
         this.options = options;
         this.minimax = minimax;
-        this.protocols = protocols;
+        this.operations = operations;
     }
 
     @PostMapping(DIRECTOR + BOARDS + "/pbn-imports")
@@ -72,13 +77,26 @@ public class TournamentBoardController {
 
     @GetMapping(BOARD + PROTOCOL)
     public Protocol protocol(@ActorId UUID actor, @PathVariable @Positive int boardNumber) {
-        return Protocol.from(protocols.getByNumber(actor, boardNumber));
+        return operations.protocol(actor, boardNumber, false, null);
+    }
+
+    @PostMapping(BOARD + PROTOCOL)
+    public Protocol confirmView(@ActorId UUID actor, @PathVariable @Positive int boardNumber,
+                                @RequestBody @Valid Acknowledgement confirmation) {
+        return operations.protocol(actor, boardNumber, false, confirmation);
     }
 
     @GetMapping(BOARD + HAND)
     public Hand hand(@ActorId UUID actor, @RequestParam UUID tournamentId, @PathVariable @Positive int boardNumber,
                      @PathVariable Direction direction) {
         return new Hand(hands.getHandForEntry(actor, tournamentId, boardNumber, direction));
+    }
+
+    @PostMapping(value = BOARD + HAND + RECOGNITION, consumes = {MediaType.IMAGE_JPEG_VALUE, MediaType.IMAGE_PNG_VALUE})
+    public Hand recognize(@ActorId UUID actor, @RequestParam UUID tournamentId, @PathVariable @Positive int boardNumber,
+                          @PathVariable Direction direction, InputStream image) throws IOException {
+        hands.getHandForEntry(actor, tournamentId, boardNumber, direction);
+        return operations.recognize(actor, image);
     }
 
     @PutMapping(BOARD + HAND)
@@ -95,10 +113,28 @@ public class TournamentBoardController {
                 input.confirmation());
     }
 
+    @GetMapping(BOARD + DEAL + CLEAR_PREVIEW)
+    public DealClear previewClear(@ActorId UUID actor, @PathVariable @Positive int boardNumber) {
+        return hands.prepareDealClear(actor, boardNumber, false);
+    }
+
     @DeleteMapping(BOARD + DEAL)
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void clear(@ActorId UUID actor, @PathVariable @Positive int boardNumber) {
-        hands.clearDealByNumber(actor, boardNumber);
+    public void clear(@ActorId UUID actor, @PathVariable @Positive int boardNumber, @RequestBody(required = false) DealClear confirmation) {
+        operations.clear(actor, boardNumber, false, confirmation);
+    }
+
+    @GetMapping(TOURNAMENT_DEALS + CLEAR_PREVIEW)
+    public TournamentDealClear previewClearAll(@ActorId UUID actor) {
+        return hands.prepareTournamentDealClear(actor);
+    }
+
+    @DeleteMapping(TOURNAMENT_DEALS)
+    public ClearedBoards clearAll(@ActorId UUID actor, @RequestBody(required = false) TournamentDealClear confirmation) {
+        TournamentDealClear target = hands.prepareTournamentDealClear(actor);
+        ApiErrors.requireConfirmation("tournament-deals-clear-required",
+                "Подтвердите очистку всех раскладов и минимаксов турнира.", target, confirmation);
+        return new ClearedBoards(hands.clearTournamentDeals(actor, target));
     }
 
     @PostMapping(BOARD + RESTORE)
@@ -108,13 +144,15 @@ public class TournamentBoardController {
 
     @PostMapping(BOARD + MINIMAX)
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public void minimax(@ActorId UUID actor, @RequestParam UUID tournamentId, @PathVariable @Positive int boardNumber) {
-        minimax.calculate(actor, tournamentId, boardNumber);
+    public MinimaxJobs.Status minimax(@ActorId UUID actor, @RequestParam UUID tournamentId, @PathVariable @Positive int boardNumber) {
+        return minimax.calculate(actor, tournamentId, boardNumber);
     }
 
     @GetMapping(PLAYER + BOARD + "/opponents")
-    public List<PairDto> opponents(@ActorId UUID actor, @PathVariable @Positive int boardNumber) {
-        return options.getAvailableOpponents(actor, boardNumber);
+    public List<PairDto> opponents(@ActorId UUID actor, @PathVariable @Positive int boardNumber,
+                                   @RequestParam(defaultValue = "false") boolean outsideMovement) {
+        return outsideMovement ? options.getAvailableOpponentsOutsideMovement(actor, boardNumber)
+                : options.getAvailableOpponents(actor, boardNumber);
     }
 
     @GetMapping(DIRECTOR + BOARD + "/entry-pairs")
@@ -124,14 +162,19 @@ public class TournamentBoardController {
     }
 
     @GetMapping(DIRECTOR + "/entry-options")
-    public DirectorEntryOptions directorEntryOptions(@ActorId UUID actor) {
-        return new DirectorEntryOptions(options.getDirectorEntryContext(actor).withMovement());
+    public DirectorEntryContext directorEntryOptions(@ActorId UUID actor) {
+        return options.getDirectorEntryContext(actor);
     }
 
     @PostMapping(PLAYER + BOARD + ENTRIES)
     @ResponseStatus(HttpStatus.CREATED)
     public EntryResult addPlayerEntry(@ActorId UUID actor, @PathVariable @Positive int boardNumber,
+                                      @RequestParam(defaultValue = "false") boolean outsideMovement,
                                       @RequestBody @Valid PlayerEntry input) {
+        if (outsideMovement) {
+            return EntryResult.from(entries.addTournamentBoardEntryOutsideMovement(actor, boardNumber, input.entry().toPort(),
+                    input.opponentId(), input.pairSide()));
+        }
         return EntryResult.from(entries.addTournamentBoardEntryForPlayer(actor, boardNumber, input.entry().toPort(),
                 input.opponentId(), input.pairSide()));
     }
@@ -145,7 +188,7 @@ public class TournamentBoardController {
 
     public record ImportedBoards(int count) {}
 
-    public record DirectorEntryOptions(boolean withMovement) {}
+    public record ClearedBoards(int count) {}
 
     public record PlayerEntry(@NotNull @Valid EntryInput entry, UUID opponentId, PairSide pairSide) {}
 

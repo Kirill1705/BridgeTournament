@@ -9,8 +9,10 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import thor.bridge_tournament.core.port.dto.UserDto;
@@ -77,10 +79,27 @@ public class TournamentController {
         return tournaments.leaveTournament(actor);
     }
 
-    @GetMapping(CURRENT + PLAYER + "/entry-context")
-    public TournamentEntryContextDto entryContext(@ActorId UUID actor) {
-        return tournaments.getBoardEntryContext(actor);
+    @PutMapping(TOURNAMENT_ID + PLAYER + BINDING)
+    public BindingChange restorePlayer(@ActorId UUID actor, @PathVariable UUID tournamentId) {
+        return new BindingChange(tournaments.restorePlayerBinding(tournamentId, actor));
     }
+
+    @DeleteMapping(CURRENT + PLAYER + BINDING)
+    public BindingChange detachPlayer(@ActorId UUID actor, @RequestParam UUID tournamentId) {
+        return new BindingChange(tournaments.detachPlayer(actor, tournamentId));
+    }
+
+    @DeleteMapping(CURRENT + DIRECTOR + BINDING)
+    public BindingChange detachDirector(@ActorId UUID actor, @RequestParam UUID tournamentId) {
+        return new BindingChange(tournaments.detachDirector(actor, tournamentId));
+    }
+
+    @GetMapping(CURRENT + PLAYER + "/entry-context")
+    public TournamentEntryContextDto entryContext(@ActorId UUID actor, @RequestParam(defaultValue = "false") boolean outsideMovement) {
+        return outsideMovement ? tournaments.getOutsideMovementEntryContext(actor) : tournaments.getBoardEntryContext(actor);
+    }
+
+    public record BindingChange(boolean changed) {}
 
     public record TournamentInput(@NotBlank String name, @NotNull @Pattern(regexp = "IMP|MP") String countType) {}
 
