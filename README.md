@@ -37,6 +37,10 @@ docker compose --env-file .env -p bridgetournament-dev up -d --build
 отдельный токен: один Telegram-токен должен обслуживать только один процесс,
 иначе long polling получает ошибку 409.
 
+Для сайта выберите **BridgeTournament Web** в IDEA или запустите
+`bash scripts/run-web.sh`. Нужны также Node.js и npm. Откройте [локальную страницу входа](http://127.0.0.1:8083/).
+[Вход по паролю и через Telegram, настройки сайта и пересборка React](src/web/README.md).
+
 Для локальной работы по HTTP есть отдельный запуск `./gradlew bootRunLocalApi`.
 Контроллеры и веб-зависимости находятся в Gradle source set `localApi`.
 [Настройка входа и список маршрутов](src/localApi/README.md).
@@ -686,7 +690,8 @@ IMP меняют знак, MP равны `100 − MP для NS`. Внутри HT
 ```sh
 ./gradlew test             # Модульные тесты, без Docker
 ./gradlew localApiTest     # HTTP-тесты локального REST API с PostgreSQL в Docker
-./gradlew check            # Все тесты; нужен работающий Docker
+./gradlew webTest          # Сборка React и тесты входа на сайт с PostgreSQL в Docker
+./gradlew check            # Основные проверки без веб-модуля, нужен работающий Docker
 ./gradlew clean build      # Проверки и сборка JAR
 ./gradlew bootJar          # Обычный build/libs/app.jar
 ./gradlew bootMcpJar       # Релизный build/libs/app-mcp.jar

@@ -55,6 +55,14 @@ dependencies {
 }
 
 sourceSets {
+    web {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+    webTest {
+        compileClasspath += sourceSets.main.output + sourceSets.web.output
+        runtimeClasspath += sourceSets.main.output + sourceSets.web.output
+    }
     localApi {
         compileClasspath += sourceSets.main.output
         runtimeClasspath += sourceSets.main.output
@@ -80,6 +88,10 @@ sourceSets {
 }
 
 configurations {
+    webImplementation.extendsFrom implementation
+    webRuntimeOnly.extendsFrom runtimeOnly
+    webTestImplementation.extendsFrom webImplementation, testImplementation
+    webTestRuntimeOnly.extendsFrom webRuntimeOnly, testRuntimeOnly
     localApiImplementation.extendsFrom implementation
     localApiRuntimeOnly.extendsFrom runtimeOnly
     localApiTestImplementation.extendsFrom localApiImplementation, testImplementation
@@ -93,6 +105,9 @@ configurations {
 }
 
 dependencies {
+    webImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    webImplementation 'org.springframework.boot:spring-boot-starter-security'
+    webImplementation 'org.springframework.boot:spring-boot-starter-validation'
     localApiImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
     localApiImplementation 'org.springframework.boot:spring-boot-starter-security'
     localApiImplementation 'org.springframework.boot:spring-boot-starter-validation'
@@ -100,6 +115,39 @@ dependencies {
     mcpImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
     mcpImplementation 'io.modelcontextprotocol.sdk:mcp-core:2.2.0'
     mcpImplementation 'io.modelcontextprotocol.sdk:mcp-json-jackson2:2.2.0'
+}
+
+tasks.register('installFrontend', Exec) {
+    workingDir 'frontend'
+    inputs.files 'frontend/package.json', 'frontend/package-lock.json'
+    outputs.file 'frontend/node_modules/.package-lock.json'
+    commandLine 'npm', 'ci', '--no-audit', '--no-fund'
+}
+
+tasks.register('buildFrontend', Exec) {
+    dependsOn tasks.named('installFrontend')
+    workingDir 'frontend'
+    inputs.files fileTree('frontend') { exclude 'node_modules/**', 'dist/**' }
+    outputs.dir 'frontend/dist'
+    commandLine 'npm', 'run', 'build'
+}
+
+tasks.register('bootRunWeb', JavaExec) {
+    group = 'application'
+    description = 'Builds the React client and serves it with password and Telegram sign-in on localhost.'
+    dependsOn tasks.named('buildFrontend')
+    classpath = sourceSets.web.runtimeClasspath
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    mainClass = 'thor.bridge_tournament.web.WebApplication'
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
+}
+
+tasks.register('webTest', Test) {
+    group = 'verification'
+    description = 'Tests the website and login against PostgreSQL.'
+    dependsOn tasks.named('buildFrontend')
+    testClassesDirs = sourceSets.webTest.output.classesDirs
+    classpath = sourceSets.webTest.runtimeClasspath
 }
 
 tasks.register('bootRunLocalApi', JavaExec) {

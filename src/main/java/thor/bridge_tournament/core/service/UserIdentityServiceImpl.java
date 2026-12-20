@@ -216,6 +216,37 @@ public class UserIdentityServiceImpl implements UserIdentityService {
         });
     }
 
+    @Override
+    public void linkVerifiedAccount(UUID userId, ExternalIdentity identity, String username) {
+        IdentityProvider provider = identity.provider();
+        String normalized = normalizeUsername(username);
+        transactionalManager.executeTransactional(() -> {
+            if (externalAccountRepository.findUserIdForUpdate(identity).isPresent()) {
+                throw new AccountLinkException(AccountLinkException.Reason.ACCOUNT_LINKED);
+            }
+            Optional<String> reserved = externalAccountRepository.findPendingUsernameForUpdate(userId, provider);
+            if (reserved.filter(value -> !value.equalsIgnoreCase(normalized)).isPresent()
+                    || externalAccountRepository.hasAccount(userId, provider)) {
+                throw new AccountLinkException(AccountLinkException.Reason.PROVIDER_ALREADY_LINKED);
+            }
+            if (normalized != null && externalAccountRepository.findPendingUserIdForUpdate(provider, normalized)
+                    .filter(owner -> !owner.equals(userId)).isPresent()) {
+                throw new AccountLinkException(AccountLinkException.Reason.USERNAME_LINKED);
+            }
+            attach(userId, identity, normalized);
+            reserved.ifPresent(value -> externalAccountRepository.removePendingUsername(provider, value));
+            updateUsername(identity, normalized, userId);
+        });
+    }
+
+    private void attach(UUID userId, ExternalIdentity identity, String username) {
+        UserDto user = userRepository.getById(userId);
+        userRepository.releaseUsername(identity.provider(), username, userId);
+        userRepository.addUser(new UserDto(userId, username, user.name(), user.surname(), user.sportCategory(),
+                user.externallyAvailable(), user.scopeTournamentId()), identity.provider());
+        externalAccountRepository.link(identity, userId);
+    }
+
     private Optional<UUID> findOrClaim(ExternalIdentity identity, String username) {
         Optional<UUID> existing = externalAccountRepository.findUserIdForUpdate(identity);
         if (username == null) {
@@ -234,11 +265,7 @@ public class UserIdentityServiceImpl implements UserIdentityService {
             if (externalAccountRepository.hasAccount(userId, identity.provider())) {
                 throw new AccountLinkException(AccountLinkException.Reason.PROVIDER_ALREADY_LINKED);
             }
-            UserDto user = userRepository.getById(userId);
-            userRepository.releaseUsername(identity.provider(), username, userId);
-            userRepository.addUser(new UserDto(userId, username, user.name(), user.surname(), user.sportCategory(),
-                    user.externallyAvailable(), user.scopeTournamentId()), identity.provider());
-            externalAccountRepository.link(identity, userId);
+            attach(userId, identity, username);
         }
         externalAccountRepository.removePendingUsername(identity.provider(), username);
         return pending;

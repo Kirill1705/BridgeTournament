@@ -19,6 +19,8 @@ public interface ExternalAccountRepository {
     /** Locks the provider's username namespace, including aliases that have not been claimed yet. */
     Optional<UUID> findPendingUserIdForUpdate(IdentityProvider provider, String username);
 
+    Optional<String> findPendingUsernameForUpdate(UUID userId, IdentityProvider provider);
+
     Optional<UUID> findUserIdByUsername(IdentityProvider provider, String username);
 
     Optional<ExternalIdentity> findIdentityByUsername(IdentityProvider provider, String username);

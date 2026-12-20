@@ -1,0 +1,29 @@
+server:
+  port: ${WEB_PORT:8083}
+  address: 127.0.0.1
+
+spring:
+  autoconfigure:
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+  jpa:
+    open-in-view: false
+    show-sql: false
+  liquibase:
+    change-log: classpath:db/changelog/web.yaml
+  web:
+    resources:
+      static-locations: file:./frontend/dist/
+      chain:
+        cache: false
+
+bot:
+  token: ${TELEGRAM_BOT_TOKEN:web-disabled}
+telegrambots:
+  enabled: ${WEB_TELEGRAM_ENABLED:false}
+
+bridge:
+  double-dummy:
+    disabled: true
+  web:
+    password-min-length: ${WEB_PASSWORD_MIN_LENGTH:7}
+    requests-per-minute: ${WEB_REQUESTS_PER_MINUTE:12}

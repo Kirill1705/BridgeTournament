@@ -34,6 +34,9 @@ public interface UserIdentityService {
     /** Reserves an external username for an existing profile; the real external ID is linked on first contact. */
     void linkByUsername(UUID userId, IdentityProvider provider, String username);
 
+    /** Both the existing profile and the external identity must have been authenticated by the adapter. */
+    void linkVerifiedAccount(UUID userId, ExternalIdentity identity, String username);
+
     /** Finds the stable external identity behind an existing profile's current recorded username. */
     Optional<ExternalIdentity> findLinkedAccount(IdentityProvider provider, String username);
     Optional<ExternalIdentity> findLinkedAccount(UUID userId, IdentityProvider provider);
