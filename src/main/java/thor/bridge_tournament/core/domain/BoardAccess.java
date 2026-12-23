@@ -22,8 +22,8 @@ public class BoardAccess {
     private final BoardRepository boards;
 
     public BoardHandContextDto getContext(UUID userId) {
-        Optional<UUID> player = current.getCurrentTournamentRepository().getTournamentIdByPlayer(userId);
-        Optional<UUID> tournamentId = player.or(() -> current.getCurrentTournamentRepository().getTournamentIdByTd(userId));
+        Optional<UUID> player = current.target().getTournamentIdByPlayer(userId);
+        Optional<UUID> tournamentId = player.or(() -> current.target().getTournamentIdByTd(userId));
         if (tournamentId.isEmpty()) return new BoardHandContextDto(null, null, false);
         Tournament tournament = TournamentMapper.fromDto(current.getTournamentRepository().getById(tournamentId.get()));
         checkParticipant(userId, tournament);

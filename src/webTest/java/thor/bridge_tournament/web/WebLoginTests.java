@@ -9,6 +9,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import org.telegram.telegrambots.longpolling.starter.TelegramBotInitializer;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
@@ -24,6 +25,7 @@ import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
+import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -35,13 +37,19 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.WebSocket;
+import java.net.http.WebSocketHandshakeException;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -75,6 +83,15 @@ public class WebLoginTests {
     private static final String SURNAME = "Иванов";
     private static final String NAME = "Иван";
     private static final String PRIVATE = "private";
+    private static final String INDEX = "/api/director/tournaments";
+    private static final String DESK = "/api/director/desk";
+    private static final String DIRECTOR = "/api/tournaments/current/director";
+    private static final String TEMPLATES = DESK + "/templates";
+    private static final String CATALOG = "/api/director/templates";
+    private static final String POST = "POST";
+    private static final String GET = "GET";
+    private static final String PUT = "PUT";
+    private static final String CHANGED = "changed";
     private static final Map<String, String> DETAILS = Map.of("name", NAME, "surname", SURNAME);
 
     @MockitoBean private TelegramClient telegram;
@@ -82,21 +99,24 @@ public class WebLoginTests {
     @Autowired private PasswordEncoder passwords;
     @LocalServerPort private int port;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private TransactionTemplate transactions;
     @Autowired private WebAccounts accounts;
     @Autowired private ObjectMapper json;
     @Autowired private TelegramLogin handler;
     @Autowired private UserIdentityService identities;
     @Autowired private UserService users;
+    @Autowired private TournamentService tournaments;
 
     @Test
     public void servesReactDeepLinksAndDeniesBridgeRoutesAndUnprotectedWrites() throws Exception {
         var browser = new Browser();
-        for (String page : List.of("/", LOGIN, "/login/telegram", REGISTER, "/account")) {
+        for (String page : List.of("/", LOGIN, "/login/telegram", REGISTER, "/account", "/director", "/director/tournament/boards")) {
             HttpResponse<String> response = browser.get(page);
             assertEquals(200, response.statusCode());
             assertTrue(response.body().contains("id=\"root\""));
         }
         assertEquals(403, browser.get("/api/tournaments").statusCode());
+        assertEquals(403, browser.get(INDEX).statusCode());
         assertEquals(403, browser.get("/api/admin/users").statusCode());
         assertEquals(403, browser.get("/login/email").statusCode());
         browser.post(REGISTER, credentials(SURNAME, NAME, PASSWORD), 403);
@@ -455,6 +475,7 @@ public class WebLoginTests {
     public void telegramReturnsExistingPlayerWithoutDuplicatingOrOverwritingTheirProfile() throws Exception {
         long telegramId = 9876544;
         UUID id = identities.register(identity(telegramId), new UserDto(null, null, "Ольга", "Орлова", 3.5));
+        tournaments.createTournament(id, "MP", "Турнир из бота");
         var browser = new Browser();
         decide(browser.telegramButton(telegramId, 0), telegramId);
         browser.post(CHECK, Map.of(), 200);
@@ -462,6 +483,10 @@ public class WebLoginTests {
         assertEquals(id.toString(), profile.path(ID).asString());
         assertEquals(3.5, profile.path("sportCategory").asDouble());
         assertEquals("Ольга", profile.path("name").asString());
+        JsonNode history = browser.api(GET, INDEX, null, null, 200);
+        assertEquals("Турнир из бота", history.get("items").get(0).get("name").asString());
+        assertEquals(tournaments.getCurrentTournaments(id).directorTournament().tournament().id().toString(),
+                history.get("items").get(0).get(ID).asString());
     }
 
     @Test
@@ -502,11 +527,332 @@ public class WebLoginTests {
         handler.handle(update, telegram);
     }
 
+    @Test
+    public void directorHistoryIncludesFinishedButNeverForeignTournaments() throws Exception {
+        var owner = new Browser();
+        owner.session();
+        owner.post(REGISTER, credentials("Судейкин", NAME, PASSWORD), 200);
+        owner.session();
+        String old = owner.create("Зимний кубок");
+        owner.api(POST, DIRECTOR + "/start", old, null, 204);
+        owner.api(POST, DIRECTOR + "/publish-results", old, null, 204);
+        owner.api(POST, DIRECTOR + "/finish", old, null, 204);
+        String recent = owner.create("Весна");
+        JsonNode index = owner.api(GET, INDEX, null, null, 200);
+        assertFalse(index.has("selected"));
+        JsonNode items = index.get("items");
+        assertEquals(2, items.size());
+        assertEquals(recent, items.get(0).get(ID).asString());
+        assertEquals("FINISHED", items.get(1).get("status").asString());
+        assertEquals("Судейкин", items.get(1).get("directors").get(0).get("surname").asString());
+        owner.api(POST, DIRECTOR + "/start", null, null, 400);
+        owner.api(GET, DESK, "invalid", null, 400);
+        owner.api(GET, "/api/tournaments/" + recent + "/boards", old, null, 403);
+        assertEquals(old, owner.api(GET, DESK, old, null, 200).get("tournament").get(ID).asString());
+        var guest = new Browser();
+        guest.session();
+        guest.post(REGISTER, credentials("Петровский", NAME, PASSWORD), 200);
+        String guestId = guest.session().get(PROFILE).get(ID).asString();
+        assertEquals(0, guest.api(GET, INDEX, null, null, 200).get("items").size());
+        guest.api(POST, DIRECTOR + "/start", old, null, 403);
+        guest.api(GET, DESK, old, null, 403);
+        guest.api(GET, "/api/admin/users", old, null, 403);
+        owner.api(POST, DIRECTOR + "/directors", recent, Map.of("userId", guestId), 204);
+        assertNull(tournaments.getCurrentTournaments(UUID.fromString(guestId)).directorTournament());
+        assertEquals(2, guest.api(GET, DESK, recent, null, 200).get("directors").size());
+        guest.api(POST, DESK + "/boards", recent, Map.of("number", 3), 200);
+        guest.api(POST, DESK + "/boards", recent, Map.of("number", 3), 409);
+        guest.api(GET, "/api/tournaments/current/boards/3/protocol", recent, null, 200);
+        assertEquals(3, owner.api(GET, DESK, recent, null, 200).get("boards").get(0).get("number").asInt());
+        owner.session = null;
+        owner.api(POST, DIRECTOR + "/start", recent, null, 403);
+    }
+
+    @Test
+    public void directorFindsProfilesByLiteralPrefixWithinTournament() throws Exception {
+        var browser = new Browser();
+        browser.session();
+        browser.post(REGISTER, credentials("Кудряшов", NAME, PASSWORD), 200);
+        browser.session();
+        String first = browser.create("С локальными профилями");
+        String second = browser.create("Другой состав");
+        UUID publicId = identities.register(identity(9876818), new UserDto(null, "fox_query", NAME, "Лисицын", 3.0));
+        UUID pendingId = users.register(new UserDto(null, null, "Олег", "Лис", 2.0));
+        identities.linkByUsername(pendingId, IdentityProvider.TELEGRAM, "foxquery_pending");
+        browser.api(POST, DIRECTOR + "/pairs/with-registration", first, Map.of(
+                "tournamentId", first, "first", member("Лискин", "Игорь"), "second", member("Полисов", NAME)), 201);
+        String search = DESK + "/profiles?prefix=";
+        JsonNode matches = browser.api(GET, search + "лИс", first, null, 200).get("items");
+        assertEquals(3, matches.size());
+        assertEquals(pendingId.toString(), matches.get(0).get(ID).asString());
+        assertEquals(2, browser.api(GET, search + "Лис", second, null, 200).get("items").size());
+        assertEquals(0, browser.api(GET, search + "%25", first, null, 200).get("items").size());
+        assertEquals(0, browser.api(GET, search + "%40", first, null, 200).get("items").size());
+        assertEquals(2, browser.api(GET, search + "%40FoX", first, null, 200).get("items").size());
+        JsonNode handles = browser.api(GET, search + "%40fox_", first, null, 200).get("items");
+        assertEquals(1, handles.size());
+        assertEquals(publicId.toString(), handles.get(0).get(ID).asString());
+        browser.api(GET, search + "Лис", null, null, 400);
+        String foreign = tournaments.createUnboundTournament(publicId, "MP", "Чужой турнир").toString();
+        browser.api(GET, search + "Лис", foreign, null, 403);
+    }
+
+    @Test
+    public void liveUpdatesFollowCommittedWebAndBotChangesAndCheckAccess() throws Exception {
+        var browser = new Browser();
+        browser.deniedSocket("", browser.base);
+        browser.session();
+        browser.post(REGISTER, credentials("Вестовой", NAME, PASSWORD), 200);
+        UUID actor = UUID.fromString(browser.session().get(PROFILE).get(ID).asString());
+        browser.deniedSocket("", "https://foreign.invalid");
+        try (LiveSocket index = browser.watch("")) {
+            String first = browser.create("Живой турнир");
+            assertEquals(CHANGED, index.next());
+            tournaments.createTournament(actor, "IMP", "Из бота");
+            assertEquals(CHANGED, index.next());
+            UUID botId = tournaments.getCurrentTournaments(actor).directorTournament().tournament().id();
+            var guest = new Browser();
+            guest.session();
+            guest.post(REGISTER, credentials("Зрительский", NAME, PASSWORD), 200);
+            UUID guestId = UUID.fromString(guest.session().get(PROFILE).get(ID).asString());
+            guest.deniedSocket(first, guest.base);
+            try (LiveSocket firstTab = browser.watch(first);
+                 LiveSocket botTab = browser.watch(botId.toString());
+                 LiveSocket guestIndex = guest.watch("")) {
+                transactions.executeWithoutResult(status -> {
+                    jdbc.update("UPDATE tournaments SET name = ? WHERE id = ?", "Откат", UUID.fromString(first));
+                    status.setRollbackOnly();
+                });
+                tournaments.addPlayer(actor, actor);
+                assertEquals(CHANGED, botTab.next());
+                assertNull(firstTab.messages.poll(300, TimeUnit.MILLISECONDS));
+                assertNull(guestIndex.messages.poll());
+                jdbc.update("UPDATE users SET sport_category = 2.5 WHERE id = ?", actor);
+                assertEquals(CHANGED, firstTab.next());
+                assertEquals(CHANGED, botTab.next());
+                browser.api(POST, DESK + "/boards", first, Map.of("number", 7), 200);
+                assertEquals(CHANGED, firstTab.next());
+                browser.api(POST, DIRECTOR + "/directors", first, Map.of("userId", guestId), 204);
+                assertEquals(CHANGED, guestIndex.next());
+                try (LiveSocket granted = guest.watch(first)) {
+                    guest.post(LOGOUT, Map.of(), 200);
+                    browser.api(POST, DIRECTOR + "/start", first, null, 204);
+                    assertEquals("closed:1008", granted.next());
+                }
+            }
+        }
+    }
+
+    @Test
+    public void webTabsUseTheirOwnTournamentWhileBotKeepsBothRoles() throws Exception {
+        var browser = new Browser();
+        browser.session();
+        browser.post(REGISTER, credentials("Васильевский", NAME, PASSWORD), 200);
+        UUID actor = UUID.fromString(browser.session().get(PROFILE).get(ID).asString());
+        String first = browser.create("Судейский");
+        assertNull(tournaments.getCurrentTournaments(actor).directorTournament());
+        tournaments.createTournament(actor, "MP", "Игровой");
+        tournaments.addPlayer(actor, actor);
+        UUID playingId = tournaments.getCurrentTournaments(actor).directorTournament().tournament().id();
+        String second = browser.create("Другой судейский");
+        String addBoard = DESK + "/boards";
+        browser.api(POST, addBoard, first, Map.of("number", 1), 200);
+        browser.api(POST, addBoard, second, Map.of("number", 2), 200);
+        browser.api(POST, DIRECTOR + "/players", first, Map.of("userId", actor), 403);
+        browser.api(POST, DIRECTOR + "/pairs/with-registration", first, Map.of(
+                "tournamentId", first, "first", Map.of("playerId", actor), "second", member("Осипов", NAME)), 201);
+        browser.api(POST, DIRECTOR + "/pairs/with-registration", first, Map.of(
+                "tournamentId", second, "first", member("Осипов", NAME), "second", member("Лебедев", NAME)), 409);
+        assertEquals(1, browser.api(GET, DESK, first, null, 200).get("boards").get(0).get("number").asInt());
+        assertEquals(2, browser.api(GET, DESK, second, null, 200).get("boards").get(0).get("number").asInt());
+        assertEquals(playingId, tournaments.getCurrentTournaments(actor).playerTournament().tournament().id());
+        assertEquals(playingId, tournaments.getCurrentTournaments(actor).directorTournament().tournament().id());
+        assertEquals(actor, tournaments.getRegistrationPlayers(playingId).playersWithOutPair().getFirst().id());
+        tournaments.createTournament(actor, "MP", "Переключение в боте");
+        browser.api(POST, DIRECTOR + "/start", second, null, 204);
+        assertEquals("STARTED", browser.api(GET, DESK, second, null, 200).get("tournament").get("status").asString());
+        browser.post(LOGOUT, Map.of(), 200);
+        browser.api(GET, DESK, first, null, 403);
+    }
+
+    @Test
+    public void webReplacementChangesRosterWithoutReassigningEitherPlayersBotSelection() throws Exception {
+        var browser = new Browser();
+        browser.session();
+        browser.post(REGISTER, credentials("Котовский", NAME, PASSWORD), 200);
+        UUID actor = UUID.fromString(browser.session().get(PROFILE).get(ID).asString());
+        UUID player = users.register(new UserDto(null, null, NAME, "Барсов", 3.0));
+        UUID replacement = users.register(new UserDto(null, null, NAME, "Медведев", 3.0));
+        tournaments.createTournament(actor, "MP", "Замена");
+        UUID id = tournaments.getCurrentTournaments(actor).directorTournament().tournament().id();
+        tournaments.addPlayer(actor, player);
+        tournaments.createTournament(replacement, "IMP", "Другой клуб");
+        UUID other = tournaments.getCurrentTournaments(replacement).directorTournament().tournament().id();
+        browser.api(PUT, DIRECTOR + "/players/" + player + "/replacement", id.toString(),
+                Map.of("userId", replacement), 204);
+        assertEquals(replacement, tournaments.getRegistrationPlayers(id).playersWithOutPair().getFirst().id());
+        assertEquals(id, jdbc.queryForObject("SELECT player FROM users_current WHERE user_id = ?", UUID.class, player));
+        assertEquals(other, tournaments.getCurrentTournaments(replacement).directorTournament().tournament().id());
+        assertNull(tournaments.getCurrentTournaments(replacement).playerTournament());
+    }
+
+    @Test
+    public void directorCatalogWithoutTournamentFiltersSharedAndOwnTemplatesOnly() throws Exception {
+        var owner = new Browser();
+        assertEquals(403, owner.get(CATALOG).statusCode());
+        owner.session();
+        owner.post(REGISTER, credentials("Круговой", NAME, PASSWORD), 200);
+        UUID actor = UUID.fromString(owner.session().get(PROFILE).get(ID).asString());
+        UUID common = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO movements (id, type, pairs_count, rounds_count, body)
+                VALUES (?, 'howell', 2, 1, '[[1,2,1]]')
+                """, common);
+        String movement = """
+                {"type":"team_round_robin","pairs":4,"rounds":2,"body":[[1,3,1,1,0],[4,2,1,2,0]]}
+                """;
+        owner.api(POST, CATALOG, null, Map.of("json", movement, "confirmed", false, "authorId", UUID.randomUUID()), 201);
+        String filter = "?pairs=4&rounds=2&team=true";
+        JsonNode matches = owner.api(GET, CATALOG + filter, null, null, 200);
+        assertEquals(1, matches.size());
+        assertTrue(matches.get(0).get("personal").asBoolean());
+        String saved = matches.get(0).get(ID).asString();
+        assertEquals(actor, jdbc.queryForObject("SELECT author_id FROM movements WHERE id = ?", UUID.class, UUID.fromString(saved)));
+        assertEquals(2, owner.api(GET, CATALOG + "/" + saved, null, null, 200).get(1).get("roundNumber").asInt());
+        assertEquals(200, owner.get(CATALOG + "/" + saved + "/json").statusCode());
+        assertEquals(200, owner.get(CATALOG + "/" + common + "/html").statusCode());
+        for (String query : List.of("", "?pairs=4", "?rounds=2", "?team=true", "?rounds=2&pairs=4")) {
+            assertEquals(saved, owner.api(GET, CATALOG + query, null, null, 200).get(0).get(ID).asString());
+        }
+        for (String query : List.of("?pairs=2&team=true", "?rounds=1&team=true", "?rounds=2&team=false")) {
+            assertTrue(owner.api(GET, CATALOG + query, null, null, 200).isEmpty());
+        }
+        owner.api(GET, CATALOG + "?pairs=0", null, null, 400);
+        assertNull(tournaments.getCurrentTournaments(actor).directorTournament());
+        var other = new Browser();
+        other.session();
+        other.post(REGISTER, credentials("Туров", NAME, PASSWORD), 200);
+        other.session();
+        assertTrue(other.api(GET, CATALOG + filter, null, null, 200).isEmpty());
+        for (String suffix : List.of("", "/html", "/json")) {
+            assertEquals(404, other.get(CATALOG + "/" + saved + suffix).statusCode());
+        }
+        assertEquals(200, other.get(CATALOG + "/" + common).statusCode());
+    }
+
+    @Test
+    public void directorAppliesPersonalTemplateOnlyAfterPreviewAndCorrectsFinishedResult() throws Exception {
+        var browser = new Browser();
+        browser.session();
+        browser.post(REGISTER, credentials("Кубковский", NAME, PASSWORD), 200);
+        browser.session();
+        String id = browser.create("Клубный");
+        for (String surname : List.of("Иванов", "Орлов")) {
+            browser.api(POST, DIRECTOR + "/pairs/with-registration", id, Map.of(
+                    "tournamentId", id, "first", member(surname, "Пётр"), "second", member(surname, "Олег")), 201);
+        }
+        String jsonFile = """
+                {"type":"howell","pairs":2,"rounds":1,"body":[[1,2,1]]}
+                """;
+        browser.api(POST, TEMPLATES, id, Map.of("json", jsonFile, "confirmed", false), 201);
+        String template = browser.api(GET, TEMPLATES, id, null, 200).get(0).get(ID).asString();
+        String schedule = DIRECTOR + "/schedule";
+        String plan = schedule + "/template";
+        JsonNode preview = browser.api(POST, plan, id,
+                Map.of("tournamentId", id, "templateId", template, "boardCount", 2), 200);
+        assertTrue(browser.api(GET, schedule, id, null, 200).get("boards").isEmpty());
+        browser.api(POST, plan, id, Map.of("tournamentId", id, "templateId", template,
+                "boardCount", 2, "confirmation", preview), 204);
+        JsonNode selected = browser.api(GET, schedule, id, null, 200);
+        assertEquals(2, selected.get("boards").size());
+        JsonNode pairs = selected.get("pairs");
+        String first = pairs.get(0).get("firstPlayer").get(ID).asString();
+        String second = pairs.get(1).get("firstPlayer").get(ID).asString();
+        browser.api(POST, DIRECTOR + "/start", id, null, 204);
+        String board = DIRECTOR + "/boards/1/entries";
+        browser.api(PUT, board, id, Map.of("firstPairPlayerId", first, "secondPairPlayerId", second,
+                "entry", Map.of("contract", "pass", "result", 0)), 200);
+        browser.api(POST, DIRECTOR + "/publish-results", id, null, 204);
+        browser.api(POST, DIRECTOR + "/finish", id, null, 204);
+        JsonNode corrected = browser.api(PUT, board, id, Map.of("firstPairPlayerId", first, "secondPairPlayerId", second,
+                "entry", Map.of("contract", "1NT", "declarer", "N", "lead", "sA", "result", 0)), 200);
+        assertEquals(90, corrected.get("points").asInt());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM users_current WHERE td = ? OR player = ?",
+                Integer.class, UUID.fromString(id), UUID.fromString(id)));
+        assertEquals(2, browser.api(GET, "/api/tournaments/current/results/report?scoring=MP", id, null, 200)
+                .get("results").get("ranks").size());
+    }
+
+    private static Map<String, Object> member(String surname, String name) {
+        return Map.of("profile", Map.of("surname", surname, "name", name, "sportCategory", 4));
+    }
+
+    private static final class LiveSocket implements WebSocket.Listener, AutoCloseable {
+        private final BlockingQueue<String> messages = new LinkedBlockingQueue<>();
+        private WebSocket socket;
+
+        @Override
+        public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+            if (!"ping".contentEquals(data)) messages.add(data.toString());
+            webSocket.request(1);
+            return null;
+        }
+
+        @Override
+        public CompletionStage<?> onClose(WebSocket webSocket, int code, String reason) {
+            messages.add("closed:" + code);
+            return null;
+        }
+
+        private String next() throws InterruptedException {
+            return messages.poll(5, TimeUnit.SECONDS);
+        }
+
+        @Override
+        public void close() {
+            if (!socket.isOutputClosed()) socket.sendClose(WebSocket.NORMAL_CLOSURE, "");
+        }
+    }
+
     private final class Browser {
         private final CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
         private final HttpClient client = HttpClient.newBuilder().cookieHandler(cookies).build();
         private final String base = "http://127.0.0.1:" + port;
         private JsonNode session;
+
+        private WebSocket connect(String id, String origin, LiveSocket listener) {
+            URI uri = URI.create("ws://127.0.0.1:" + port + DirectorUpdates.PATH + (id.isEmpty() ? "" : "/" + id));
+            return client.newWebSocketBuilder().header("Origin", origin).buildAsync(uri, listener).join();
+        }
+
+        private LiveSocket watch(String id) throws InterruptedException {
+            var listener = new LiveSocket();
+            listener.socket = connect(id, base, listener);
+            assertEquals("ready", listener.next());
+            return listener;
+        }
+
+        private void deniedSocket(String id, String origin) {
+            CompletionException error = assertThrows(CompletionException.class, () -> connect(id, origin, new LiveSocket()));
+            WebSocketHandshakeException handshake = assertInstanceOf(WebSocketHandshakeException.class, error.getCause());
+            assertEquals(403, handshake.getResponse().statusCode());
+        }
+
+        private String create(String name) throws Exception {
+            return api(POST, INDEX, null, Map.of("name", name, "countType", "IMP"), 200).get(ID).asString();
+        }
+
+        private JsonNode api(String method, String path, String id, Object body, int expected) throws Exception {
+            HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(base + path));
+            if (id != null) request.header(DirectorAccess.HEADER, id);
+            if (session != null) request.header(session.get("csrfHeader").asString(), session.get("csrfToken").asString());
+            if (body != null) request.header("Content-Type", "application/json");
+            request.method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+                    : HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));
+            HttpResponse<String> response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(expected, response.statusCode(), method + " " + path + " " + response.body());
+            return response.body().isEmpty() ? null : json.readTree(response.body());
+        }
 
         private String telegramButton(long id, int index) throws Exception {
             session();

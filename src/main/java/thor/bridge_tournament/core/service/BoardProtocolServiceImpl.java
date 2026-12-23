@@ -156,11 +156,11 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
     }
 
     private Optional<UUID> currentPlayerTournament(UUID userId) {
-        return userId == null ? Optional.empty() : current.getCurrentTournamentRepository().getTournamentIdByPlayer(userId);
+        return userId == null ? Optional.empty() : current.target().getTournamentIdByPlayer(userId);
     }
 
     private Optional<UUID> currentDirectorTournament(UUID userId) {
-        return current.getCurrentTournamentRepository().getTournamentIdByTd(userId);
+        return current.target().getTournamentIdByTd(userId);
     }
 
     private List<TournamentDto> linkedTournaments(BoardDto board) {
@@ -188,7 +188,7 @@ public class BoardProtocolServiceImpl implements BoardProtocolService {
         UUID playerTournament = currentPlayerTournament(userId).orElse(null);
         return tournaments.stream().filter(tournament -> tournament.id().equals(playerTournament)).findFirst()
                 .orElseGet(() -> {
-                    UUID directorTournament = current.getCurrentTournamentRepository().getTournamentIdByTd(userId).orElse(null);
+                    UUID directorTournament = current.target().getTournamentIdByTd(userId).orElse(null);
                     return tournaments.stream().filter(tournament -> tournament.id().equals(directorTournament))
                             .findFirst().orElse(tournaments.getFirst());
                 });

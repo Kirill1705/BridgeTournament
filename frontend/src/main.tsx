@@ -10,6 +10,7 @@ import '@fontsource/pt-serif/cyrillic-400.css'
 import '@fontsource/pt-serif/latin-700.css'
 import '@fontsource/pt-serif/cyrillic-700.css'
 import './style.css'
+import { Director } from './director/Director'
 
 function TelegramIcon() {
   return <svg className="telegram" aria-hidden="true" viewBox="0 0 32 32">
@@ -47,7 +48,7 @@ function Password({ minimum, register, label = 'Пароль' }: { minimum: numb
 
 function screen(current: Session, pathname: string) {
   if (current.pending) return current.pending.stage === 'REGISTER' ? '/register' : '/login/telegram'
-  if (current.profile) return '/account'
+  if (current.profile) return pathname === '/account' || pathname.startsWith('/director/') ? pathname : '/director'
   return pathname === '/register' ? '/register' : '/login'
 }
 
@@ -113,8 +114,9 @@ function Account({ current, run, error, busy, clearError }: {
       <button className="primary" disabled={busy} onClick={() => run('/logout?all=true')}>Завершить все сеансы</button>
       {cancel}
     </> : <>
+      <Link to="/director" className="primary link-method">Мои турниры<ArrowRight size={20}/></Link>
       {current.telegramEnabled && !(password && telegram) &&
-        <button className="primary link-method" disabled={busy} onClick={() => setMode('link')}>
+        <button className="outline link-method" disabled={busy} onClick={() => setMode('link')}>
           {title}<ArrowRight size={20}/>
         </button>}
       <button className="outline" disabled={busy} onClick={() => run('/logout')}><LogOut size={19}/>Выйти</button>
@@ -216,14 +218,15 @@ function Auth() {
 
   useEffect(() => {
     const title = document.querySelector('h1')
-    if (title) document.title = title.textContent + ' · BridgeTournament'
+    if (title && !path?.startsWith('/director')) document.title = title.textContent + ' · BridgeTournament'
   }, [pathname, path, expired])
 
-  if (!current || !path) return error
+  if (!current || !path) return <App>{error
     ? <><p role="alert">{error}</p><button className="primary" onClick={initialLoad}>Повторить</button></>
-    : <div className="loading"><LoaderCircle className="spinning"/>Загрузка…</div>
+    : <div className="loading"><LoaderCircle className="spinning"/>Загрузка…</div>}</App>
 
   if (pathname !== path) return <Navigate to={path} replace/>
+  if (current.profile && path.startsWith('/director')) return <Director session={current}/>
 
   const problem = error && <p className="error" role="alert">{error}</p>
   const back = <button className="back link" disabled={busy} onClick={() => run('/cancel')}>
@@ -263,7 +266,7 @@ function Auth() {
     content = <>
       {back}
       <h1>{title}</h1>
-      <p className="intro">Откройте бота и нажмите «Старт». Сверьте код в чате и подтвердите действие.</p>
+      <p className="intro">Откройте Telegram и нажмите «Старт». Сверьте код в чате и подтвердите действие.</p>
       <div className="comparison">{pending?.comparison}</div>
       {current.telegramLink && <a className="outline" href={current.telegramLink} target="_blank" rel="noreferrer">
         <TelegramIcon/>Открыть Telegram
@@ -332,10 +335,10 @@ function Auth() {
     </>
   }
 
-  return content
+  return <App>{content}</App>
 }
 
-function App() {
+function App({ children }: { children: ReactNode }) {
   return <main>
     <section className="cover" aria-label="BridgeTournament">
       <Brand/>
@@ -343,9 +346,9 @@ function App() {
       <div className="suits" aria-hidden="true">♣ ♦ ♥ ♠</div>
     </section>
     <section className="panel">
-      <div className="form"><Auth/></div>
+      <div className="form">{children}</div>
     </section>
   </main>
 }
 
-createRoot(document.getElementById('root')!).render(<BrowserRouter><App/></BrowserRouter>)
+createRoot(document.getElementById('root')!).render(<BrowserRouter><Auth/></BrowserRouter>)

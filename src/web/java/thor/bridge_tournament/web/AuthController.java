@@ -46,7 +46,7 @@ import java.util.UUID;
 @RequestMapping(WebConfig.AUTH)
 public class AuthController {
     private static final Logger LOG = LoggerFactory.getLogger(AuthController.class);
-    private static final String DEVICE = "bridge_device";
+    public static final String DEVICE = "bridge_device";
     private static final String REQUEST = "bridge_login";
     private static final String ERROR = "message";
     private static final String WEB = "web";
@@ -230,7 +230,11 @@ public class AuthController {
     @ExceptionHandler(AccountLinkException.class)
     public ResponseEntity<Map<String, String>> linkConflict(AccountLinkException error) {
         LOG.info("web_link_rejected reason={}", error.getReason());
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(ERROR, DomainErrorMessages.describe(error)));
+        String message = switch (error.getReason()) {
+            case ACCOUNT_LINKED, USERNAME_LINKED -> "Этот аккаунт уже связан с другим профилем. Обратитесь к администратору.";
+            case PROVIDER_ALREADY_LINKED -> DomainErrorMessages.describe(error);
+        };
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(ERROR, message));
     }
 
     @ExceptionHandler(DomainException.class)

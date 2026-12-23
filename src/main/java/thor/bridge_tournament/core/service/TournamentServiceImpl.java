@@ -37,6 +37,7 @@ import thor.bridge_tournament.core.port.dto.tournament.TournamentEntryContextDto
 import thor.bridge_tournament.core.port.dto.tournament.CurrentTournamentsDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentSummaryDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
+import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.service.access.OperationLogContext;
 import thor.bridge_tournament.core.domain.movement.ScheduledBoard;
@@ -47,6 +48,7 @@ import thor.bridge_tournament.core.domain.TournamentStatusNotifications;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.*;
 import thor.bridge_tournament.core.port.output.repository.BoardEntryRepository;
+import thor.bridge_tournament.core.port.output.TournamentTarget;
 import thor.bridge_tournament.core.port.output.repository.CurrentTournamentRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentTeamRepository.Team;
@@ -78,18 +80,29 @@ public class TournamentServiceImpl implements TournamentService {
     private final TournamentTeamRepository teams;
 
     @Override
+    public UUID createUnboundTournament(UUID ownerId, String countType, String name) {
+        return createTournament(ownerId, null, countType, name, null, false, false);
+    }
+
+    @Override
     public void createTournament(UUID ownerId, Integer boards, String countType, String name, Integer rounds, boolean withMovement) {
-        transactionalManager.executeTransactional(() -> {
+        createTournament(ownerId, boards, countType, name, rounds, withMovement, true);
+    }
+
+    private UUID createTournament(UUID ownerId, Integer boards, String countType, String name, Integer rounds,
+                                  boolean withMovement, boolean selectForOwner) {
+        return transactionalManager.executeTransactional(() -> {
             availablePlayer(ownerId, null);
             Tournament tournament = new Tournament(ownerId, boards, rounds, CountType.fromStandardName(countType), name, withMovement);
             TournamentDto tournamentDto = TournamentMapper.toDto(tournament);
             UUID uuid = currentTournamentManager.getTournamentRepository().save(tournamentDto);
-            currentTournamentManager.getCurrentTournamentRepository().switchTd(uuid, ownerId);
+            if (selectForOwner) currentTournamentManager.updateBindings(bindings -> bindings.switchTd(uuid, ownerId));
             if (withMovement) {
                 getBoards(tournament, uuid);
             }
-            transactionalManager.afterCommit(() -> log.info("tournament_created tournament_id={} actor_id={} status={}",
-                    uuid, ownerId, tournament.getStatus()));
+            transactionalManager.afterCommit(() -> log.info("tournament_created tournament_id={} actor_id={} status={} select_for_owner={}",
+                    uuid, ownerId, tournament.getStatus(), selectForOwner));
+            return uuid;
         });
     }
 
@@ -105,7 +118,7 @@ public class TournamentServiceImpl implements TournamentService {
                 tournament.addTd(tdId);
                 currentTournamentManager.getTournamentRepository().save(TournamentMapper.toDto(tournament));
             }
-            currentTournamentManager.getCurrentTournamentRepository().switchTd(tournament.getUuid(), tdId);
+            currentTournamentManager.updateBindings(bindings -> bindings.switchTd(tournament.getUuid(), tdId));
         });
     }
 
@@ -221,7 +234,7 @@ public class TournamentServiceImpl implements TournamentService {
         List<UUID> waiting = repository.getPlayersWithoutPair(tournament.getUuid());
         if (waiting.isEmpty()) {
             repository.addPlayerWithoutPair(playerId, tournament.getUuid());
-            currentTournamentManager.getCurrentTournamentRepository().switchPlayer(tournament.getUuid(), playerId);
+            currentTournamentManager.updateBindings(bindings -> bindings.switchPlayer(tournament.getUuid(), playerId));
             return;
         }
         UserDto first = currentTournamentManager.getUserRepository().getById(waiting.getFirst());
@@ -365,7 +378,7 @@ public class TournamentServiceImpl implements TournamentService {
             removedIds = List.of(playerId);
         }
         repository.removePlayersWithoutPair(tournament.getUuid(), removedIds);
-        currentTournamentManager.getCurrentTournamentRepository().clearPlayers(tournament.getUuid(), removedIds);
+        currentTournamentManager.updateBindings(bindings -> bindings.clearPlayers(tournament.getUuid(), removedIds));
         return currentTournamentManager.getUserRepository().filterByIds(removedIds);
     }
 
@@ -402,9 +415,10 @@ public class TournamentServiceImpl implements TournamentService {
             }
             UserMapper.fromDto(replacements.getFirst()).checkAvailableForTournament(tournament.getUuid());
             repository.changePlayer(tournament.getUuid(), playerId, replacementId);
-            CurrentTournamentRepository current = currentTournamentManager.getCurrentTournamentRepository();
-            current.clearPlayers(tournament.getUuid(), List.of(playerId));
-            current.switchPlayer(tournament.getUuid(), replacementId);
+            currentTournamentManager.updateBindings(bindings -> {
+                bindings.clearPlayers(tournament.getUuid(), List.of(playerId));
+                bindings.switchPlayer(tournament.getUuid(), replacementId);
+            });
             boardEntryManager.getWorkflow().afterPlayerReplaced(replacementId,
                     boardEntryManager.getBoardEntryRepository().findDraftsForPlayer(tournament.getUuid(), replacementId),
                     tournament.getCountType());
@@ -456,7 +470,7 @@ public class TournamentServiceImpl implements TournamentService {
     @Override
     public CurrentTournamentsDto getCurrentTournaments(UUID userId) {
         return transactionalManager.executeTransactional(() -> {
-            CurrentTournamentRepository current = currentTournamentManager.getCurrentTournamentRepository();
+            TournamentTarget current = currentTournamentManager.target();
             var cache = new HashMap<UUID, CurrentTournamentsDto.TournamentDetails>();
             CurrentTournamentsDto.TournamentDetails player = current.getTournamentIdByPlayer(userId).map(id -> currentDetails(id, cache)).orElse(null);
             CurrentTournamentsDto.TournamentDetails director = current.getTournamentIdByTd(userId).map(id -> currentDetails(id, cache)).orElse(null);
@@ -536,7 +550,7 @@ public class TournamentServiceImpl implements TournamentService {
                 return;
             }
             List<UUID> playersWithOutPair = repository.getPlayersWithoutPair(tournament.getUuid());
-            currentTournamentManager.getCurrentTournamentRepository().clearPlayers(tournament.getUuid(), playersWithOutPair);
+            currentTournamentManager.updateBindings(bindings -> bindings.clearPlayers(tournament.getUuid(), playersWithOutPair));
             for (UUID excludedPlayer : playersWithOutPair) {
                 transactionalManager.afterCommit(() -> confirmationSender.oddNumberOfPlayers(excludedPlayer, tournament.getName()));
             }
@@ -609,8 +623,21 @@ public class TournamentServiceImpl implements TournamentService {
 
     @Override
     public void addBoardToTournament(int boardId, UUID tdId) {
-        Tournament tournament = currentTournamentManager.getByTd(tdId);
-        boardRepository.addBoardToTournament(boardId, tournament.getUuid());
+        transactionalManager.executeTransactional(() -> {
+            Tournament tournament = lockTournament(currentTournamentManager.getByTd(tdId));
+            tournament.checkDirector(tdId);
+            UUID id = tournament.getUuid();
+            BoardDto board = boardRepository.getById(boardId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Сдача с ID " + boardId + " не найдена."));
+            if (boardRepository.findIdByTournament(id, board.number()).isPresent()) {
+                log.info("tournament_board_duplicate actor_id={} tournament_id={} board_id={} number={}",
+                        tdId, id, boardId, board.number());
+                throw new DomainConflictException("Сдача № " + board.number() + " уже есть в турнире.");
+            }
+            boardRepository.addBoardToTournament(boardId, id);
+            transactionalManager.afterCommit(() -> log.info("tournament_board_added actor_id={} tournament_id={} board_id={} number={}",
+                    tdId, id, boardId, board.number()));
+        });
     }
 
     @Override
@@ -659,8 +686,7 @@ public class TournamentServiceImpl implements TournamentService {
     }
 
     private void activatePair(UUID tournamentId, UserDto firstPlayer, UserDto secondPlayer) {
-        CurrentTournamentRepository current = currentTournamentManager.getCurrentTournamentRepository();
-        List.of(firstPlayer, secondPlayer).stream().map(UserDto::id).sorted()
-                .forEach(playerId -> current.switchPlayer(tournamentId, playerId));
+        currentTournamentManager.updateBindings(bindings -> List.of(firstPlayer, secondPlayer).stream()
+                .map(UserDto::id).sorted().forEach(playerId -> bindings.switchPlayer(tournamentId, playerId)));
     }
 }

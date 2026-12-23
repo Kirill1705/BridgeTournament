@@ -5,12 +5,11 @@ import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
-import thor.bridge_tournament.core.port.output.repository.CurrentTournamentRepository;
 
 import java.util.UUID;
 import java.util.function.Supplier;
 
-/** Keeps operations which use the bot's current tournament scoped to the requested tournament. */
+/** Enforces tournament membership for both explicit IDs and the bot's current selection. */
 public final class TournamentOperationsAccess {
     private final CurrentTournamentManager current;
     private final TransactionalManager transactions;
@@ -18,6 +17,19 @@ public final class TournamentOperationsAccess {
     public TournamentOperationsAccess(CurrentTournamentManager current, TransactionalManager transactions) {
         this.current = current;
         this.transactions = transactions;
+    }
+
+    public <T> T asDirector(UUID actor, UUID tournamentId, boolean forUpdate, Supplier<T> action) {
+        return current.inDirectorTournament(actor, tournamentId, () -> {
+            if (forUpdate) {
+                return transactions.executeTransactional(() -> {
+                    lock(actor, tournamentId, Role.DIRECTOR);
+                    return action.get();
+                });
+            }
+            require(actor, tournamentId, Role.DIRECTOR);
+            return action.get();
+        });
     }
 
     public Tournament require(UUID actor, UUID tournamentId, Role role) {
@@ -28,31 +40,30 @@ public final class TournamentOperationsAccess {
     /** The caller holds a transaction until it has applied the operation. */
     public Tournament lock(UUID actor, UUID tournamentId, Role role) {
         Tournament tournament = TournamentMapper.fromDto(current.getTournamentRepository().getByIdForUpdate(tournamentId));
-        current.getCurrentTournamentRepository().lockSelection(actor);
+        current.lockSelection(actor);
         return checked(actor, tournamentId, role, tournament);
     }
 
     public <T> T readSelected(UUID actor, UUID tournamentId, Role role, Supplier<T> read) {
         return transactions.executeTransactional(() -> {
-            current.getCurrentTournamentRepository().lockSelection(actor);
+            current.lockSelection(actor);
             require(actor, tournamentId, role);
             return read.get();
         });
     }
 
     public boolean directs(UUID actor, UUID tournamentId) {
-        return current.getCurrentTournamentRepository().getTournamentIdByTd(actor).filter(tournamentId::equals).isPresent()
+        return current.target().getTournamentIdByTd(actor).filter(tournamentId::equals).isPresent()
                 && current.getTournamentRepository().getById(tournamentId).tds().contains(actor);
     }
 
     public boolean plays(UUID actor, UUID tournamentId) {
-        return current.getCurrentTournamentRepository().getTournamentIdByPlayer(actor).filter(tournamentId::equals).isPresent()
+        return current.target().getTournamentIdByPlayer(actor).filter(tournamentId::equals).isPresent()
                 && current.getTournamentRepository().getAllPlayerIds(tournamentId).contains(actor);
     }
 
     private Tournament checked(UUID actor, UUID id, Role role, Tournament tournament) {
-        CurrentTournamentRepository selected = current.getCurrentTournamentRepository();
-        boolean director = role != Role.PLAYER && selected.getTournamentIdByTd(actor).filter(id::equals).isPresent()
+        boolean director = role != Role.PLAYER && current.target().getTournamentIdByTd(actor).filter(id::equals).isPresent()
                 && tournament.getTds().contains(actor);
         boolean player = role != Role.DIRECTOR && plays(actor, id);
         if (!director && !player) {

@@ -3,3 +3,5 @@ databaseChangeLog:
       file: db/changelog/master.yaml
   - include:
       file: db/changelog/web/001-web-login.sql
+  - include:
+      file: db/changelog/web/002-director-updates.sql

@@ -1,12 +1,12 @@
 package thor.bridge_tournament.core.port.output.repository;
 
-import java.util.Optional;
+import thor.bridge_tournament.core.port.output.TournamentTarget;
+
 import java.util.UUID;
 import java.util.List;
 
-public interface CurrentTournamentRepository {
-    Optional<UUID> getTournamentIdByTd(UUID tdId);
-    Optional<UUID> getTournamentIdByPlayer(UUID playerId);
+/** Persistent selection used by the bot and its local API. */
+public interface CurrentTournamentRepository extends TournamentTarget {
     void lockSelection(UUID userId);
     void switchTd(UUID tournamentId, UUID tdId);
     void switchPlayer(UUID tournamentId, UUID playerId);

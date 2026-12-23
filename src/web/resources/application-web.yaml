@@ -22,8 +22,6 @@ telegrambots:
   enabled: ${WEB_TELEGRAM_ENABLED:false}
 
 bridge:
-  double-dummy:
-    disabled: true
   web:
     password-min-length: ${WEB_PASSWORD_MIN_LENGTH:7}
     requests-per-minute: ${WEB_REQUESTS_PER_MINUTE:12}

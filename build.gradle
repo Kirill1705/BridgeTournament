@@ -56,6 +56,15 @@ dependencies {
 
 sourceSets {
     web {
+        // Share the tournament REST adapters, leaving HTTP Basic, admin and player accounts out of the website.
+        java.srcDir 'src/localApi/java'
+        java.include '**/web/**'
+        ['ApiErrors', 'ApiModels', 'ApiPaths', 'ApiWebConfig', 'BoardOperations', 'DirectorTournamentController',
+         'LocalApiApplication', 'LocalBoardResultSender', 'MinimaxJobs', 'MovementController', 'ScheduleController',
+         'TeamController', 'TournamentBoardController', 'TournamentQueryController', 'TournamentResultsController',
+         'TournamentSettingsController', 'UserController', 'security/ActorId'].each { name ->
+            java.include "**/localapi/${name}.java"
+        }
         compileClasspath += sourceSets.main.output
         runtimeClasspath += sourceSets.main.output
     }
@@ -106,6 +115,8 @@ configurations {
 
 dependencies {
     webImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    webImplementation 'org.springframework:spring-websocket'
+    webImplementation 'org.postgresql:postgresql'
     webImplementation 'org.springframework.boot:spring-boot-starter-security'
     webImplementation 'org.springframework.boot:spring-boot-starter-validation'
     localApiImplementation 'org.springframework.boot:spring-boot-starter-webmvc'

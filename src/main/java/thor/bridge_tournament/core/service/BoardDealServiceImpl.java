@@ -37,7 +37,6 @@ import thor.bridge_tournament.core.port.output.BoardAnalysisCalculator;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository;
 import thor.bridge_tournament.core.port.output.repository.BoardRepository.TournamentBoardDetails;
-import thor.bridge_tournament.core.port.output.repository.CurrentTournamentRepository;
 import thor.bridge_tournament.core.service.access.OperationLogContext;
 
 import java.util.HashMap;
@@ -249,9 +248,8 @@ public class BoardDealServiceImpl implements BoardDealService {
                     .map(current.getTournamentRepository()::getByIdForUpdate).map(TournamentMapper::fromDto).toList();
             Tournament tournament = tournaments.stream().filter(candidate -> tournamentId.equals(candidate.getUuid())).findFirst().orElseThrow();
             tournament.checkDirector(directorId);
-            CurrentTournamentRepository selections = current.getCurrentTournamentRepository();
-            selections.lockSelection(directorId);
-            UUID selectedId = selections.getTournamentIdByTd(directorId).orElse(null);
+            current.lockSelection(directorId);
+            UUID selectedId = current.target().getTournamentIdByTd(directorId).orElse(null);
             if (!tournamentId.equals(selectedId)) throw new TournamentSelectionChangedException(tournamentId, selectedId);
             checkDealClearAllowed(tournaments);
 

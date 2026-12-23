@@ -13,6 +13,8 @@ import java.util.Set;
 import java.util.UUID;
 
 public interface TournamentService {
+    UUID createUnboundTournament(UUID ownerId, String countType, String name);
+
     default void createTournament(UUID ownerId, String countType, String name) {
         createTournament(ownerId, null, countType, name, null, false);
     }

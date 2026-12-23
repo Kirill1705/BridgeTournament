@@ -207,10 +207,7 @@ public class WebAccounts {
         return secret;
     }
 
-    public Profile resume(String token) {
-        if (token == null) return null;
-        return jdbc.query("""
-                UPDATE web_sessions s SET last_seen_at = now() FROM users u
+    private static final String VALID_SESSION = """
                 WHERE s.user_id = u.id AND s.token_hash = ? AND NOT u.removed
                   AND s.last_seen_at > now() - ? * interval '1 second'
                   AND ((s.telegram_id IS NULL AND EXISTS (
@@ -218,6 +215,28 @@ public class WebAccounts {
                     OR EXISTS (
                       SELECT 1 FROM external_accounts ea WHERE ea.user_id = u.id AND ea.provider = 'TELEGRAM'
                       AND ea.external_id = s.telegram_id::text))
+                """;
+
+    public UUID authenticatedUser(String token) {
+        if (token == null) return null;
+        return jdbc.queryForList("SELECT u.id FROM web_sessions s, users u " + VALID_SESSION,
+                UUID.class, WebSecrets.hash(token), SESSION_LIFETIME.toSeconds()).stream().findFirst().orElse(null);
+    }
+
+    public boolean canWatch(byte[] sessionHash, UUID actor, UUID tournamentId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM web_sessions s, users u
+                """ + VALID_SESSION + """
+                    AND u.id = ?
+                    AND (?::uuid IS NULL OR EXISTS (
+                        SELECT 1 FROM tournament_tds td JOIN tournaments t ON t.id = td.tournament_id
+                        WHERE td.td_id = u.id AND t.id = ? AND NOT t.removed)))
+                """, Boolean.class, sessionHash, SESSION_LIFETIME.toSeconds(), actor, tournamentId, tournamentId));
+    }
+
+    public Profile resume(String token) {
+        if (token == null) return null;
+        return jdbc.query("UPDATE web_sessions s SET last_seen_at = now() FROM users u " + VALID_SESSION + """
                 RETURNING u.id, u.name, u.surname, u.sport_category::float8 AS sport_category, s.telegram_id,
                 """ + METHODS, (row, index) -> new Profile(row.getObject("id", UUID.class), row.getString("name"),
                         row.getString("surname"), row.getObject("sport_category", Double.class),

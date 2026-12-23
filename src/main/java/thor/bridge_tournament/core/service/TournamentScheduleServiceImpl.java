@@ -74,8 +74,8 @@ public class TournamentScheduleServiceImpl implements TournamentScheduleService 
 
     @Override
     public MeetingSelection meetingSelection(UUID userId, UUID tournamentId) {
-        UUID selectedId = tournamentId == null ? current.getCurrentTournamentRepository().getTournamentIdByPlayer(userId)
-                .or(() -> current.getCurrentTournamentRepository().getTournamentIdByTd(userId))
+        UUID selectedId = tournamentId == null ? current.target().getTournamentIdByPlayer(userId)
+                .or(() -> current.target().getTournamentIdByTd(userId))
                 .orElseThrow(() -> new TournamentNotFoundException(userId)) : tournamentId;
         Tournament tournament = current.getSelected(userId, selectedId, false);
         return new MeetingSelection(selectedId, readSchedule(tournament).knownPairs());
@@ -496,7 +496,7 @@ public class TournamentScheduleServiceImpl implements TournamentScheduleService 
     }
 
     private Tournament directorTournament(UUID directorId, UUID tournamentId, boolean lock) {
-        UUID selected = current.getCurrentTournamentRepository().getTournamentIdByTd(directorId).orElse(null);
+        UUID selected = current.target().getTournamentIdByTd(directorId).orElse(null);
         if (!tournamentId.equals(selected)) throw new TournamentSelectionChangedException(tournamentId, selected);
         Tournament tournament = TournamentMapper.fromDto(lock ? current.getTournamentRepository().getByIdForUpdate(tournamentId)
                 : current.getTournamentRepository().getById(tournamentId));
