@@ -15,7 +15,7 @@ build/*
 !build/libs/
 build/libs/*
 !build/libs/app.jar
-!build/libs/app-mcp.jar
+!build/libs/app-vps.jar
 !third-party/
 third-party/*
 !third-party/dds/

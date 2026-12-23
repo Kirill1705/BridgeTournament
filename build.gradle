@@ -88,6 +88,9 @@ sourceSets {
         compileClasspath += sourceSets.main.output + sourceSets.mcp.output
         runtimeClasspath += sourceSets.main.output + sourceSets.mcp.output
     }
+    vps {
+        runtimeClasspath += sourceSets.main.output + sourceSets.mcp.output + sourceSets.web.output
+    }
     integrationTest {
         java.srcDir file('src/integrationTest/java')
         resources.srcDir file('src/integrationTest/resources')
@@ -109,6 +112,8 @@ configurations {
     mcpRuntimeOnly.extendsFrom runtimeOnly
     mcpTestImplementation.extendsFrom mcpImplementation, testImplementation
     mcpTestRuntimeOnly.extendsFrom mcpRuntimeOnly, testRuntimeOnly
+    vpsImplementation.extendsFrom mcpImplementation, webImplementation
+    vpsRuntimeOnly.extendsFrom mcpRuntimeOnly, webRuntimeOnly
     integrationTestImplementation.extendsFrom testImplementation
     integrationTestRuntimeOnly.extendsFrom testRuntimeOnly
 }
@@ -145,7 +150,7 @@ tasks.register('buildFrontend', Exec) {
 
 tasks.register('bootRunWeb', JavaExec) {
     group = 'application'
-    description = 'Builds the React client and serves it with password and Telegram sign-in on localhost.'
+    description = 'Builds the React client and serves it with password and Telegram sign-in.'
     dependsOn tasks.named('buildFrontend')
     classpath = sourceSets.web.runtimeClasspath
     javaLauncher = javaToolchains.launcherFor(java.toolchain)
@@ -188,11 +193,21 @@ tasks.register('bootRunMcp', JavaExec) {
 
 tasks.register('bootMcpJar', org.springframework.boot.gradle.tasks.bundling.BootJar) {
     group = 'build'
-    description = 'Packages Telegram and MCP for the VPS release.'
+    description = 'Packages Telegram and MCP.'
     archiveFileName = 'app-mcp.jar'
     destinationDirectory = layout.buildDirectory.dir('libs')
     classpath = sourceSets.mcp.runtimeClasspath
     mainClass = 'thor.bridge_tournament.mcp.McpApplication'
+    targetJavaVersion = JavaVersion.toVersion(java.toolchain.languageVersion.get().asInt())
+}
+
+tasks.register('bootVpsJar', org.springframework.boot.gradle.tasks.bundling.BootJar) {
+    group = 'build'
+    description = 'Packages Telegram, MCP and the website backend. React is deployed separately.'
+    archiveFileName = 'app-vps.jar'
+    destinationDirectory = layout.buildDirectory.dir('libs')
+    classpath = sourceSets.vps.runtimeClasspath
+    mainClass = 'thor.bridge_tournament.BridgeTournamentApplication'
     targetJavaVersion = JavaVersion.toVersion(java.toolchain.languageVersion.get().asInt())
 }
 

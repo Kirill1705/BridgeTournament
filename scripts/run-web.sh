@@ -9,6 +9,11 @@ if [[ -f .env.web ]]; then
 fi
 set +a
 
+if [[ "${1:-}" == --lan ]]; then
+    shift
+    export WEB_BIND_ADDRESS="${WEB_BIND_ADDRESS:-0.0.0.0}"
+fi
+
 if [[ -n "${TELEGRAM_BOT_TOKEN:-}" && "$TELEGRAM_BOT_TOKEN" != replace_with_* ]]; then
     export WEB_TELEGRAM_ENABLED="${WEB_TELEGRAM_ENABLED:-true}"
 fi
@@ -29,5 +34,16 @@ if [[ "$HAND_RECOGNITION_URL" == "$local_recognition_url" || "$HAND_RECOGNITION_
     fi
 fi
 
-echo "Когда Spring Boot запустится, откройте http://127.0.0.1:${WEB_PORT:-8083}/"
+address="${WEB_BIND_ADDRESS:-127.0.0.1}"
+port="${WEB_PORT:-8083}"
+if [[ "$address" == 0.0.0.0 ]]; then
+    echo "Сайт слушает все IPv4-интерфейсы. Используйте только доверенную сеть."
+    echo "На этом компьютере после запуска откройте http://127.0.0.1:$port/"
+    if command -v ip >/dev/null; then
+        ip -o -4 address show up scope global | awk -v port="$port" '
+            $2 ~ /^(wl|en|eth)/ { split($4, addr, "/"); printf "В локальной сети (%s) http://%s:%s/\n", $2, addr[1], port }'
+    fi
+else
+    echo "Когда Spring Boot запустится, откройте http://$address:$port/"
+fi
 exec ./gradlew bootRunWeb "$@"

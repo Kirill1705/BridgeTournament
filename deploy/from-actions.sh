@@ -10,7 +10,7 @@ umask 077
 [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
 [[ "$VPS_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
 [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
-[[ -s image.tar.gz ]]
+mode=${1:?Pass plan, full or frontend}
 public_ip=$(python3 - "$VPS_HOST" <<'PY'
 import ipaddress
 import socket
@@ -31,14 +31,45 @@ options=(-4 -i "$temporary/key" -o "UserKnownHostsFile=$temporary/known_hosts"
   -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15
   -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
 target="$VPS_USER@$VPS_HOST"
-release="/opt/bridge-tournament/releases/$GITHUB_SHA"
+root=/opt/bridge-tournament
+release="$root/releases/$GITHUB_SHA"
+# Compare the inputs of both runtime images and the deployed configuration with
+# the last successful release, even if a push was skipped or failed.
+backend_id=$({
+  printf '%s\n' "$public_ip"
+  git ls-tree -r -z "$GITHUB_SHA" -- .dockerignore build.gradle settings.gradle gradle gradlew \
+    src/main src/mcp/java src/mcp/resources src/web/java src/web/resources src/localApi/java src/vps \
+    deploy third-party scripts/card-recognition models
+} | sha256sum | cut -d' ' -f1)
+
+if [[ "$mode" == plan ]]; then
+  active=$(ssh "${options[@]}" "$target" "if test -s '$root/current/backend.id'; then cat '$root/current/backend.id'; fi")
+  mode=full
+  if [[ "$backend_id" == "$active" ]]; then mode=frontend; fi
+  echo "Deployment plan: $mode (backend $backend_id)"
+  echo "mode=$mode" >> "${GITHUB_OUTPUT:?Set GITHUB_OUTPUT}"
+  exit 0
+fi
+
+[[ -s frontend.tar.gz ]]
+files=(frontend.tar.gz deploy/deploy.sh deploy/publish-frontend.sh)
+if [[ "$mode" == full ]]; then
+  [[ -s image.tar.gz ]]
+  files+=(image.tar.gz deploy/docker-compose.yml deploy/mcp-certbot.py deploy/telegram-profiles.json deploy/sync-telegram-profile.py)
+elif [[ "$mode" != frontend ]]; then
+  exit 1
+fi
 
 ssh "${options[@]}" "$target" "mkdir -p '$release'"
 # Explicit allowlist: no source tree, local .env files, caches or database dumps.
-scp "${options[@]}" image.tar.gz deploy/docker-compose.yml deploy/deploy.sh \
-  deploy/mcp-certbot.py deploy/telegram-profiles.json deploy/sync-telegram-profile.py "$target:$release/"
-ssh "${options[@]}" "$target" "bash '$release/deploy.sh' '$GITHUB_SHA' '$public_ip'"
+scp "${options[@]}" "${files[@]}" "$target:$release/"
+ssh "${options[@]}" "$target" "bash '$release/deploy.sh' '$GITHUB_SHA' '$public_ip' '$mode' '$backend_id'"
 
+tar -xOf frontend.tar.gz index.html > "$temporary/index.html"
+curl --noproxy '*' --silent --show-error --fail --connect-timeout 5 --max-time 15 --retry 2 \
+  "https://$public_ip/" --output "$temporary/live.html"
+cmp "$temporary/index.html" "$temporary/live.html"
+echo 'Public website HTTPS verified.'
 curl --noproxy '*' --silent --show-error --fail --connect-timeout 5 --max-time 15 --retry 2 \
   "https://$public_ip/.well-known/oauth-protected-resource" |
   python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin)["resource"] == f"https://{sys.argv[1]}/mcp" else "Unexpected MCP resource URL")' "$public_ip"

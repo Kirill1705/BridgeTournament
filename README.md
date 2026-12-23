@@ -38,7 +38,9 @@ docker compose --env-file .env -p bridgetournament-dev up -d --build
 иначе long polling получает ошибку 409.
 
 Для сайта выберите **BridgeTournament Web** в IDEA или запустите
-`bash scripts/run-web.sh`. Нужны также Node.js и npm. Откройте [локальную страницу входа](http://127.0.0.1:8083/).
+`bash scripts/run-web.sh --lan`. Нужны Node.js 22.12+ и npm. На компьютере откройте
+[локальную страницу входа](http://127.0.0.1:8083/), на телефоне в той же сети — адрес из консоли.
+Для доступа только с этого компьютера запустите `bash scripts/run-web.sh`.
 [Кабинет судьи, вход по паролю и через Telegram, настройки сайта и пересборка React](src/web/README.md).
 
 Для локальной работы по HTTP есть отдельный запуск `./gradlew bootRunLocalApi`.
@@ -138,11 +140,20 @@ sudo bash scripts/vpn-guard/install-system.sh kirill
 
 ## Продакшен и релизы
 
-После push/merge в `main` GitHub Actions выполняет `check` на Java 25, включая
-тесты MCP, и собирает два Docker-образа с одним тегом коммита. Бот с MCP и
-распознаватель доставляются по SSH в одном архиве и запускаются на VPS через Compose.
-PR проходит проверки и сборку без деплоя. Повторная доставка текущего `main`:
-Actions → Build and deploy → Run workflow либо `./start.sh`.
+После push/merge в `main` GitHub Actions запускает `check webTest` на Java 25 и Node.js 22.
+Сайт открывается по адресу `https://VPS_IP/`. Один процесс Spring Boot обслуживает
+React, REST, WebSocket, Telegram и MCP. Сборка React лежит вне Docker-образа.
+
+| Когда | Что делает CD |
+| --- | --- |
+| Первый деплой, изменение сервера, модели или конфигурации деплоя | Собирает `bootVpsJar`, проверяет HTTPS в Docker, доставляет оба образа и React. При замене приложения возможен короткий перерыв. |
+| Бэкенд совпадает с запущенной версией, например после изменений только в `frontend/` | Отправляет сборку React и скрипты публикации. Контейнеры продолжают работать, база не мигрирует. |
+| PR | Проверяет оба образа и сайт без доступа к VPS. |
+| Ручной запуск через Actions → Build and deploy → Run workflow или `./start.sh` | Повторяет полный деплой текущего `main`, например после изменения серверного `.env`. |
+
+Для выбора режима `deploy/from-actions.sh` сравнивает хеш входных файлов сервера
+и публичного IP с `current/backend.id` на VPS. Это учитывает и пропущенные релизы.
+Под блокировкой деплоя скрипт ещё раз проверяет совместимость перед обновлением сайта.
 Незакоммиченные локальные изменения в такой запуск не входят.
 
 Для релиза из текущей ветки нужны Git и авторизованный GitHub CLI:
@@ -172,19 +183,28 @@ git add <файлы-релиза>
 | `VPS_SSH_KEY` | Отдельный приватный Ed25519-ключ деплоя |
 | `VPS_SSH_KNOWN_HOSTS` | Проверенный ключ SSH-сервера |
 
-На сервер передаются `image.tar.gz`, `docker-compose.yml`, `deploy.sh`,
-`mcp-certbot.py`, `telegram-profiles.json` и `sync-telegram-profile.py`.
-Образ бота содержит JRE, `app-mcp.jar` под именем `app.jar` и нативную DDS. Образ распознавателя содержит Python,
+На VPS нужны Docker Compose, Bash, Python 3, curl, tar и flock. Для публикации сайта
+передаются `frontend.tar.gz`, `deploy.sh` и `publish-frontend.sh`. В полном релизе
+также передаются `image.tar.gz`, `docker-compose.yml`, `mcp-certbot.py`,
+`telegram-profiles.json` и `sync-telegram-profile.py`.
+Образ приложения содержит JRE, `app-vps.jar` под именем `app.jar` и нативную DDS. Образ распознавателя содержит Python,
 ONNX Runtime и обученные веса `models/hand.onnx`, которые проверяются по SHA-256 при сборке.
 Telegram использует исходящий HTTPS long polling. MCP работает в том же процессе и
 доступен по HTTPS на публичном порту `443`. При первом деплое Certbot получает
 сертификат на IPv4 из `VPS_HOST` через входящий порт `80`. Состояние Certbot и
 TLS-файлы хранятся в отдельных постоянных томах. Certbot проверяет необходимость
 продления каждые 12 часов. Tomcat перечитывает обновлённый сертификат при его замене.
-Внешняя проверка в Actions обращается к публичным метаданным MCP с проверкой
-сертификата. [Подключение MCP](src/mcp/README.md#доступ-к-vps-без-домена)
+Actions сверяет публичную главную страницу с артефактом и проверяет метаданные MCP
+по HTTPS. [Подключение MCP](src/mcp/README.md#доступ-к-vps-без-домена)
 
-По умолчанию в профиле `vps` используются 3 соединения Hikari, heap 80 МБ,
+Каталог `/opt/bridge-tournament/frontend` подключён к контейнеру по пути
+`/app/frontend/dist` только для чтения. Скрипт сначала размещает файлы с хешами
+в именах, проверяет их и API через HTTPS, затем атомарно заменяет `index.html`.
+При ошибке проверки страниц на VPS скрипт возвращает прежний HTML и значок.
+Старые файлы в `assets` удаляются при публикации спустя 30 дней с последней поставки.
+`current` указывает на релиз бэкенда, `frontend.revision` хранит версию сайта.
+
+Для приложения Compose задаёт 4 соединения Hikari (одно занято `LISTEN`), heap 80 МБ,
 Serial GC и до 32 МБ кэша DDS. Лимит `app` составляет 320 МБ RAM и 384 МБ
 со swap, у PostgreSQL это 128 и 192 МБ соответственно. Распознавателю выделено
 640 МБ RAM (`HAND_RECOGNITION_MEM_LIMIT`). Шаблон настроек VPS — `deploy/.env.example`.
@@ -192,7 +212,7 @@ Serial GC и до 32 МБ кэша DDS. Лимит `app` составляет 32
 Для VPS с 4 ГиБ RAM и 2 vCPU там приведён пример с дедлайном 30 секунд,
 heap 384 МиБ и лимитом кэша DDS 128 МБ. Параметры JVM задаёт `JDK_JAVA_OPTIONS`.
 Ротация сохраняет до трёх файлов логов по 10 МБ.
-Перед деплоем создаётся `pg_dump`, хранятся последние семь копий.
+Перед обновлением бэкенда создаётся `pg_dump`, хранятся последние семь копий.
 Если бот или распознаватель не прошли проверку готовности, возвращается предыдущий
 релиз. **БД автоматически не откатывается**. Хранятся образы обоих сервисов для
 текущего и предыдущего релизов.
@@ -697,14 +717,15 @@ IMP меняют знак, MP равны `100 − MP для NS`. Внутри HT
 ./gradlew check            # Основные проверки без веб-модуля, нужен работающий Docker
 ./gradlew clean build      # Проверки и сборка JAR
 ./gradlew bootJar          # Обычный build/libs/app.jar
-./gradlew bootMcpJar       # Релизный build/libs/app-mcp.jar
+./gradlew bootMcpJar       # Бот и MCP без сайта
+./gradlew bootVpsJar       # Бот, MCP и веб-бэкенд в build/libs/app-vps.jar
 python3 -m unittest discover -s scripts/vpn-guard -p 'test_*.py'
 ```
 
 Интеграционные тесты используют отдельную PostgreSQL через Testcontainers,
 без `.env` и Telegram-токена. Обычный запуск проверяется без сервлетного контейнера,
 а сквозные тесты REST и MCP поднимают HTTP-сервер. Релизная сборка в Actions выполняет
-`check bootMcpJar`.
+`check webTest` и при полном деплое `bootVpsJar`.
 PostgreSQL: 16 в Compose, 15 в интеграционных тестах.
 
 Репозитории возвращают DTO после полной загрузки связей. `EAGER` сам по себе

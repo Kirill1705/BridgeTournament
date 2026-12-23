@@ -1,6 +1,6 @@
 server:
   port: ${WEB_PORT:8083}
-  address: 127.0.0.1
+  address: ${WEB_BIND_ADDRESS:127.0.0.1}
 
 spring:
   autoconfigure:

@@ -94,8 +94,13 @@ services:
       certbot:
         condition: service_healthy
     environment:
-      SPRING_PROFILES_ACTIVE: vps,mcp,mcp-https
+      SPRING_PROFILES_ACTIVE: vps,web,mcp,mcp-https
       SPRING_MAIN_WEB_APPLICATION_TYPE: servlet
+      SPRING_LIQUIBASE_CHANGE_LOG: classpath:db/changelog/vps.yaml
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
+      WEB_TELEGRAM_ENABLED: "true"
+      WEB_PASSWORD_MIN_LENGTH: "${WEB_PASSWORD_MIN_LENGTH:-7}"
+      WEB_REQUESTS_PER_MINUTE: "${WEB_REQUESTS_PER_MINUTE:-12}"
       MCP_BIND_ADDRESS: 0.0.0.0
       MCP_PORT: "8443"
       MCP_PUBLIC_IP: "${MCP_PUBLIC_IP}"
@@ -123,6 +128,7 @@ services:
     volumes:
       - hand-photo-archive:/var/lib/bridge/hand-photos
       - mcp_tls:/run/bridge-tls:ro
+      - ${BRIDGE_FRONTEND_DIR:-/opt/bridge-tournament/frontend}:/app/frontend/dist:ro
     healthcheck:
       test:
         - CMD

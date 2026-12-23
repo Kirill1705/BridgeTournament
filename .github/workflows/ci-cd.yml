@@ -15,7 +15,25 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      mode: ${{ steps.plan.outputs.mode || 'full' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Compare backend inputs with the active VPS release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: plan
+        env: &vps
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+        run: bash deploy/from-actions.sh plan
+
   build:
+    needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -25,9 +43,17 @@ jobs:
           distribution: temurin
           java-version: '25'
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
-      - name: Run tests and build the Telegram and MCP release JAR
-        run: ./gradlew --no-daemon check bootMcpJar
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Run tests and build the website
+        run: |
+          ./gradlew --no-daemon check webTest ${{ needs.plan.outputs.mode == 'full' && 'bootVpsJar' || '' }}
+          tar -czf frontend.tar.gz -C frontend/dist index.html favicon.svg assets
       - name: Build runtime images
+        if: needs.plan.outputs.mode == 'full'
         run: |
           docker build --file deploy/Dockerfile --tag "bridge-tournament:$GITHUB_SHA" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
@@ -37,7 +63,11 @@ jobs:
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.version=$GITHUB_SHA" .
+      - name: Verify the website and MCP on one HTTPS port
+        if: needs.plan.outputs.mode == 'full'
+        run: bash deploy/test-release.sh "bridge-tournament:$GITHUB_SHA"
       - name: Verify the recognition image loads the bundled model and returns diagnostics
+        if: needs.plan.outputs.mode == 'full'
         run: |
           docker run --rm -i --network none --entrypoint python "bridge-hand-recognition:$GITHUB_SHA" - <<'PY'
           from io import BytesIO
@@ -58,19 +88,21 @@ jobs:
           assert isinstance(diagnostics["detections"], list)
           PY
       - name: Export release images
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.plan.outputs.mode == 'full'
         run: docker image save "bridge-tournament:$GITHUB_SHA" "bridge-hand-recognition:$GITHUB_SHA" | gzip > image.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
-          name: bridge-image-${{ github.sha }}
-          path: image.tar.gz
+          name: bridge-release-${{ github.sha }}
+          path: |
+            frontend.tar.gz
+            image.tar.gz
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
 
   deploy:
-    needs: build
+    needs: [plan, build]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -78,11 +110,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: bridge-image-${{ github.sha }}
-      - name: Send release images and deploy
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
-        run: bash deploy/from-actions.sh
+          name: bridge-release-${{ github.sha }}
+      - name: Deploy and verify the public HTTPS endpoints
+        env: *vps
+        run: bash deploy/from-actions.sh "${{ needs.plan.outputs.mode }}"
