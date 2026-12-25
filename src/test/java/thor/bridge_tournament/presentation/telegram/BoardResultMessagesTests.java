@@ -21,7 +21,9 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
+import thor.bridge_tournament.core.port.dto.board.DealDto;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
+import thor.bridge_tournament.infrastructure.dds.DdsJavaSolver;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TeamBoardProtocolDto;
 import thor.bridge_tournament.presentation.html.HtmlProtocolCreator;
@@ -68,6 +70,32 @@ public class BoardResultMessagesTests {
             assertTrue(document.getDocument().getNewMediaFile().exists(), "Upload must finish before deleting the file");
             return null;
         });
+    }
+
+    @Test
+    public void uploadedHtmlShowsContractResultsOnlyAboveOpeningLeadersCardsWhenEnabled() throws Exception {
+        var deal = new DealDto(Map.of("N", "AQ95.Q852.KQ4.Q4", "E", "KT4.J3.T9653.A97",
+                "S", "876.AKT97.AJ8.J5", "W", "J32.64.72.KT8632"));
+        var entry = new BoardEntryDto(entryId, new BoardDto(1, 1, "N", "-", deal), null, null,
+                result.entry().writer(), "3NT", "N", "s10", 0, 400);
+        var saved = new PairBoardResult(entryId, "IMP", 400, 6d, Map.of(entry, 6d), entry);
+        var html = new BoardResultMessages(new HtmlProtocolCreator());
+        List<Document> documents = new ArrayList<>();
+        doAnswer(call -> {
+            SendDocument file = call.getArgument(0);
+            documents.add(Jsoup.parse(file.getDocument().getNewMediaFile(), StandardCharsets.UTF_8.name()));
+            return null;
+        }).when(client).execute(any(SendDocument.class));
+        html.sendProtocol(client, chatId, saved, entry.writer().id());
+        html.sendProtocol(client, chatId, saved.withOpeningLeads(new DdsJavaSolver("").openingLeads(entry)), entry.writer().id());
+        assertTrue(documents.getFirst().select(".lead-card, .lead-title").isEmpty());
+        Document document = documents.getLast();
+        assertEquals(13, document.select(".lead-card").size());
+        assertEquals(13, document.select(".hand-e .lead-card").size());
+        assertEquals("+1", document.select("[data-card=sT] .over").text());
+        assertEquals("10", document.selectFirst("[data-card=sT]").ownText());
+        assertEquals("=", document.select("[data-card=dT] .exact").text());
+        assertEquals("-2", document.select("[data-card=cA] .down").text());
     }
 
     @Test

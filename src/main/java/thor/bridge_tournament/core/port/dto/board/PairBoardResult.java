@@ -7,10 +7,10 @@ import thor.bridge_tournament.core.port.dto.tournament_result.TeamBoardProtocolD
 
 public record PairBoardResult(UUID entryId, String countType, int points, double duplicatePoints,
                               Map<BoardEntryDto, Double> protocol, BoardEntryDto entry, String warning,
-                              TeamBoardProtocolDto teamProtocol) {
+                              TeamBoardProtocolDto teamProtocol, OpeningLeadsDto openingLeads) {
     public PairBoardResult(UUID entryId, String countType, int points, double duplicatePoints,
                            Map<BoardEntryDto, Double> protocol, BoardEntryDto entry, String warning) {
-        this(entryId, countType, points, duplicatePoints, protocol, entry, warning, null);
+        this(entryId, countType, points, duplicatePoints, protocol, entry, warning, null, null);
     }
 
     public PairBoardResult(UUID entryId, String countType, int points, double duplicatePoints,
@@ -31,6 +31,10 @@ public record PairBoardResult(UUID entryId, String countType, int points, double
     }
 
     public PairBoardResult withTeamProtocol(TeamBoardProtocolDto team) {
-        return new PairBoardResult(entryId, countType, points, duplicatePoints, protocol, entry, warning, team);
+        return new PairBoardResult(entryId, countType, points, duplicatePoints, protocol, entry, warning, team, openingLeads);
+    }
+
+    public PairBoardResult withOpeningLeads(OpeningLeadsDto leads) {
+        return new PairBoardResult(entryId, countType, points, duplicatePoints, protocol, entry, warning, teamProtocol, leads);
     }
 }

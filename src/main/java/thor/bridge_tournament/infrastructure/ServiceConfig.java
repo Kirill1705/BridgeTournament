@@ -47,8 +47,9 @@ public class ServiceConfig {
     @Bean
     public BoardEntryWorkflow boardEntryWorkflow(UserSettingsRepository settings,
                                                 UserSettingsRegistry registry, @Lazy BoardResultSender sender,
-                                                TransactionalManager transactions, TournamentTeamService teams) {
-        return new BoardEntryWorkflow(settings, registry, sender, transactions, teams);
+                                                TransactionalManager transactions, TournamentTeamService teams,
+                                                BoardAnalysisCalculator analysis) {
+        return new BoardEntryWorkflow(settings, registry, sender, transactions, teams, analysis);
     }
 
     @Bean
@@ -69,6 +70,8 @@ public class ServiceConfig {
                         "Статус турнира", true),
                 new BooleanUserSetting(SettingKey.SHOW_OWN_PAIR_POINTS,
                         "IMP/MP для своей оси", false),
+                new BooleanUserSetting(SettingKey.SHOW_OPENING_LEADS,
+                        "Атаки в протоколе сдачи", false),
                 new BooleanUserSetting(SettingKey.ASK_BOARD_LOOKUP_MODE,
                         "Спрашивать ID или номер", false),
                 new BooleanUserSetting(SettingKey.CONFIRM_MCP_CHANGES,

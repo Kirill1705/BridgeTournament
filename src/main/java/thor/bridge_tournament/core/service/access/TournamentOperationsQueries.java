@@ -254,6 +254,14 @@ public class TournamentOperationsQueries {
         return includes(draft.ns(), draft.writer().id()) ? draft.ew() : draft.ns();
     }
 
+    public BoardEntryDto approvedEntry(UUID actor, UUID tournamentId, int number, UUID entryId) {
+        access.require(actor, tournamentId, Role.DIRECTOR);
+        int boardId = boards.findIdByTournament(tournamentId, number).orElseThrow(() -> new BoardNotFoundException(number));
+        return entries.findTournamentId(entryId).filter(tournamentId::equals)
+                .flatMap(id -> entries.findByBoardId(boardId).stream().filter(entry -> entry.id().equals(entryId)).findFirst())
+                .orElseThrow(() -> new ResourceNotFoundException("Результат не найден в протоколе сдачи."));
+    }
+
     public TournamentProtocolDto protocol(UUID actor, BoardReference ref) {
         if (ref.tournamentId() != null) {
             access.require(actor, ref.tournamentId(), Role.PARTICIPANT);

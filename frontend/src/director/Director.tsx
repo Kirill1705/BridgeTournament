@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react
 import { ArrowLeft, ArrowRight, ArrowUpDown, ChevronRight, CircleUserRound, Club, Diamond, Heart, Layers3,
   LayoutDashboard, Plus, Settings2, Spade, Trophy, Users, UsersRound } from 'lucide-react'
 import type { Session } from '../api'
-import { Brand } from '../Cards'
+import { SiteHeader } from '../SiteHeader'
 import { Api, deskPath, fullName, indexPath, scoring, states, td, title, type Desk, type Index, type Roster, type Stage } from './model'
 import { ControlsProvider, Empty, Form, SearchBox, Status, useDesk, useRemote, useUI, Workspace } from './ui'
 import { Participants, Teams } from './Participants'
@@ -35,10 +35,9 @@ export function Director({ session }: { session: Session }) {
   const api = useMemo(() => new Api(session, id), [session, id])
   const user = session.profile!
   return <div className="director">
-    <header className="mast"><div className="bar wrap">
-      <Link to="/director"><Brand/></Link>
+    <SiteHeader home="/director">
       <Link className="account-link" to="/account" title="Профиль и выход"><CircleUserRound/><span>{fullName(user)}</span></Link>
-    </div></header>
+    </SiteHeader>
     <div className="wrap page">
       <ControlsProvider api={api} key={catalog ? templatePath : id}>
         {catalog ? <TemplateCatalog/> : id ? <TournamentDesk tab={tab}/> : <TournamentList/>}

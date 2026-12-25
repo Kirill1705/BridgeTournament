@@ -9,7 +9,7 @@ export function Suit({ code }: { code: string }) {
   return suit ? <b className="card-suit" data-suit={suit[0]} title={suit[2]}>{suit[1]}</b> : code
 }
 
-function Contract({ value }: { value: string }) {
+export function Contract({ value }: { value: string }) {
   if (value.toLowerCase() === 'pass') return 'Пас'
   return <span className="bridge-result">{value[0]}<Suit code={value[1]}/>{value.slice(2)}</span>
 }

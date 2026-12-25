@@ -22,6 +22,7 @@ public class DirectorAccess {
     public static final String HEADER = "X-Tournament-Id";
     private static final String RECOGNIZE = "recognize";
     private static final String MINIMAX = "minimax";
+    private static final String OPENING_LEADS = "openingLeads";
     private final WebRateLimits limits;
     private final HttpServletRequest request;
     private final TournamentOperationsAccess access;
@@ -51,8 +52,9 @@ public class DirectorAccess {
         String method = action.getSignature().getName();
         boolean post = "POST".equals(request.getMethod());
         if (post && RECOGNIZE.equals(method)) limits.check(WebRateLimits.Action.RECOGNITION, actor.toString());
-        if (post && MINIMAX.equals(method)) limits.check(WebRateLimits.Action.MINIMAX, actor.toString());
-        boolean forUpdate = !"GET".equals(request.getMethod()) && !RECOGNIZE.equals(method) && !MINIMAX.equals(method);
+        boolean dds = MINIMAX.equals(method) || OPENING_LEADS.equals(method);
+        if (post && dds) limits.check(WebRateLimits.Action.MINIMAX, actor.toString());
+        boolean forUpdate = !"GET".equals(request.getMethod()) && !RECOGNIZE.equals(method) && !dds;
         return access.asDirector(actor, id, forUpdate, () -> invoke(action));
     }
 

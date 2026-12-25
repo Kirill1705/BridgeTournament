@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.DoubleDummyDto;
+import thor.bridge_tournament.core.port.dto.board.OpeningLeadsDto;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
@@ -41,6 +42,19 @@ import java.util.stream.Collectors;
 public class HtmlProtocolCreator {
     private static final String RESULTS = "results";
     private static final String PROTOCOLS = "protocols";
+    private static final String LEAD_STYLES = """
+            .lead-title { font-weight: bold; margin: 16px 0 0; line-height: 1.5; }
+            .hand { min-width: 0; max-width: 100%; }
+            .lead-suit { display: flex; align-items: start; gap: 4px; margin-block: 4px; }
+            .lead-suit > :first-child { margin-top: 16px; }
+            .lead-ranks { display: flex; flex-wrap: wrap; gap: 4px 2px; min-width: 0; }
+            .lead-card { display: grid; text-align: center; min-width: 17px; font-size: 13px; }
+            .lead-card b { border-radius: 4px; font: bold 11px/16px Arial, sans-serif; }
+            .lead-card .over { color: #07653f; background: #cff2dc; }
+            .lead-card .exact { color: #458332; background: #eaf8dc; }
+            .lead-card .down { color: #b12924; background: #ffe8e5; }
+            """;
+    private static final List<String> PBN_SUITS = List.of("s", "h", "d", "c");
     private static final String NO_SCORE = "—";
     private static final List<String> CONTRACT_HEADERS = List.of("Contract", "Declarer", "Lead", "Result");
     private final Map<String, String> suitsMap = Map.of("S", "♠", "H", "♥", "D", "♦", "C", "♣");
@@ -51,9 +65,14 @@ public class HtmlProtocolCreator {
     }
 
     public File create(TournamentProtocolDto protocol) {
+        return create(protocol, null);
+    }
+
+    public File create(TournamentProtocolDto protocol, OpeningLeadsDto leads) {
         Document document = createDocument("Protocol for board " + protocol.board().id());
+        if (leads != null) document.head().appendElement("style").text(LEAD_STYLES);
         createBoardProtocol(document.body(), protocol.board(), protocol.protocol(), protocol.countType(), Set.of(),
-                protocol.teamProtocol());
+                protocol.teamProtocol(), leads);
         return writeDocument(document);
     }
 
@@ -433,11 +452,11 @@ public class HtmlProtocolCreator {
 
     private Element createBoardProtocol(Element parent, BoardDto board, Map<BoardEntryDto, Double> protocol, String countType,
                                         Set<UUID> personalPairs) {
-        return createBoardProtocol(parent, board, protocol, countType, personalPairs, null);
+        return createBoardProtocol(parent, board, protocol, countType, personalPairs, null, null);
     }
 
     private Element createBoardProtocol(Element parent, BoardDto board, Map<BoardEntryDto, Double> protocol, String countType,
-                                        Set<UUID> personalPairs, TeamBoardProtocolDto teamProtocol) {
+                                        Set<UUID> personalPairs, TeamBoardProtocolDto teamProtocol, OpeningLeadsDto leads) {
         Element boardElement = parent.appendElement("div").addClass("board-card");
         if (board.deal() != null) boardElement.addClass("has-deal");
         if (board.doubleDummy() != null) boardElement.addClass("has-analysis");
@@ -454,7 +473,7 @@ public class HtmlProtocolCreator {
             default -> board.vulnerable();
         });
         addMetadata(metadata, "Подсчёт", countType.equalsIgnoreCase("MP") ? "MP (%)" : countType);
-        if (board.deal() != null) createDeal(information, board);
+        if (board.deal() != null) createDeal(information, board, leads);
         if (board.doubleDummy() != null) createDoubleDummy(information, board.doubleDummy());
         Element tableContainer = boardElement.appendElement("div").addClass("protocol-table");
         createFieldProtocol(tableContainer, protocol, countType, personalPairs);
@@ -517,7 +536,12 @@ public class HtmlProtocolCreator {
         metadata.appendElement("dd").text(value);
     }
 
-    private void createDeal(Element information, BoardDto board) {
+    private void createDeal(Element information, BoardDto board, OpeningLeadsDto leads) {
+        if (leads != null) {
+            Element title = information.appendElement("p").addClass("lead-title").text("Атаки " + leads.leader() + " против ");
+            appendSuits(title, leads.contract());
+            title.appendText(" " + leads.declarer() + " · результат разыгрывающего");
+        }
         Element grid = information.appendElement("div").addClass("hands-grid");
         for (String direction : List.of("N", "W", "E", "S")) {
             Element hand = grid.appendElement("div").addClass("hand").addClass("hand-" + direction.toLowerCase(Locale.ROOT))
@@ -527,8 +551,13 @@ public class HtmlProtocolCreator {
             if (cards == null) hand.attr("aria-label", "Рука " + direction + " не заполнена");
             for (int i = 0; i < 4; i++) {
                 Element line = hand.appendElement("div");
-                appendSuits(line, List.of("S", "H", "D", "C").get(i));
-                line.appendText(" " + (suits == null ? "?" : suits[i].isEmpty() ? "—" : suits[i].replace("T", "10")));
+                String suit = PBN_SUITS.get(i);
+                appendSuits(line, suit);
+                if (leads != null && direction.equals(leads.leader()) && suits != null && !suits[i].isEmpty()) {
+                    createLeadSuit(line, suit, suits[i], leads);
+                } else {
+                    line.appendText(" " + (suits == null ? "?" : suits[i].isEmpty() ? "—" : suits[i].replace("T", "10")));
+                }
             }
         }
         Element center = grid.appendElement("div").addClass("hand-center");
@@ -538,6 +567,19 @@ public class HtmlProtocolCreator {
         middle.appendText(" " + board.number() + " ");
         compassDirection(middle, "E", board.dealer());
         compassDirection(center.appendElement("div"), "S", board.dealer());
+    }
+
+    private void createLeadSuit(Element line, String suit, String ranks, OpeningLeadsDto leads) {
+        line.addClass("lead-suit");
+        Element cards = line.appendElement("span").addClass("lead-ranks");
+        for (char rank : ranks.toCharArray()) {
+            String card = suit + rank;
+            int value = leads.results().get(card);
+            Element item = cards.appendElement("span").addClass("lead-card").attr("data-card", card);
+            item.appendElement("b").addClass(value == 0 ? "exact" : value > 0 ? "over" : "down")
+                    .text(value == 0 ? "=" : value > 0 ? "+" + value : Integer.toString(value));
+            item.appendText(rank == 'T' ? "10" : String.valueOf(rank));
+        }
     }
 
     private void compassDirection(Element parent, String direction, String dealer) {

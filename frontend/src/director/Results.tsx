@@ -7,6 +7,7 @@ import { Empty, Form, Numeric, Table, useDesk, useRemote, useUI } from './ui'
 import { usePlanner } from './Movement'
 import { BridgeResult, ResultCells, suits } from './Suits'
 import { BoardDiagram } from './BoardDiagram'
+import { BoardLayout, LeadButton } from './OpeningLeads'
 
 type Pending = { entryId: string, boardNumber: number, submittedBy: User, confirmers: Pair }
 type Report = { results: { ranks: Rank[] }, protocols: Protocol[], personalResults: Personal[] }
@@ -145,7 +146,7 @@ export function ProtocolTable({ protocol }: { protocol: Protocol }) {
     {protocol.entries.map(({ entry: e, points: score }) => <tr key={e.id}>
       <td className="opponents" data-label="NS">{pairName(e.ns)}</td><td className="opponents" data-label="EW">{pairName(e.ew)}</td>
       <ResultCells entry={e}/><td data-label="Очки NS">{e.points}</td><td data-label={unit}>{points(score)}</td>
-      <td><div className="actions">{tournament.status !== 'CREATED' && <button className="icon" aria-label="Исправить результат" title="Исправить результат"
+      <td><div className="actions"><LeadButton entry={e}/>{tournament.status !== 'CREATED' && <button className="icon" aria-label="Исправить результат" title="Исправить результат"
         onClick={() => show('Исправление результата', <EntryForm number={protocol.board.number} previous={e}/>)}><Pencil/></button>}
         {activePlay(tournament) && <button className="icon" aria-label="Поменять оси" title="Поменять оси"
           onClick={() => run(() => plan('swap-axes', { boardNumber: protocol.board.number, firstPairId: e.ns.id, secondPairId: e.ew.id }))}>
@@ -210,9 +211,9 @@ export function Results() {
       })}</Table> : <Empty>Для зачёта пока нет результатов.</Empty>)}
     {view === 'protocols' && data && (data.protocols.length ? data.protocols.map(p =>
       <details className="surface" key={p.board.id}><summary>Сдача № {p.board.number} · записей — {p.entries.length}</summary>
-        {p.board.deal || p.board.doubleDummy ? <div className="board-layout">
+        {p.board.deal || p.board.doubleDummy ? <BoardLayout protocol={p}>
           <BoardDiagram board={p.board} countType={p.countType}/><ProtocolTable protocol={p}/>
-        </div> : <ProtocolTable protocol={p}/>}</details>) : <Empty>Нет сыгранных сдач</Empty>)}
+        </BoardLayout> : <ProtocolTable protocol={p}/>}</details>) : <Empty>Нет сыгранных сдач</Empty>)}
     {view === 'teams' && team.data && <TeamScores report={team.data}/>}
     {pending.data && (pending.data.length ? <Table heads={['Сдача','Автор','Ожидается подтверждение']}>
       {pending.data.map(p => <tr key={p.entryId}><td>{p.boardNumber}</td><td>{fullName(p.submittedBy)}</td><td>{pairName(p.confirmers)}</td></tr>)}

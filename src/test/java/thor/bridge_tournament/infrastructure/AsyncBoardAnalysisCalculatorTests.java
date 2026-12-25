@@ -5,6 +5,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
+import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
+import thor.bridge_tournament.core.port.dto.board.OpeningLeadsDto;
 import thor.bridge_tournament.core.port.dto.board.BoardAnalysisRequestDto;
 import thor.bridge_tournament.core.exception.BoardAnalysisException;
 import thor.bridge_tournament.core.port.dto.board.DealDto;
@@ -20,6 +22,9 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -103,6 +108,31 @@ public class AsyncBoardAnalysisCalculatorTests {
         try (var adapter = new AsyncBoardAnalysisCalculator(solver, results, Duration.ofSeconds(2), 2)) {
             adapter.request(tournament, board);
             verify(results, timeout(2000)).reportFailure(eq(request(board)), contains("некорректный результат"));
+        }
+    }
+
+    @Test
+    public void openingLeadDeadlineIncludesWaitingForTheNativeWorkerAndDiscardsLateAnswers() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var entry = new BoardEntryDto(UUID.randomUUID(), board, null, null, null, "4S", "N", "hA", 0, 0);
+        when(solver.openingLeads(entry)).thenAnswer(_ -> {
+            entered.countDown();
+            release.await(10, TimeUnit.SECONDS);
+            return null;
+        });
+        try (var adapter = new AsyncBoardAnalysisCalculator(solver, results, Duration.ofSeconds(10), 1)) {
+            CompletableFuture<OpeningLeadsDto> running = adapter.openingLeads(entry);
+            assertTrue(entered.await(1, TimeUnit.SECONDS));
+            CompletableFuture<OpeningLeadsDto> queued = adapter.openingLeads(entry);
+            assertTrue(adapter.openingLeads(entry).isCompletedExceptionally());
+            assertInstanceOf(TimeoutException.class, assertThrows(CompletionException.class, running::join).getCause());
+            assertInstanceOf(TimeoutException.class, assertThrows(CompletionException.class, queued::join).getCause());
+            release.countDown();
+            verify(solver, times(1)).openingLeads(any());
+            verifyNoInteractions(results);
+        } finally {
+            release.countDown();
         }
     }
 
