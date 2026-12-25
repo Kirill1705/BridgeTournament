@@ -92,21 +92,37 @@ input::placeholder { color: #89938e; opacity: 1 }
 .spinning { animation: spin 1.4s linear infinite }
 @keyframes spin { to { transform: rotate(360deg) } }
 
-@media (max-width: 680px) {
+/* Tall phones can also report a wide layout viewport in desktop mode. */
+@media (max-aspect-ratio: 2/3) {
+  :root { font-size: clamp(100%, 3.6vw, 200%) }
+}
+@media (max-width: 680px), (max-aspect-ratio: 2/3) {
   .director, .auth {
-    & .wrap { width: 92% }
-    & .mast .wrap { min-height: 65px }
-    & .brand { font-size: 21px }
-    & .brand svg { width: 26px }
+    font-size: 1rem;
+    & .wrap { width: calc(100% - 1.75rem) }
+    & .mast .wrap { min-height: 4rem }
+    & .brand { font-size: 1.375rem }
+    & .brand svg { width: 1.75rem; height: 2rem }
+    & .btn { font-size: .9375rem; min-height: 2.875rem; padding: .65rem .875rem }
+    & input, & select, & textarea { font-size: 1rem; height: 3rem; padding-inline: .75rem }
+    & label, & .password-field { font-size: .9375rem }
   }
   .auth {
-    & .surface { padding: 20px; margin-top: 24px }
-    & h1 { font-size: 29px }
-    & input { font-size: 16px }
-    & .btn { font-size: 14px; padding-inline: 8px }
+    & .surface { max-width: 31.5rem; padding: 1.25rem; margin-block: 1.25rem }
+    & h1 { font-size: 1.875rem }
+    & .btn { font-size: 1rem; padding-inline: .5rem; min-height: 3.125rem }
+    & .password input { padding-right: 3rem }
+    & .password button { width: 3rem }
+    & .intro, & .link, & .profile span, & .error, & .suggestion { font-size: 1rem }
+    & .remember, & .divider, & .optional { font-size: .875rem }
+    & .profile strong { font-size: 1.5rem }
   }
   .intro { margin-bottom: 20px }
   .divider { margin: 16px 0 }
+}
+@media (max-aspect-ratio: 2/3) {
+  .auth { display: grid; grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr); align-items: center }
+  .names { grid-template-columns: minmax(0, 1fr); gap: 1rem }
 }
 @media (max-height: 800px) {
   .auth .surface { margin-block: 18px; padding-block: 20px }

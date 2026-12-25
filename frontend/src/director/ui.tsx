@@ -144,8 +144,20 @@ export function Numeric({ name, label, value, optional }: { name: string, label:
   return <label>{label}<input type="number" name={name} min="1" defaultValue={value} required={!optional}
     placeholder={optional ? 'Автоматически' : undefined}/></label>
 }
-export function Table({ heads, children, protocol }: { heads: ReactNode[], children: ReactNode, protocol?: boolean }) {
-  return <div className={protocol ? 'table-box protocol' : 'table-box'}><table>
+type RecordLayout = 'schedule' | 'match' | 'drafts'
+
+export function Table({ heads, children, layout }: {
+  heads: ReactNode[], children: ReactNode, layout?: 'protocol' | RecordLayout
+}) {
+  return <div className={layout ? 'table-box records ' + layout : 'table-box'}><table>
     <thead><tr>{heads.map((h, i) => <th key={i}>{h}</th>)}</tr></thead><tbody>{children}</tbody>
   </table></div>
+}
+
+export function RecordTable({ heads, rows, layout }: {
+  heads: string[], rows: { key: string | number, cells: ReactNode[] }[], layout: RecordLayout
+}) {
+  return <Table heads={heads} layout={layout}>{rows.map(({ key, cells }) =>
+    <tr key={key}>{cells.map((value, i) => <td key={i} data-label={heads[i] || undefined}>{value}</td>)}</tr>
+  )}</Table>
 }

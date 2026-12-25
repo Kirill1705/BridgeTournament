@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, ArrowUpDown, ChevronRight, CircleUserRound, Club, Diamond, Heart, Layers3,
-  LayoutDashboard, Plus, Settings2, Spade, Trophy, Users, UsersRound } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUpDown, ChevronDown, ChevronRight, CircleUserRound, Club, Diamond, Heart, Layers3,
+  LayoutDashboard, Menu, Plus, Settings2, Spade, Trophy, Users, UsersRound } from 'lucide-react'
 import type { Session } from '../api'
 import { SiteHeader } from '../SiteHeader'
 import { Api, deskPath, fullName, indexPath, scoring, states, td, title, type Desk, type Index, type Roster, type Stage } from './model'
@@ -117,6 +117,23 @@ function TournamentList() {
   </>
 }
 
+function SectionMenu({ id, active }: { id: string, active: typeof tabs[number] }) {
+  const [open, setOpen] = useState(false)
+  const toggle = useRef<HTMLButtonElement>(null)
+  function close() {
+    if (open) toggle.current?.focus({ preventScroll: true })
+    setOpen(false)
+  }
+  return <nav aria-label="Судейство" onKeyDown={event => { if (event.key === 'Escape') close() }}>
+    <button className="section-toggle" ref={toggle} aria-expanded={open} aria-controls="desk-sections"
+      onClick={() => setOpen(!open)}><Menu/>Разделы<span>{active[1]}</span><ChevronDown/></button>
+    <div id="desk-sections">
+      {tabs.map(([key, label, Icon]) => <Link key={key} aria-current={key === active[0] ? 'page' : undefined}
+        to={'/director/' + id + '/' + key} onClick={close}><Icon/>{label}</Link>)}
+    </div>
+  </nav>
+}
+
 function TournamentDesk({ tab }: { tab: string }) {
   const { api, dialogs } = useUI()
   const { data, placeholder } = useRemote<Desk>(deskPath)
@@ -133,8 +150,7 @@ function TournamentDesk({ tab }: { tab: string }) {
     <div className="bar">{back}</div>
     <div className="actions desk-title"><h1>{title(t)}</h1><span className="unit">{scoring(t.countType)}</span><Status stage={t.status}/></div>
     <div className="layout">
-      <nav aria-label="Судейство">{tabs.map(([key, label, Icon]) => <Link key={key} aria-current={key === tab ? 'page' : undefined}
-        to={'/director/' + api.id + '/' + key}><Icon/>{label}</Link>)}</nav>
+      <SectionMenu id={api.id} active={active}/>
       <section className="workspace"><Panel/></section>
     </div>
     {dialogs}

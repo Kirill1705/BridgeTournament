@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { ArrowLeftRight, ChevronRight, Download, LayoutGrid, Plus, Trash2, Users } from 'lucide-react'
 import { byId, pairName, td, deskPath, type Pair, type Placement, type Schedule, type ScheduleRow } from './model'
 import { TemplateUpload } from './TemplateCatalog'
-import { Empty, Form, Numeric, PairSelect, Table, useDesk, useRemote, useUI } from './ui'
+import { Empty, Form, Numeric, PairSelect, RecordTable, useDesk, useRemote, useUI } from './ui'
 
 const schedulePath = td + '/schedule'
 type Template = { id: string, label: string }
@@ -16,9 +16,9 @@ type Axes = { planned: ScheduleRow | null, recorded: ScheduleRow | null }
 type Round = { round: number, opponents?: Pair, pairSide: string, table: number, boards: number[] }
 
 function Plan({ slots, pairs }: { slots: Placement[], pairs: Pair[] }) {
-  return <Table heads={['Сдача', 'Тур', 'Стол', 'NS', 'EW']}>{slots.map((p, i) =>
-    <tr key={i}><td>{p.board}</td><td>{p.round || '—'}</td><td>{p.round ? p.table + 1 : '—'}</td>
-      <td>{pairName(byId(pairs, p.ns))}</td><td>{pairName(byId(pairs, p.ew))}</td></tr>)}</Table>
+  return <RecordTable layout="schedule" heads={['Сдача', 'Тур', 'Стол', 'NS', 'EW']} rows={slots.map((p, i) => ({
+    key: i, cells: [p.board, p.round || '—', p.round ? p.table + 1 : '—', pairName(byId(pairs, p.ns)), pairName(byId(pairs, p.ew))],
+  }))}/>
 }
 
 export function usePlanner(pairs: Pair[]) {
@@ -131,9 +131,9 @@ function MovementCard({ pairs }: { pairs: Pair[] }) {
   return <>
     <PairSelect label="Пара" name="pair" pairs={pairs} value={choice} set={setChoice}/>
     {placeholder}
-    {data && (data.length ? <Table heads={['Тур', 'Стол', 'Ось', 'Соперники', 'Сдачи']}>{data.map((r, i) =>
-      <tr key={i}><td>{r.round}</td><td>{r.opponents ? r.table + 1 : '—'}</td><td>{r.pairSide}</td>
-        <td>{r.opponents ? pairName(r.opponents) : 'Отдых'}</td><td>{r.boards.join(', ')}</td></tr>)}</Table> :
+    {data && (data.length ? <RecordTable layout="schedule" heads={['Тур', 'Стол', 'Ось', 'Соперники', 'Сдачи']}
+      rows={data.map((r, i) => ({ key: i, cells: [r.round, r.opponents ? r.table + 1 : '—', r.pairSide,
+        r.opponents ? pairName(r.opponents) : 'Отдых', r.boards.join(', ')] }))}/> :
       <Empty>Для этой пары нет назначений</Empty>)}
   </>
 }
@@ -165,18 +165,17 @@ export function Movement() {
       <label>Сдача<input type="number" value={board} onChange={e => setBoard(e.target.value)} min="1" placeholder="Все"/></label>
     </div>}
     {!filtered.length ? <Empty>{data.boards.length ? 'Таких встреч нет.' : 'Пока нет назначений и сыгранных встреч.'}</Empty> :
-      <Table heads={['Тур', 'Стол', 'Сдача', 'NS', 'EW', 'Состояние', ...(edit ? [''] : [])]}>
-        {filtered.map(({ placement: p, status, withdrawn }, i) => <tr key={i}>
-          <td>{p.round || '—'}</td><td>{p.round ? p.table + 1 : '—'}</td><td>{p.board}</td>
-          <td>{pairName(byId(data.knownPairs, p.ns))}</td><td>{pairName(byId(data.knownPairs, p.ew))}</td>
-          <td>{withdrawn ? 'Снята' : status === 'APPROVED' ? 'Сыграна' : status === 'DRAFT' ? 'Черновик' : 'Назначена'}</td>
-          {edit && <td><div className="actions">
+      <RecordTable layout="schedule" heads={['Тур', 'Стол', 'Сдача', 'NS', 'EW', 'Состояние', ...(edit ? [''] : [])]}
+        rows={filtered.map(({ placement: p, status, withdrawn }, i) => {
+          const state = withdrawn ? 'Снята' : status === 'APPROVED' ? 'Сыграна' : status === 'DRAFT' ? 'Черновик' : 'Назначена'
+          const actions = <div className="actions">
             {status !== 'DRAFT' && <button className="icon" title="Поменять оси" aria-label="Поменять оси" onClick={() =>
               run(() => plan('swap-axes', { boardNumber: p.board, firstPairId: p.ns, secondPairId: p.ew }))}><ArrowLeftRight/></button>}
             {p.round > 0 && status !== 'APPROVED' && <button className="icon warn" title="Удалить встречу" aria-label="Удалить встречу" onClick={() =>
               run(() => plan('meetings/removal', { boardNumber: p.board, nsPairId: p.ns, ewPairId: p.ew }))}><Trash2/></button>}
-          </div></td>}
-        </tr>)}
-      </Table>}
+          </div>
+          return { key: i, cells: [p.round || '—', p.round ? p.table + 1 : '—', p.board,
+            pairName(byId(data.knownPairs, p.ns)), pairName(byId(data.knownPairs, p.ew)), state, ...(edit ? [actions] : [])] }
+        })}/>}
   </>
 }
