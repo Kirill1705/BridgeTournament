@@ -159,7 +159,7 @@
   & .hands [data-dir=E] { grid-area: E }
   & .hands [data-dir=S] { grid-area: S }
   & .hands .seat {
-    display: grid; align-content: center; justify-self: center; width: 100%; padding: 6px 4px; min-height: 58px;
+    display: grid; align-content: center; justify-items: center; justify-self: center; width: 100%; padding: 6px 4px; min-height: 58px;
     text-align: left; min-width: 0; border-radius: 10px; border: 1px solid transparent;
   }
   & .hands .seat:is([data-dir=N], [data-dir=S]) { grid-column: 1 / -1; width: 36% }
@@ -207,7 +207,16 @@
   & .analysis :is(th,td) { text-align: center; font-size: 13px; padding: 4px 1px; border: 1px solid var(--line); position: static }
   & .analysis table { table-layout: fixed }
   & .bridge-result { white-space: nowrap }
-  & .records { container-type: inline-size }
+  & .records { container: cards / inline-size }
+  & .scroll-table {
+    container-name: scroll-table;
+    background:
+      linear-gradient(to right, white 50%, transparent) left / 2rem 100% local no-repeat,
+      linear-gradient(to left, white 50%, transparent) right / 2rem 100% local no-repeat,
+      linear-gradient(to right, #123f3526, transparent) left / 1rem 100% no-repeat,
+      linear-gradient(to left, #123f3526, transparent) right / 1rem 100% no-repeat white;
+  }
+  & .scroll-table:focus-visible { outline: 2px solid var(--green); outline-offset: 2px }
   & .protocol :is(td, th) { padding-inline: 9px; text-align: center }
   & .protocol .opponents { text-align: left; text-wrap: balance; overflow-wrap: anywhere }
   & .protocol th:has(~ th:nth-child(9)):nth-child(-n+2) { text-align: left }
@@ -219,7 +228,12 @@
     & .protocol .declarer-heading { display: none }
     & .protocol :is(td, th) { padding-inline: 5px; font-size: 13px }
   }
-  @container (max-width: 40rem) {
+  @container scroll-table (max-width: 40rem) {
+    & .protocol :is(td, th) { padding: .5rem .625rem; font-size: .9375rem }
+    & .protocol th { font-size: .875rem }
+    & .lead-toggle { min-height: 2.75rem; font-size: .9375rem; padding-inline: .875rem }
+  }
+  @container cards (max-width: 40rem) {
     & .records table, & .records tbody { display: block }
     & .records thead { position: absolute; clip-path: inset(100%); width: 1px; overflow: hidden }
     & .records tr {
@@ -242,12 +256,9 @@
     & .match tr { grid-template-columns: repeat(2, minmax(0, 1fr)) }
     & .match td:nth-child(-n+3), & .drafts td:last-child { grid-column: 1 / -1 }
     & .drafts td:nth-child(2) { grid-column: span 3 }
-    & .protocol td:not(.opponents):nth-child(-n+2), & .protocol td:has(.actions) { grid-column: span 2; width: auto }
-    & .protocol td .actions { flex-wrap: wrap }
-    & .protocol td:has(.lead-toggle) { grid-column: 1 / -1 }
-    & .lead-toggle { margin-right: auto; min-height: 2.75rem; font-size: .9375rem; padding-inline: .875rem }
+    & .protocol td:not(.opponents):nth-child(-n+2) { grid-column: span 2 }
   }
-  @container (max-width: 19rem) {
+  @container cards (max-width: 19rem) {
     & .protocol tr { grid-template-columns: repeat(2, minmax(0, 1fr)) }
     & .protocol td:not(.opponents):nth-child(-n+2) { grid-column: auto }
     & .schedule td:nth-child(6) { grid-column: auto }
@@ -294,6 +305,7 @@ body:has(.director dialog[open]) { overflow: hidden }
 @media (max-width: 960px), (orientation: portrait) {
   .director {
     & .layout { display: block }
+    & .scroll-table :is(td, .opponents) { white-space: nowrap }
     & nav { position: static; margin-bottom: 1.25rem }
     & .section-toggle {
       display: flex; align-items: center; gap: .6rem; width: 100%; padding: .8rem 1rem;
