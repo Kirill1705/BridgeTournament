@@ -70,11 +70,14 @@ function AddUser({ replace }: { replace?: User }) {
     const userId = form.get('user')
     if (!userId) throw Error('Выберите человека из результатов поиска.')
     const path = replace ? '/players/' + replace.id + '/replacement' : '/directors'
-    await api.request(td + path, replace ? 'PUT' : 'POST', { userId })
+    const body = replace ? { userId } : { userId, invite: form.has('invite') }
+    await api.request(td + path, replace ? 'PUT' : 'POST', body)
     return replace ? 'Игрок заменён' : 'Судья добавлен'
   }}>
     {replace && <p>Вместо {fullName(replace)}. Пара и результаты сохранятся.</p>}
     <ProfilePicker label={replace ? 'Новый участник' : 'Судья'} field="user"/>
+    {!replace && <label className="check"><input type="checkbox" name="invite" defaultChecked/>
+      Предложить судье переключиться на этот турнир в Telegram, если аккаунт привязан</label>}
   </Form>
 }
 

@@ -22,8 +22,6 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 public class CurrentTournamentSession implements UserSession {
-    private static final String PLAYER = "player";
-    private static final String DIRECTOR = "director";
     private static final String PAIRS = "pairs";
     private static final String TEAMS = "teams";
     private static final String SETTINGS = "settings";
@@ -33,9 +31,7 @@ public class CurrentTournamentSession implements UserSession {
     private final UUID userId;
     private final long telegramId;
     private final long chatId;
-    private final String roleToken = newToken();
     private UUID tournamentId;
-    private boolean asDirector;
     private String rosterToken;
 
     public CurrentTournamentSession(TournamentService service, TournamentSettingsService settings, UUID userId, Update opened) {
@@ -46,9 +42,12 @@ public class CurrentTournamentSession implements UserSession {
         this.chatId = TelegramUtils.getChatId(opened);
     }
 
-    public void sendRolePrompt(TelegramClient client) throws TelegramApiException {
-        send(client, "Как посмотреть текущий турнир?", button("Как игрок", roleToken + PLAYER),
-                button("Как судья", roleToken + DIRECTOR));
+    public boolean showTournament(TelegramClient client) throws TelegramApiException {
+        if (userId == null) {
+            TournamentMessages.send(client, chatId, "В /profile выберите «Зарегистрироваться».");
+            return false;
+        }
+        return showTournament(client, currentTournament());
     }
 
     @Override
@@ -59,16 +58,10 @@ public class CurrentTournamentSession implements UserSession {
         String selected = callback.getData();
         try {
             client.execute(AnswerCallbackQuery.builder().callbackQueryId(callback.getId()).build());
-            if ((roleToken + PLAYER).equals(selected) || (roleToken + DIRECTOR).equals(selected)) {
-                if (userId == null) {
-                    TournamentMessages.send(client, chatId, "В /profile выберите «Зарегистрироваться».");
-                    return true;
-                }
-                showTournament(client, (roleToken + DIRECTOR).equals(selected));
-            } else if (rosterToken != null) {
-                if ((rosterToken + PAIRS).equals(selected)) showDetails(client, PAIRS);
-                if ((rosterToken + TEAMS).equals(selected)) showDetails(client, TEAMS);
-                if ((rosterToken + SETTINGS).equals(selected)) showDetails(client, SETTINGS);
+            if (rosterToken != null) {
+                if ((rosterToken + PAIRS).equals(selected)) return showDetails(client, PAIRS);
+                if ((rosterToken + TEAMS).equals(selected)) return showDetails(client, TEAMS);
+                if ((rosterToken + SETTINGS).equals(selected)) return showDetails(client, SETTINGS);
             }
             return false;
         } catch (TelegramApiException error) {
@@ -76,30 +69,25 @@ public class CurrentTournamentSession implements UserSession {
         }
     }
 
-    private void showTournament(TelegramClient client, boolean director) throws TelegramApiException {
-        asDirector = director;
-        rosterToken = null;
-        TournamentDetails details = currentTournament();
+    private boolean showTournament(TelegramClient client, TournamentDetails details) throws TelegramApiException {
         if (details == null) {
-            TournamentMessages.send(client, chatId, director
-                    ? "У вас нет текущего турнира, в котором вы судья."
-                    : "Вы не записаны как игрок в текущий турнир.");
-            return;
+            TournamentMessages.send(client, chatId, "У вас нет текущего турнира.");
+            return false;
         }
         tournamentId = details.tournament().id();
         rosterToken = newToken();
         send(client, TournamentMessages.currentSummary(details.tournament(), details.players().pairs().size()),
                 button("Посмотреть пары", rosterToken + PAIRS), button("Посмотреть команды", rosterToken + TEAMS),
                 button("Посмотреть настройки турнира", rosterToken + SETTINGS));
+        return true;
     }
 
-    private void showDetails(TelegramClient client, String action) throws TelegramApiException {
+    private boolean showDetails(TelegramClient client, String action) throws TelegramApiException {
         TournamentDetails details = currentTournament();
         if (details == null || !details.tournament().id().equals(tournamentId)) {
             rosterToken = null;
             TournamentMessages.send(client, chatId, "Текущий турнир изменился.");
-            sendRolePrompt(client);
-            return;
+            return !showTournament(client, details);
         }
         switch (action) {
             case PAIRS -> TournamentMessages.pairs(client, chatId, details.players());
@@ -111,11 +99,12 @@ public class CurrentTournamentSession implements UserSession {
                 TournamentMessages.send(client, chatId, values);
             }
         }
+        return false;
     }
 
     private TournamentDetails currentTournament() {
         CurrentTournamentsDto tournaments = service.getCurrentTournaments(userId);
-        return asDirector ? tournaments.directorTournament() : tournaments.playerTournament();
+        return tournaments.playerTournament() != null ? tournaments.playerTournament() : tournaments.directorTournament();
     }
 
     private void send(TelegramClient client, String text, InlineKeyboardButton... actions) throws TelegramApiException {

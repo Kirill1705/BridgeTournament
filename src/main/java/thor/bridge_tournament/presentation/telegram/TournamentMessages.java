@@ -132,8 +132,12 @@ public final class TournamentMessages {
         return user(pair.firstPlayer()) + " — " + user(pair.secondPlayer());
     }
 
+    public static String tournamentName(String name) {
+        return name == null || name.isBlank() ? "Без названия" : shorten(name, 200);
+    }
+
     public static String currentSummary(TournamentDto tournament, int pairCount) {
-        return "Турнир: " + (tournament.name() == null || tournament.name().isBlank() ? "Без названия" : shorten(tournament.name(), 200))
+        return "Турнир: " + tournamentName(tournament.name())
                 + "\nСостояние: " + tournament.status().getDisplayName()
                 + "\nПодсчёт: " + CountType.valueOf(tournament.countType()).getFormatStandardName()
                 + "\n" + PAIR_COUNT_LABEL + pairCount;

@@ -67,7 +67,7 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
         }
         TournamentUserSelectionData data = new TournamentUserSelectionData(action, List.of());
         try {
-            if (action == Action.DIRECTOR_PAIR) {
+            if (action == Action.DIRECTOR_PAIR || action == Action.DIRECTOR) {
                 data.setRegistrationTournamentId(tournaments.getAllPlayers(userId).tournamentId());
             } else {
                 tournaments.getTds(userId);
@@ -106,7 +106,7 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
         if (!applied) {
             try {
                 switch (data.getAction()) {
-                    case DIRECTOR -> tournaments.addTournamentDirector(userId, first.id());
+                    case DIRECTOR -> tournaments.inviteTournamentDirector(userId, first.id(), data.getRegistrationTournamentId());
                     case PLAYER, PAIR -> {
                         if (data.getNewPartner() != null) {
                             UserDto profile = data.getNewPartner();
@@ -156,7 +156,8 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
             applied = true;
         }
         String message = switch (data.getAction()) {
-            case DIRECTOR -> "Турнир привязан для судьи " + TournamentMessages.user(first) + ".";
+            case DIRECTOR -> "Судья добавлен: " + TournamentMessages.user(first)
+                    + ". Если у судьи подключён Telegram, он сможет принять приглашение сменить турнир.";
             case PLAYER -> "Вы записаны в " + registrationTarget(data) + ".";
             case PAIR -> "Вы и " + TournamentMessages.user(data.getSelected().getLast())
                     + " записаны парой в " + registrationTarget(data) + ".";

@@ -142,10 +142,11 @@ export function ProtocolTable({ protocol }: { protocol: Protocol }) {
   if (!protocol.entries.length) return <p className="muted">Утверждённых записей пока нет.</p>
   const unit = scoring(protocol.countType)
   const declarer = <><span className="declarer-heading">Разыгрывающий</span><span className="short-heading">Играет</span></>
-  return <Table layout="protocol" heads={['NS', 'EW', 'Контракт', declarer, 'Атака', 'Результат', 'Очки NS', unit, '']}>
+  return <Table layout="protocol" scrollLabel={'Протокол сдачи № ' + protocol.board.number}
+    heads={['NS', 'EW', 'Контракт', declarer, 'Атака', 'Результат', 'Очки NS', unit, '']}>
     {protocol.entries.map(({ entry: e, points: score }) => <tr key={e.id}>
-      <td className="opponents" data-label="NS">{pairName(e.ns)}</td><td className="opponents" data-label="EW">{pairName(e.ew)}</td>
-      <ResultCells entry={e}/><td data-label="Очки NS">{e.points}</td><td data-label={unit}>{points(score)}</td>
+      <td className="opponents">{pairName(e.ns)}</td><td className="opponents">{pairName(e.ew)}</td>
+      <ResultCells entry={e}/><td>{e.points}</td><td>{points(score)}</td>
       <td><div className="actions"><LeadButton entry={e}/>{tournament.status !== 'CREATED' && <button className="icon" aria-label="Исправить результат" title="Исправить результат"
         onClick={() => show('Исправление результата', <EntryForm number={protocol.board.number} previous={e}/>)}><Pencil/></button>}
         {activePlay(tournament) && <button className="icon" aria-label="Поменять оси" title="Поменять оси"

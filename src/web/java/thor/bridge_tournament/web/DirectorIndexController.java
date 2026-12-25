@@ -64,7 +64,7 @@ public class DirectorIndexController {
     @PostMapping
     @Transactional
     public Created create(@ActorId UUID actor, @RequestBody @Valid Creation input) {
-        UUID id = tournaments.createUnboundTournament(actor, input.countType(), input.name().strip());
+        UUID id = tournaments.createWebTournament(actor, input.countType(), input.name().strip());
         LOG.info("web_director_created actor_id={} tournament_id={}", actor, id);
         return new Created(id);
     }

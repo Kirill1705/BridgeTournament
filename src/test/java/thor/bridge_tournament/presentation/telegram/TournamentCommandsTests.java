@@ -124,6 +124,7 @@ public class TournamentCommandsTests {
     }
 
     private final UUID ownerId = UUID.randomUUID();
+    private final UUID selectedTournament = UUID.randomUUID();
     private final UserDto owner = new UserDto(ownerId, "owner", "Судья", "Орлов", 1.0);
     private final UserDto alice = new UserDto(UUID.randomUUID(), "same_username", "Анна", "Иванова", 2.0);
     private final UserDto bob = new UserDto(UUID.randomUUID(), "same_username", "Борис", "Петров", 3.0);
@@ -170,8 +171,8 @@ public class TournamentCommandsTests {
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    public void currentOffersBothRolesAndShowsOnlyTheRequestedRoster(boolean sameTournament) throws Exception {
+    @CsvSource({"true,false", "false,true", "true,true"})
+    public void currentShowsOneRosterImmediatelyForEitherOrBothRoles(boolean player, boolean director) throws Exception {
         UUID playerTournament = UUID.randomUUID();
         UUID directorTournament = UUID.randomUUID();
         PairDto first = new PairDto(UUID.randomUUID(), alice, bob);
@@ -180,21 +181,10 @@ public class TournamentCommandsTests {
         CurrentTournamentsDto.TournamentDetails played = new CurrentTournamentsDto.TournamentDetails(new TournamentDto(playerTournament, ownerId,
                 List.of(ownerId), "MP", null, null, "Клуб", TournamentStatus.STARTED, false),
                 new TournamentPlayers(List.of(), List.of(first, second), playerTournament, List.of(team)));
-        CurrentTournamentsDto.TournamentDetails directed = sameTournament ? played : new CurrentTournamentsDto.TournamentDetails(
-                new TournamentDto(directorTournament, ownerId, List.of(ownerId), "MEDIAN_IMPS", null, null, "Кубок", TournamentStatus.CREATED, false),
-                new TournamentPlayers(List.of(bob), List.of()));
-        when(tournaments.getCurrentTournaments(ownerId)).thenReturn(new CurrentTournamentsDto(played, directed));
+        when(tournaments.getCurrentTournaments(ownerId)).thenReturn(new CurrentTournamentsDto(player ? played : null, director ? played : null));
         when(tournamentSettings.readSettings(ownerId, played.tournament().id())).thenReturn(List.of(
                 new UserSettingDto<>(TournamentSettings.IMP_TRIM, 0.125), new UserSettingDto<>(TournamentSettings.TEAMS_ENABLED, true)));
-        if (!sameTournament) when(tournamentSettings.readSettings(ownerId, directed.tournament().id())).thenReturn(List.of(
-                new UserSettingDto<>(TournamentSettings.IMP_TRIM, 0.1), new UserSettingDto<>(TournamentSettings.TEAMS_ENABLED, false)));
-
         UserSession session = new GetCurrentTournamentsHandler(tournaments, tournamentSettings).handle(message("/current"), client, ownerId).orElseThrow();
-        assertEquals(List.of("Как игрок", "Как судья"), buttons().stream().map(InlineKeyboardButton::getText).toList());
-        verify(tournaments, never()).getCurrentTournaments(any());
-        String playerRole = buttonEnding(":player");
-        String directorRole = buttonEnding(":director");
-        assertFalse(session.handleMessage(callback(playerRole), client));
         assertTrue(lastMessage().getText().startsWith("Турнир: Клуб\n"));
         assertTrue(lastMessage().getText().endsWith("\nПары: 2"));
         assertFalse(lastMessage().getText().contains("Север"));
@@ -217,16 +207,20 @@ public class TournamentCommandsTests {
         assertTrue(lastMessage().getText().contains("Поддержка команд: Да"));
         assertNull(lastMessage().getReplyMarkup());
 
-        assertFalse(session.handleMessage(callback(directorRole), client));
-        String title = lastMessage().getText();
-        assertTrue(title.startsWith(sameTournament ? "Турнир: Клуб\n" : "Турнир: Кубок\n"));
-        assertTrue(title.contains(sameTournament ? "Подсчёт: MP" : "Подсчёт: IMP"));
-        assertTrue(title.endsWith(sameTournament ? "\nПары: 2" : "\nПары: 0"));
+        var switched = new CurrentTournamentsDto.TournamentDetails(new TournamentDto(directorTournament, ownerId,
+                List.of(ownerId), "MEDIAN_IMPS", null, null, "Кубок", TournamentStatus.CREATED, false),
+                new TournamentPlayers(List.of(bob), List.of()));
+        when(tournaments.getCurrentTournaments(ownerId)).thenReturn(new CurrentTournamentsDto(null, switched));
         assertFalse(session.handleMessage(callback(pairs), client));
+        String title = lastMessage().getText();
+        assertTrue(title.startsWith("Турнир: Кубок\n"));
+        assertTrue(title.endsWith("\nПары: 0"));
         assertFalse(session.handleMessage(callback(playerSettings), client));
         assertEquals(title, lastMessage().getText());
-        assertFalse(session.handleMessage(callback(buttonEnding(":settings")), client));
-        assertTrue(lastMessage().getText().contains(sameTournament ? "Поддержка команд: Да" : "Поддержка команд: Нет"));
+        String currentPairs = buttonEnding(":pairs");
+        when(tournaments.getCurrentTournaments(ownerId)).thenReturn(new CurrentTournamentsDto(null, null));
+        assertTrue(session.handleMessage(callback(currentPairs), client));
+        assertTrue(lastMessage().getText().contains("нет текущего турнира"));
         assertTrue(sentMessages().stream().noneMatch(sent -> sent.getText().contains(playerTournament.toString())
                 || sent.getText().contains(directorTournament.toString())));
     }
@@ -236,10 +230,8 @@ public class TournamentCommandsTests {
         UserIdentityService identities = mock(UserIdentityService.class);
         MainCommandHandler dispatcher = new MainCommandHandler(List.of(new GetCurrentTournamentsHandler(tournaments, tournamentSettings)), identities);
 
-        UserSession session = dispatcher.handle(message("/current"), client, "current").orElseThrow();
-
-        assertEquals(List.of("Как игрок", "Как судья"), buttons().stream().map(InlineKeyboardButton::getText).toList());
-        assertTrue(session.handleMessage(callback(buttonEnding(":player")), client));
+        assertTrue(dispatcher.handle(message("/current"), client, "current").isEmpty());
+        assertNull(lastMessage().getReplyMarkup());
         assertTrue(lastMessage().getText().contains("/profile"));
         verify(tournaments, never()).getCurrentTournaments(any());
         assertTrue(TelegramCommandMenu.commandNames(thor.bridge_tournament.core.port.dto.UserTournamentContextDto.unregistered())
@@ -279,13 +271,18 @@ public class TournamentCommandsTests {
         verify(tournaments, never()).getAllPlayers(alice.id());
     }
 
+    private UserSession openDirectorSelection() throws TelegramApiException {
+        when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(), List.of(), selectedTournament));
+        return new AddTournamentDirectorHandler(tournaments, users)
+                .handle(message("/addtd"), client, ownerId).orElseThrow();
+    }
+
     @Test
     public void userSelectionSupportsPaginationAndIgnoresInvalidInput() throws Exception {
         List<UserDto> candidates = IntStream.range(0, 20)
                 .mapToObj(i -> new UserDto(UUID.randomUUID(), null, "Игрок %02d".formatted(i), "Иванов", null)).toList();
         when(users.getAllPlayers()).thenReturn(candidates);
-        UserSession session = new AddTournamentDirectorHandler(tournaments, users)
-                .handle(message("/addtd"), client, ownerId).orElseThrow();
+        UserSession session = openDirectorSelection();
         assertFalse(session.handleMessage(message("не кнопка"), client));
         assertFalse(session.handleMessage(message("Иванов"), client));
         String next = buttonEnding(":page:1");
@@ -294,7 +291,7 @@ public class TournamentCommandsTests {
         assertTrue(lastMessage().getText().contains("Страница 2 из 3"));
         assertTrue(buttons().stream().allMatch(button -> button.getCallbackData().getBytes(StandardCharsets.UTF_8).length <= 64));
         assertTrue(session.handleMessage(callback(userButton(candidates.get(12))), client));
-        verify(tournaments).addTournamentDirector(ownerId, candidates.get(12).id());
+        verify(tournaments).inviteTournamentDirector(ownerId, candidates.get(12).id(), selectedTournament);
     }
 
     @Test
@@ -557,17 +554,16 @@ public class TournamentCommandsTests {
     public void surnameLookupListsAllMatchesAndNewSearchInvalidatesOldButtons() throws Exception {
         var another = new UserDto(UUID.randomUUID(), null, "Вера", alice.surname(), 4d);
         when(users.getAllPlayers()).thenReturn(List.of(owner, alice, another, bob));
-        UserSession session = new AddTournamentDirectorHandler(tournaments, users)
-                .handle(message("/addtd"), client, ownerId).orElseThrow();
+        UserSession session = openDirectorSelection();
         assertFalse(session.handleMessage(message("  иВаНоВа  "), client));
         assertTrue(buttons().stream().anyMatch(button -> button.getCallbackData().endsWith(alice.id().toString())));
         assertTrue(buttons().stream().anyMatch(button -> button.getCallbackData().endsWith(another.id().toString())));
         String oldSelection = userButton(alice);
-        verify(tournaments, never()).addTournamentDirector(any(), any());
+        verify(tournaments, never()).inviteTournamentDirector(any(), any(), any());
         assertFalse(session.handleMessage(message("Петров"), client));
         assertFalse(session.handleMessage(callback(oldSelection), client));
         assertTrue(session.handleMessage(callback(userButton(bob)), client));
-        verify(tournaments).addTournamentDirector(ownerId, bob.id());
+        verify(tournaments).inviteTournamentDirector(ownerId, bob.id(), selectedTournament);
         verify(users).findBySurname("иВаНоВа");
         verify(users, never()).findByUsername(any(), anyString());
     }
@@ -624,17 +620,16 @@ public class TournamentCommandsTests {
     }
 
     @Test
-    public void addDirectorCanRestoreTheBindingOfAnAlreadyAssignedDirector() throws Exception {
+    public void addDirectorOffersAnAlreadyAssignedDirectorAnotherInvitation() throws Exception {
         when(tournaments.getTds(ownerId)).thenReturn(List.of(owner, bob));
-        UserSession session = new AddTournamentDirectorHandler(tournaments, users)
-                .handle(message("/addtd"), client, ownerId).orElseThrow();
+        UserSession session = openDirectorSelection();
         assertFalse(session.handleMessage(message("@owner"), client));
         assertTrue(sentMessages().stream().anyMatch(sent -> sent.getText().contains("уже судите этот турнир")));
         assertFalse(session.handleMessage(message("Петров"), client));
         assertTrue(session.handleMessage(callback(userButton(bob)), client));
-        verify(tournaments, never()).addTournamentDirector(ownerId, ownerId);
-        verify(tournaments).addTournamentDirector(ownerId, bob.id());
-        assertTrue(lastMessage().getText().contains("Турнир привязан для судьи"));
+        verify(tournaments, never()).inviteTournamentDirector(ownerId, ownerId, selectedTournament);
+        verify(tournaments).inviteTournamentDirector(ownerId, bob.id(), selectedTournament);
+        assertTrue(lastMessage().getText().contains("Судья добавлен"));
     }
 
     @ParameterizedTest

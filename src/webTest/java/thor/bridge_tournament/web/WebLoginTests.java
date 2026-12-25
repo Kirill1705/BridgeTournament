@@ -19,10 +19,13 @@ import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.chat.Chat;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import thor.bridge_tournament.BridgeTournamentApplication;
+import thor.bridge_tournament.presentation.telegram.TelegramBotMainClass;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
+import thor.bridge_tournament.core.exception.TournamentSelectionChangedException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.core.port.input.TournamentService;
@@ -104,6 +107,7 @@ public class WebLoginTests {
     @Autowired private WebAccounts accounts;
     @Autowired private ObjectMapper json;
     @Autowired private TelegramLogin handler;
+    @Autowired private TelegramBotMainClass bot;
     @Autowired private UserIdentityService identities;
     @Autowired private UserService users;
     @Autowired private TournamentService tournaments;
@@ -502,7 +506,14 @@ public class WebLoginTests {
     }
 
     private void decide(String data, long id, String username) throws Exception {
+        Update update = callback(data, id, username);
+        assertTrue(handler.canHandle(update));
+        handler.handle(update, telegram);
+    }
+
+    private Update callback(String data, long id, String username) {
         var message = new Message();
+        message.setMessageId(17);
         message.setChat(new Chat(id, PRIVATE));
         var callback = new CallbackQuery();
         callback.setId("login");
@@ -513,8 +524,106 @@ public class WebLoginTests {
         callback.setData(data);
         var update = new Update();
         update.setCallbackQuery(callback);
-        assertTrue(handler.canHandle(update));
-        handler.handle(update, telegram);
+        return update;
+    }
+
+    @Test
+    public void webCreationSelectsForLinkedOwnerAndDirectorsDecideInTheirOwnChat() throws Exception {
+        long ownerTelegram = 9876911;
+        long guestTelegram = 9876912;
+        var owner = new Browser();
+        owner.session();
+        owner.post(REGISTER, credentials("Капитанский", NAME, PASSWORD), 200);
+        UUID ownerId = UUID.fromString(owner.session().get(PROFILE).get(ID).asString());
+        String first = owner.create("Без Telegram");
+        assertNull(tournaments.getCurrentTournaments(ownerId).directorTournament());
+        identities.linkVerifiedAccount(ownerId, identity(ownerTelegram), null);
+        String name = "Кубок судей";
+        String target = owner.create(name);
+        owner.api(GET, DESK, first, null, 200);
+        assertEquals(target, currentDirector(ownerId));
+
+        UUID guest = identities.register(identity(guestTelegram), new UserDto(null, null, NAME, "Приглашённый", 2.5));
+        tournaments.createTournament(guest, "MP", "Предыдущий");
+        tournaments.addPlayer(guest, guest);
+        String previous = currentDirector(guest);
+        String directors = DIRECTOR + "/directors";
+        assertThrows(TournamentSelectionChangedException.class,
+                () -> tournaments.inviteTournamentDirector(ownerId, guest, UUID.fromString(first)));
+        assertFalse(tournaments.getTds(ownerId).stream().anyMatch(d -> d.id().equals(guest)));
+        clearInvocations(telegram);
+        owner.api(POST, directors, target, Map.of("userId", guest, "invite", false), 204);
+        verify(telegram, never()).execute(any(SendMessage.class));
+        assertEquals(previous, currentDirector(guest));
+
+        owner.api(POST, directors, target, Map.of("userId", guest, "invite", true), 204);
+        InlineKeyboardMarkup prompt = invitation(guestTelegram, name);
+        String accept = prompt.getKeyboard().getFirst().getFirst().getCallbackData();
+        String decline = prompt.getKeyboard().getFirst().getLast().getCallbackData();
+        assertEquals(previous, currentDirector(guest));
+        bot.consume(callback(accept, ownerTelegram, null));
+        bot.consume(callback(decline, guestTelegram, null));
+        bot.consume(callback(accept, guestTelegram, null));
+        assertEquals(previous, currentDirector(guest));
+        assertEquals(previous, tournaments.getCurrentTournaments(guest).playerTournament().tournament().id().toString());
+        assertTrue(tournaments.getTds(ownerId).stream().anyMatch(d -> d.id().equals(guest)));
+
+        clearInvocations(telegram);
+        tournaments.inviteTournamentDirector(ownerId, guest);
+        String replaced = invitation(guestTelegram, name).getKeyboard().getFirst().getFirst().getCallbackData();
+        clearInvocations(telegram);
+        tournaments.inviteTournamentDirector(ownerId, guest);
+        String latest = invitation(guestTelegram, name).getKeyboard().getFirst().getFirst().getCallbackData();
+        bot.consume(callback(replaced, guestTelegram, null));
+        assertEquals(previous, currentDirector(guest));
+        bot.consume(callback(latest, guestTelegram, null));
+        assertEquals(target, currentDirector(guest));
+        assertNull(tournaments.getCurrentTournaments(guest).playerTournament());
+        assertEquals(guest, tournaments.getRegistrationPlayers(UUID.fromString(previous)).playersWithOutPair().getFirst().id());
+        tournaments.createTournament(guest, "MP", "Следующий");
+        String next = currentDirector(guest);
+        bot.consume(callback(latest, guestTelegram, null));
+        assertEquals(next, currentDirector(guest));
+
+        clearInvocations(telegram);
+        tournaments.inviteTournamentDirector(ownerId, guest);
+        String expired = invitation(guestTelegram, name).getKeyboard().getFirst().getFirst().getCallbackData();
+        owner.api(POST, DIRECTOR + "/start", target, null, 204);
+        owner.api(POST, DIRECTOR + "/publish-results", target, null, 204);
+        owner.api(POST, DIRECTOR + "/finish", target, null, 204);
+        bot.consume(callback(expired, guestTelegram, null));
+        assertEquals(next, currentDirector(guest));
+    }
+
+    @Test
+    public void missingTelegramOrDeliveryFailureDoesNotUndoDirectorAccess() throws Exception {
+        UUID owner = identities.register(identity(9876913), new UserDto(null, null, NAME, "Организатор", 2.5));
+        UUID offline = users.register(new UserDto(null, null, NAME, "Местный", 2.5));
+        UUID blocked = identities.register(identity(9876914), new UserDto(null, null, NAME, "Недоступный", 2.5));
+        tournaments.createTournament(owner, "MP", "Летний");
+        clearInvocations(telegram);
+        tournaments.inviteTournamentDirector(owner, offline);
+        verify(telegram, never()).execute(any(SendMessage.class));
+        doThrow(new TelegramApiException("blocked")).when(telegram).execute(any(SendMessage.class));
+        tournaments.inviteTournamentDirector(owner, blocked);
+        verify(telegram).execute(any(SendMessage.class));
+        assertEquals(3, tournaments.getTds(owner).size());
+        assertNull(tournaments.getCurrentTournaments(offline).directorTournament());
+        assertNull(tournaments.getCurrentTournaments(blocked).directorTournament());
+    }
+
+    private String currentDirector(UUID user) {
+        return tournaments.getCurrentTournaments(user).directorTournament().tournament().id().toString();
+    }
+
+    private InlineKeyboardMarkup invitation(long telegramId, String name) throws Exception {
+        ArgumentCaptor<SendMessage> sent = ArgumentCaptor.forClass(SendMessage.class);
+        verify(telegram).execute(sent.capture());
+        assertEquals(Long.toString(telegramId), sent.getValue().getChatId());
+        assertTrue(sent.getValue().getText().contains(name));
+        InlineKeyboardMarkup prompt = (InlineKeyboardMarkup) sent.getValue().getReplyMarkup();
+        assertEquals(List.of("Принять", "Отклонить"), prompt.getKeyboard().getFirst().stream().map(button -> button.getText()).toList());
+        return prompt;
     }
 
     @Test
@@ -583,7 +692,7 @@ public class WebLoginTests {
         assertEquals(1, handles.size());
         assertEquals(publicId.toString(), handles.get(0).get(ID).asString());
         browser.api(GET, search + "Лис", null, null, 400);
-        String foreign = tournaments.createUnboundTournament(publicId, "MP", "Чужой турнир").toString();
+        String foreign = tournaments.createWebTournament(publicId, "MP", "Чужой турнир").toString();
         browser.api(GET, search + "Лис", foreign, null, 403);
     }
 

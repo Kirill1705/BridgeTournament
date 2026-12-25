@@ -4,6 +4,7 @@ import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import thor.bridge_tournament.core.domain.board.Board;
+import thor.bridge_tournament.core.domain.identity.IdentityProvider;
 import thor.bridge_tournament.core.domain.BoardEntryManager;
 import thor.bridge_tournament.core.domain.movement.AverageBoardSelector;
 import thor.bridge_tournament.core.domain.movement.Movement;
@@ -78,9 +79,10 @@ public class TournamentServiceImpl implements TournamentService {
     private final BoardEntryManager boardEntryManager;
     private final BoardResultSender sender;
     private final TournamentTeamRepository teams;
+    private final ExternalAccountRepository accounts;
 
     @Override
-    public UUID createUnboundTournament(UUID ownerId, String countType, String name) {
+    public UUID createWebTournament(UUID ownerId, String countType, String name) {
         return createTournament(ownerId, null, countType, name, null, false, false);
     }
 
@@ -90,12 +92,13 @@ public class TournamentServiceImpl implements TournamentService {
     }
 
     private UUID createTournament(UUID ownerId, Integer boards, String countType, String name, Integer rounds,
-                                  boolean withMovement, boolean selectForOwner) {
+                                  boolean withMovement, boolean alwaysSelect) {
         return transactionalManager.executeTransactional(() -> {
             availablePlayer(ownerId, null);
             Tournament tournament = new Tournament(ownerId, boards, rounds, CountType.fromStandardName(countType), name, withMovement);
             TournamentDto tournamentDto = TournamentMapper.toDto(tournament);
             UUID uuid = currentTournamentManager.getTournamentRepository().save(tournamentDto);
+            boolean selectForOwner = alwaysSelect || accounts.hasAccount(ownerId, IdentityProvider.TELEGRAM);
             if (selectForOwner) currentTournamentManager.updateBindings(bindings -> bindings.switchTd(uuid, ownerId));
             if (withMovement) {
                 getBoards(tournament, uuid);
@@ -108,9 +111,17 @@ public class TournamentServiceImpl implements TournamentService {
 
     @Override
     public void addTournamentDirector(UUID ownerId, UUID tdId) {
+        addTournamentDirector(ownerId, tdId, false, null);
+    }
+
+    @Override
+    public void inviteTournamentDirector(UUID ownerId, UUID tdId, UUID expectedTournamentId) {
+        addTournamentDirector(ownerId, tdId, true, expectedTournamentId);
+    }
+
+    private void addTournamentDirector(UUID ownerId, UUID tdId, boolean invite, UUID expectedTournamentId) {
         transactionalManager.executeTransactional(() -> {
-            Tournament tournament = lockTournament(currentTournamentManager.getByTd(ownerId));
-            tournament.checkDirector(ownerId);
+            Tournament tournament = lockDirectorTournament(ownerId, expectedTournamentId);
             availablePlayer(tdId, tournament.getUuid());
             if (tournament.getTds().contains(tdId)) {
                 tournament.checkParticipantsCanBeChanged();
@@ -118,7 +129,14 @@ public class TournamentServiceImpl implements TournamentService {
                 tournament.addTd(tdId);
                 currentTournamentManager.getTournamentRepository().save(TournamentMapper.toDto(tournament));
             }
-            currentTournamentManager.updateBindings(bindings -> bindings.switchTd(tournament.getUuid(), tdId));
+            if (invite) {
+                confirmationSender.inviteDirector(new ConfirmationSender.DirectorInvitation(tournament.getUuid(), tournament.getName(), tdId));
+            } else {
+                currentTournamentManager.updateBindings(bindings -> bindings.switchTd(tournament.getUuid(), tdId));
+            }
+            transactionalManager.afterCommit(() -> log.info(
+                    "tournament_director_added tournament_id={} actor_id={} director_id={} invite={}",
+                    tournament.getUuid(), ownerId, tdId, invite));
         });
     }
 
@@ -542,7 +560,7 @@ public class TournamentServiceImpl implements TournamentService {
     private void startTournament(UUID directorId, UUID tournamentId, boolean useLegacySetup) {
         transactionalManager.executeTransactional(() -> {
             TournamentRepository repository = currentTournamentManager.getTournamentRepository();
-            Tournament tournament = lockTournamentForStart(directorId, tournamentId);
+            Tournament tournament = lockDirectorTournament(directorId, tournamentId);
             TournamentStatus previousStatus = tournament.getStatus();
             tournament.start();
             if (!useLegacySetup || tournament.getBoards() == null || tournament.hasSchedule()) {
@@ -582,7 +600,7 @@ public class TournamentServiceImpl implements TournamentService {
     @Override
     public void cancelTournamentStart(UUID directorId) {
         transactionalManager.executeTransactional(() -> {
-            Tournament tournament = lockTournamentForStart(directorId, null);
+            Tournament tournament = lockDirectorTournament(directorId, null);
             TournamentStatus previousStatus = tournament.getStatus();
             tournament.cancelStart();
             UUID tournamentId = tournament.getUuid();
@@ -594,7 +612,7 @@ public class TournamentServiceImpl implements TournamentService {
         });
     }
 
-    private Tournament lockTournamentForStart(UUID directorId, UUID expectedId) {
+    private Tournament lockDirectorTournament(UUID directorId, UUID expectedId) {
         Tournament tournament = lockTournament(currentTournamentManager.getByTd(directorId));
         if (expectedId != null && !expectedId.equals(tournament.getUuid())) {
             throw new TournamentSelectionChangedException(expectedId, tournament.getUuid());

@@ -26,8 +26,7 @@ public class GetCurrentTournamentsHandler implements CommandHandler {
     @Override
     public Optional<UserSession> handle(Update update, TelegramClient client, UUID userId) throws TelegramApiException {
         CurrentTournamentSession session = new CurrentTournamentSession(service, settings, userId, update);
-        session.sendRolePrompt(client);
-        return Optional.of(session);
+        return session.showTournament(client) ? Optional.of(session) : Optional.empty();
     }
 
     @Override

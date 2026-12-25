@@ -146,10 +146,12 @@ export function Numeric({ name, label, value, optional }: { name: string, label:
 }
 type RecordLayout = 'schedule' | 'match' | 'drafts'
 
-export function Table({ heads, children, layout }: {
-  heads: ReactNode[], children: ReactNode, layout?: 'protocol' | RecordLayout
+export function Table({ heads, children, layout, scrollLabel }: {
+  heads: ReactNode[], children: ReactNode, layout?: 'protocol' | RecordLayout, scrollLabel?: string
 }) {
-  return <div className={layout ? 'table-box records ' + layout : 'table-box'}><table>
+  const classes = layout ? 'table-box records ' + layout : 'table-box'
+  return <div className={scrollLabel ? classes + ' scroll-table' : classes}
+    role={scrollLabel ? 'region' : undefined} aria-label={scrollLabel} tabIndex={scrollLabel ? 0 : undefined}><table>
     <thead><tr>{heads.map((h, i) => <th key={i}>{h}</th>)}</tr></thead><tbody>{children}</tbody>
   </table></div>
 }
