@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
-import { ArrowLeft, ChevronRight, Plus, Trash2, Upload } from 'lucide-react'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { ArrowLeft, Camera, ChevronRight, Images, Plus, Trash2, Upload } from 'lucide-react'
 import { ApiError, currentPath, deskPath, td, type Board, type Protocol } from './model'
 import { Empty, Form, Numeric, useDesk, useRemote, useUI } from './ui'
 import { EntryForm, ProtocolTable } from './Results'
 import { BoardDiagram, HandCards } from './BoardDiagram'
 import { BoardLayout } from './OpeningLeads'
+import { prepareHandPhoto } from './handPhoto'
 
 const boardPath = currentPath + '/boards/'
 const allDeals = td + '/boards/deals'
@@ -72,8 +73,22 @@ function Hand({ board, direction }: { board: Board, direction: string }) {
   const [hand, setHand] = useState(board.deal?.hands[direction] || '')
   const [reset, setReset] = useState(false)
   const [photo, setPhoto] = useState(false)
+  const camera = useRef<HTMLInputElement>(null)
+  const gallery = useRef<HTMLInputElement>(null)
   const path = boardPath + board.number + '/deal/hands/' + direction
   const query = '?tournamentId=' + api.id
+  function recognize(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0]
+    if (!file) return
+    event.currentTarget.value = ''
+    run(async () => {
+      const image = await prepareHandPhoto(file)
+      const result = await api.request<{ hand: string }>(path + '/recognition' + query, 'POST', image)
+      setHand(result.hand)
+      setPhoto(true)
+    }, false)
+  }
+
   async function save(confirmedPreviousHand?: string): Promise<string> {
     const body = { hand: hand.trim(), confirmedPreviousHand }
     try {
@@ -99,21 +114,21 @@ function Hand({ board, direction }: { board: Board, direction: string }) {
     }
   }
   return <Form label="Сохранить руку" submit={() => save()}>
-    <label>Карты в формате PBN<input value={hand} onChange={e => setHand(e.target.value)} required placeholder="AKQJ.T98.765.432"/></label>
+    <label>Карты в формате PBN<input value={hand} disabled={busy} onChange={e => setHand(e.target.value)} required placeholder="AKQJ.T98.765.432"/></label>
     {hand.trim() && (hand.split('.').length > 4 ? <small className="choice-hint">Укажите четыре масти через точку.</small>
       : <div className="hand-preview" aria-live="polite"><HandCards hand={hand}/></div>)}
     <small>Пики, червы, бубны, трефы. Разделитель — точка, десятка — T.</small>
-    <label>Распознать по фото<input type="file" accept="image/jpeg,image/png" disabled={busy} onChange={e => {
-      const file = e.target.files?.[0]
-      if (!file) return
-      e.target.value = ''
-      run(async () => {
-        if (file.size > 4 * 1024 * 1024) throw Error('Размер фото не должен превышать 4 МБ.')
-        const result = await api.request<{ hand: string }>(path + '/recognition' + query, 'POST', file)
-        setHand(result.hand)
-        setPhoto(true)
-      }, false)
-    }}/></label>
+    <div className="hand-photo" role="group" aria-label="Распознать по фото">
+      <strong>Распознать по фото</strong>
+      <input hidden ref={camera} type="file" accept="image/*" capture="environment" disabled={busy} onChange={recognize}/>
+      <input hidden ref={gallery} type="file" accept="image/*" disabled={busy} onChange={recognize}/>
+      <button type="button" className="btn camera" disabled={busy} onClick={() => camera.current?.click()}>
+        <Camera/>Сделать фото
+      </button>
+      <button type="button" className="btn" disabled={busy} onClick={() => gallery.current?.click()}>
+        <Images/><span className="gallery-label">Из галереи</span><span className="file-label">Загрузить фото</span>
+      </button>
+    </div>
     {photo && <p className="warning">Проверьте распознанные карты перед сохранением.</p>}
     <label className="check"><input type="checkbox" checked={reset} onChange={e => setReset(e.target.checked)}/>
       При конфликте очистить все остальные руки</label>
