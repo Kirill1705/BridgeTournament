@@ -35,7 +35,7 @@ python3 movements/import_movements.py --apply --container bridgetournament-dev-p
 
 # Продовая БД: SSH-доступ должен быть заранее настроен у оператора.
 python3 movements/import_movements.py --apply \
-  --ssh bridge-deploy@45.66.160.180 --container bridgetournament-vps-postgres-1
+  --ssh "bridge-deploy@${VPS_HOST:?Укажите адрес действующего VPS}" --container bridgetournament-vps-postgres-1
 
 # Сверить все расписания с БД без записи.
 python3 movements/import_movements.py --verify --container bridgetournament-dev-postgres-1

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import time
 
@@ -25,6 +26,14 @@ def schedule(project, destination):
         raise SystemExit("Expected the deployment project and its stats directory")
     if any(c in str(directory) for c in "\n\r%"):
         raise SystemExit("Unsupported cron directory")
+    if project == "bridgetournament-vps" and directory == Path("/opt/bridge-tournament/observability"):
+        timer = "bridge-container-stats.timer"
+        if shutil.which("systemctl") and subprocess.run(
+                ["systemctl", "is-active", "--quiet", timer], timeout=10).returncode == 0:
+            print("Docker statistics scheduled with", timer)
+            return
+    if not shutil.which("crontab"):
+        raise SystemExit("No active statistics timer or crontab. Install bridge-container-stats.timer on the VPS.")
     job = f"* * * * * cd {shlex.quote(str(directory))} && python3 containers.py {project} stats"
     result = subprocess.run(["crontab", "-l"], capture_output=True, text=True, timeout=10,
                             env=dict(os.environ, LC_ALL="C"))

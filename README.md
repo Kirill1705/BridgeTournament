@@ -193,10 +193,9 @@ git add <файлы-релиза>
 После публикации сайт и MCP проверяются по HTTPS. CD ждёт новую метрику приложения
 с VPS перед обновлением дашборда и правил оповещения.
 
-На VPS нужны Docker Compose, Bash, Python 3, curl, tar и flock. Для непрерывного
-сбора статистики контейнеров нужны запущенный cron и доступ к crontab пользователя деплоя.
-Для публикации сайта
-передаются `frontend.tar.gz`, `deploy.sh` и `publish-frontend.sh`. В полном релизе
+На VPS нужны Docker Compose, Bash, Python 3, curl, tar и flock. Для сбора статистики
+контейнеров раз в минуту используйте [таймер systemd или cron](observability/README.md#vps-и-cd).
+Для публикации сайта передаются `frontend.tar.gz`, `deploy.sh` и `publish-frontend.sh`. В полном релизе
 также передаются `image.tar.gz`, `docker-compose.yml`, `mcp-certbot.py`,
 `telegram-profiles.json` и `sync-telegram-profile.py`.
 Образ приложения содержит JRE, `app-vps.jar` под именем `app.jar` и нативную DDS. Образ распознавателя содержит Python,

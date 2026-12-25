@@ -94,11 +94,25 @@ CD передаёт четыре параметра записи и ключ All
 в Grafana. Для замены ключей обновите секреты окружения и выполните деплой до
 истечения старых ключей. После успешной проверки отзовите прежние ключи.
 
-Для статистики Docker CD добавляет одну запись в crontab пользователя деплоя.
-Раз в минуту `containers.py` записывает агрегаты в `observability/stats`.
-У Alloy нет доступа к Docker socket. Если графики контейнеров пусты, проверьте
-работу cron, `crontab -l` и время обновления `stats/containers.prom`.
-Данные старше трёх минут скрываются.
+На VPS с systemd для сбора статистики Docker установите таймер один раз
+из каталога `observability` от root. Он запускает `containers.py` от имени
+`bridge-deploy` раз в минуту после установки файлов мониторинга.
+
+```sh
+install -m 644 bridge-container-stats.service bridge-container-stats.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now bridge-container-stats.timer
+systemctl list-timers bridge-container-stats.timer
+```
+
+Для стандартной установки CD проверяет активность таймера. Если таймера нет,
+CD использует crontab пользователя деплоя при наличии cron. Используйте один
+планировщик. Данные в `observability/stats/containers.prom` старше трёх минут
+скрываются. У Alloy нет доступа к Docker socket.
+
+Каталог `/var/lib/alloy` принадлежит пользователю образа с UID и GID 473.
+Контейнер запускается с этими правами. Compose ждёт ответа HTTP 200 от
+`/-/ready` внутри контейнера. При смене образа проверьте владельца тома.
 
 После проверки HTTPS команда `python3 -B observability/provision.py --cloud --sync-only --verify-prod`
 ждёт новую успешную проверку `up{project="bridge",job="bridge",bridge_env="prod"}`.
