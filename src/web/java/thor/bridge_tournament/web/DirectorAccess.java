@@ -20,10 +20,14 @@ import java.util.UUID;
 public class DirectorAccess {
     private static final Logger LOG = LoggerFactory.getLogger(DirectorAccess.class);
     public static final String HEADER = "X-Tournament-Id";
+    private static final String RECOGNIZE = "recognize";
+    private static final String MINIMAX = "minimax";
+    private final WebRateLimits limits;
     private final HttpServletRequest request;
     private final TournamentOperationsAccess access;
 
-    public DirectorAccess(HttpServletRequest request, TournamentOperationsAccess access) {
+    public DirectorAccess(HttpServletRequest request, TournamentOperationsAccess access, WebRateLimits limits) {
+        this.limits = limits;
         this.request = request;
         this.access = access;
     }
@@ -45,7 +49,10 @@ public class DirectorAccess {
         LOG.info("web_director_action actor_id={} tournament_id={} action={}", actor, id, action.getSignature().toShortString());
         // These services check an explicit tournament ID. Keep remote calls and DDS dispatch outside the wrapper transaction.
         String method = action.getSignature().getName();
-        boolean forUpdate = !"GET".equals(request.getMethod()) && !"recognize".equals(method) && !"minimax".equals(method);
+        boolean post = "POST".equals(request.getMethod());
+        if (post && RECOGNIZE.equals(method)) limits.check(WebRateLimits.Action.RECOGNITION, actor.toString());
+        if (post && MINIMAX.equals(method)) limits.check(WebRateLimits.Action.MINIMAX, actor.toString());
+        boolean forUpdate = !"GET".equals(request.getMethod()) && !RECOGNIZE.equals(method) && !MINIMAX.equals(method);
         return access.asDirector(actor, id, forUpdate, () -> invoke(action));
     }
 

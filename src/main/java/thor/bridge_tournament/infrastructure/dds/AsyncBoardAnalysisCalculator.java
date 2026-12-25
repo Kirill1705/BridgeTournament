@@ -21,6 +21,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.ObjLongConsumer;
 
 @Slf4j
 public class AsyncBoardAnalysisCalculator implements BoardAnalysisCalculator, AutoCloseable {
@@ -32,6 +33,15 @@ public class AsyncBoardAnalysisCalculator implements BoardAnalysisCalculator, Au
             Thread.ofPlatform().daemon(true).name("dds-timeout").factory());
     private final ExecutorService callbacks = Executors.newVirtualThreadPerTaskExecutor();
     private final ConcurrentMap<CalculationKey, Calculation> pending = new ConcurrentHashMap<>();
+    private volatile ObjLongConsumer<String> completion = (outcome, nanos) -> {};
+
+    public int queued() {
+        return worker.getQueue().size();
+    }
+
+    public void onCompletion(ObjLongConsumer<String> observer) {
+        completion = observer;
+    }
 
     public AsyncBoardAnalysisCalculator(DoubleDummySolver solver, BoardAnalysisService results, Duration timeout, int queueCapacity) {
         if (timeout.isZero() || timeout.isNegative()) throw new IllegalArgumentException("DDS timeout must be positive");
@@ -102,7 +112,7 @@ public class AsyncBoardAnalysisCalculator implements BoardAnalysisCalculator, Au
                     TimeUnit.NANOSECONDS.toMillis(startedAt - requestedAt));
             try {
                 DoubleDummyDto analysis = solver.calculate(board.deal());
-                boolean accepted = finish();
+                boolean accepted = finish("success");
                 log.info("Завершён расчёт DDS: tournament_id={} board_id={} board_number={} calculation_ms={} accepted={}",
                         key.tournamentId(), board.id(), board.number(), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt), accepted);
                 if (accepted) dispatch(() -> {
@@ -118,15 +128,16 @@ public class AsyncBoardAnalysisCalculator implements BoardAnalysisCalculator, Au
             }
         }
 
-        private boolean finish() {
+        private boolean finish(String outcome) {
             if (!finished.compareAndSet(false, true)) return false;
             if (deadline != null) deadline.cancel(false);
             pending.remove(key, this);
+            completion.accept(outcome, System.nanoTime() - requestedAt);
             return true;
         }
 
         private void fail(String reason, Throwable error) {
-            if (!finish()) return;
+            if (!finish(error == null ? "timeout" : error instanceof RejectedExecutionException ? "full" : "error")) return;
             log.warn("Ошибка DDS: tournament_id={} board_id={} board_number={} started={} total_ms={} reason={}",
                     key.tournamentId(), board.id(), board.number(), startedAt != 0,
                     TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - requestedAt), reason, error);

@@ -30,6 +30,7 @@ target/
 /.codex/
 /.agents/
 /.tmp/
+/observability/__pycache__/
 /.local/local-api/
 /.local/mcp-tls/
 /frontend/node_modules/

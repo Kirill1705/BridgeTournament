@@ -52,7 +52,7 @@ if [[ "$mode" == plan ]]; then
 fi
 
 [[ -s frontend.tar.gz ]]
-files=(frontend.tar.gz deploy/deploy.sh deploy/publish-frontend.sh)
+files=(frontend.tar.gz deploy/deploy.sh deploy/publish-frontend.sh observability/config.alloy observability/production.yaml observability/containers.py)
 if [[ "$mode" == full ]]; then
   [[ -s image.tar.gz ]]
   files+=(image.tar.gz deploy/docker-compose.yml deploy/mcp-certbot.py deploy/telegram-profiles.json deploy/sync-telegram-profile.py)
@@ -60,10 +60,17 @@ elif [[ "$mode" != frontend ]]; then
   exit 1
 fi
 
+: "${GRAFANA_METRICS_URL:?Set the production Prometheus endpoint}"
+: "${GRAFANA_METRICS_USER:?Set the production Prometheus ID}"
+: "${GRAFANA_LOGS_URL:?Set the production Loki endpoint}"
+: "${GRAFANA_LOGS_USER:?Set the production Loki ID}"
+: "${GRAFANA_WRITE_TOKEN:?Set the production Alloy write token}"
 ssh "${options[@]}" "$target" "mkdir -p '$release'"
 # Explicit allowlist: no source tree, local .env files, caches or database dumps.
 scp "${options[@]}" "${files[@]}" "$target:$release/"
-ssh "${options[@]}" "$target" "bash '$release/deploy.sh' '$GITHUB_SHA' '$public_ip' '$mode' '$backend_id'"
+# Keep the write credential out of the release archive, SSH command line and logs.
+printf '%s\n' "$GRAFANA_METRICS_URL" "$GRAFANA_METRICS_USER" "$GRAFANA_LOGS_URL" "$GRAFANA_LOGS_USER" "$GRAFANA_WRITE_TOKEN" |
+  ssh "${options[@]}" "$target" "bash '$release/deploy.sh' '$GITHUB_SHA' '$public_ip' '$mode' '$backend_id' --cloud"
 
 tar -xOf frontend.tar.gz index.html > "$temporary/index.html"
 curl --noproxy '*' --silent --show-error --fail --connect-timeout 5 --max-time 15 --retry 2 \

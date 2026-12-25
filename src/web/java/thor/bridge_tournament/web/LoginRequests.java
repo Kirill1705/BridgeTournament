@@ -2,7 +2,6 @@ package thor.bridge_tournament.web;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -23,36 +22,17 @@ public class LoginRequests {
     private static final Logger LOG = LoggerFactory.getLogger(LoginRequests.class);
     private static final int CAPACITY = 1024;
     private final Map<UUID, Challenge> pending = new HashMap<>();
-    private final Map<String, Window> limits = new HashMap<>();
-    private final int requestsPerMinute;
 
-    public LoginRequests(@Value("${bridge.web.requests-per-minute}") int requestsPerMinute) {
-        if (requestsPerMinute < 1) throw new IllegalArgumentException("Лимит запросов должен быть положительным.");
-        this.requestsPerMinute = requestsPerMinute;
-    }
-
-    public synchronized void checkRate(String address, Channel channel) {
-        checkLimit(address, channel.name(), channel == Channel.TELEGRAM);
-    }
-
-    public synchronized void checkLookupRate(String address) {
-        checkLimit("lookup:" + address, "lookup", false);
-    }
-
-    private void checkLimit(String address, String operation, boolean telegram) {
-        cleanup();
-        Window window = limits.get(address);
-        boolean limited = window == null ? limits.size() >= CAPACITY : window.count() >= requestsPerMinute;
-        if (limited || telegram && pending.size() >= CAPACITY) {
-            LOG.info("web_login_throttled operation={}", operation);
+    private void checkCapacity() {
+        if (pending.size() >= CAPACITY) {
+            LOG.warn("web_login_throttled operation=telegram_capacity");
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Слишком много запросов. Повторите через минуту.");
         }
-        limits.put(address, window == null ? new Window(Instant.now().plusSeconds(60), 1)
-                : new Window(window.end(), window.count() + 1));
     }
 
     public synchronized Ticket begin(String previous, Link link) {
         cancel(previous);
+        checkCapacity();
         UUID id = UUID.randomUUID();
         String key = id + "." + WebSecrets.token();
         var request = new Challenge(id, key, link);
@@ -107,6 +87,7 @@ public class LoginRequests {
     }
 
     public synchronized Ticket registration(Proof proof) {
+        checkCapacity();
         UUID id = UUID.randomUUID();
         String key = id + "." + WebSecrets.token();
         var request = new Challenge(id, key, null);
@@ -136,7 +117,6 @@ public class LoginRequests {
     public synchronized void cleanup() {
         Instant now = Instant.now();
         pending.values().removeIf(request -> !now.isBefore(request.expiresAt));
-        limits.values().removeIf(window -> !now.isBefore(window.end()));
     }
 
     private Proof consume(Challenge request) {
@@ -190,8 +170,6 @@ public class LoginRequests {
     public record Ticket(String key, View view) {}
 
     public record Proof(UUID id, long telegramId, String username, Link link) {}
-
-    private record Window(Instant end, int count) {}
 
     private static final class Challenge {
         private final UUID id;

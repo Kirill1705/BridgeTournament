@@ -140,6 +140,11 @@ sudo bash scripts/vpn-guard/install-system.sh kirill
 
 ## Продакшен и релизы
 
+[Мониторинг и проверка лимитов](observability/README.md) описывает запуск Grafana,
+алерты в Telegram, изолированные сценарии k6 и подключение Grafana Cloud.
+Лимиты включены в веб-приложении независимо от мониторинга.
+Значения и область действия приведены в [настройках сайта](src/web/README.md).
+
 После push/merge в `main` GitHub Actions запускает `check webTest` на Java 25 и Node.js 22.
 Сайт открывается по адресу `https://VPS_IP/`. Один процесс Spring Boot обслуживает
 React, REST, WebSocket, Telegram и MCP. Сборка React лежит вне Docker-образа.
@@ -148,7 +153,7 @@ React, REST, WebSocket, Telegram и MCP. Сборка React лежит вне Do
 | --- | --- |
 | Первый деплой, изменение сервера, модели или конфигурации деплоя | Собирает `bootVpsJar`, проверяет HTTPS в Docker, доставляет оба образа и React. При замене приложения возможен короткий перерыв. |
 | Бэкенд совпадает с запущенной версией, например после изменений только в `frontend/` | Отправляет сборку React и скрипты публикации. Контейнеры продолжают работать, база не мигрирует. |
-| PR | Проверяет оба образа и сайт без доступа к VPS. |
+| PR | Проверяет оба образа, HTTPS и развёртывание Alloy с тестовыми данными без доступа к VPS. |
 | Ручной запуск через Actions → Build and deploy → Run workflow или `./start.sh` | Повторяет полный деплой текущего `main`, например после изменения серверного `.env`. |
 
 Для выбора режима `deploy/from-actions.sh` сравнивает хеш входных файлов сервера
@@ -183,7 +188,14 @@ git add <файлы-релиза>
 | `VPS_SSH_KEY` | Отдельный приватный Ed25519-ключ деплоя |
 | `VPS_SSH_KNOWN_HOSTS` | Проверенный ключ SSH-сервера |
 
-На VPS нужны Docker Compose, Bash, Python 3, curl, tar и flock. Для публикации сайта
+В окружении GitHub Actions `production` разрешите деплой только из ветки `main`.
+В нём хранятся [параметры и два секрета Grafana Cloud](observability/README.md#vps-и-cd).
+После публикации сайт и MCP проверяются по HTTPS. CD ждёт новую метрику приложения
+с VPS перед обновлением дашборда и правил оповещения.
+
+На VPS нужны Docker Compose, Bash, Python 3, curl, tar и flock. Для непрерывного
+сбора статистики контейнеров нужны запущенный cron и доступ к crontab пользователя деплоя.
+Для публикации сайта
 передаются `frontend.tar.gz`, `deploy.sh` и `publish-frontend.sh`. В полном релизе
 также передаются `image.tar.gz`, `docker-compose.yml`, `mcp-certbot.py`,
 `telegram-profiles.json` и `sync-telegram-profile.py`.

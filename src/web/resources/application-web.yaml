@@ -24,4 +24,14 @@ telegrambots:
 bridge:
   web:
     password-min-length: ${WEB_PASSWORD_MIN_LENGTH:7}
-    requests-per-minute: ${WEB_REQUESTS_PER_MINUTE:12}
+    limits:
+      login: ${WEB_LOGIN_PER_MINUTE:${WEB_REQUESTS_PER_MINUTE:60}}
+      registration: ${WEB_REGISTRATION_PER_MINUTE:${WEB_REQUESTS_PER_MINUTE:10}}
+      lookup: ${WEB_LOOKUP_PER_MINUTE:${WEB_REQUESTS_PER_MINUTE:30}}
+      telegram: ${WEB_TELEGRAM_PER_MINUTE:${WEB_REQUESTS_PER_MINUTE:20}}
+      recognition: ${WEB_RECOGNITION_PER_MINUTE:10}
+      minimax: ${WEB_MINIMAX_PER_MINUTE:10}
+      failures: ${WEB_LOGIN_FAILURES:5}
+      failure-window: ${WEB_LOGIN_WINDOW:10m}
+      cooldown: ${WEB_LOGIN_COOLDOWN:30s}
+      password-parallelism: ${WEB_PASSWORD_PARALLELISM:2}

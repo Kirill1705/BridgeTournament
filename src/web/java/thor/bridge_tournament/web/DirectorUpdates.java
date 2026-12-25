@@ -36,6 +36,10 @@ public class DirectorUpdates extends TextWebSocketHandler implements HandshakeIn
         this.accounts = accounts;
     }
 
+    public int connections() {
+        return sessions.size();
+    }
+
     @Override
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
                                    WebSocketHandler handler, Map<String, Object> attributes) {

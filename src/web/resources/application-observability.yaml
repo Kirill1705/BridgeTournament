@@ -1,0 +1,22 @@
+management:
+  server:
+    port: ${OBS_PORT:9091}
+    address: ${OBS_BIND_ADDRESS:127.0.0.1}
+    ssl:
+      enabled: false
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  metrics:
+    distribution:
+      slo:
+        http.server.requests: 50ms,200ms,500ms,1s,2s,5s,10s
+    enable:
+      spring.data.repository: false
+      tomcat: false
+  observations:
+    enable:
+      spring.data.repository: false
+logging:
+  config: classpath:logback-observability.xml

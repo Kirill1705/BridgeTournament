@@ -32,6 +32,7 @@ import thor.bridge_tournament.core.exception.DomainException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.service.access.OperationLogContext;
 import thor.bridge_tournament.presentation.DomainErrorMessages;
+import thor.bridge_tournament.web.WebRateLimits.Action;
 import thor.bridge_tournament.web.LoginRequests.Channel;
 import thor.bridge_tournament.web.LoginRequests.Link;
 import thor.bridge_tournament.web.LoginRequests.Proof;
@@ -50,15 +51,17 @@ public class AuthController {
     private static final String REQUEST = "bridge_login";
     private static final String ERROR = "message";
     private static final String WEB = "web";
+    private final WebRateLimits limits;
     private final LoginRequests logins;
     private final WebAccounts accounts;
     private final int passwordMinLength;
     private final String bot;
 
-    public AuthController(LoginRequests logins, WebAccounts accounts,
+    public AuthController(LoginRequests logins, WebAccounts accounts, WebRateLimits limits,
                           @Value("${bridge.web.password-min-length}") int passwordMinLength,
                           @Value("${bot.username}") String bot, @Value("${telegrambots.enabled}") boolean enabled) {
         this.logins = logins;
+        this.limits = limits;
         this.accounts = accounts;
         if (passwordMinLength < 1) throw new IllegalArgumentException("Минимальная длина пароля должна быть положительной.");
         this.passwordMinLength = passwordMinLength;
@@ -82,7 +85,7 @@ public class AuthController {
 
     @PostMapping("/methods")
     public WebAccounts.Methods methods(@RequestBody @Valid Name form, HttpServletRequest request) {
-        logins.checkLookupRate(request.getRemoteAddr());
+        limits.check(Action.LOOKUP, request.getRemoteAddr());
         return accounts.methods(form.surname(), form.name());
     }
 
@@ -90,13 +93,14 @@ public class AuthController {
     public void login(@RequestBody @Valid AccountForm form, @CookieValue(name = REQUEST, required = false) String key,
                       @CookieValue(name = DEVICE, required = false) String device,
                       HttpServletRequest request, HttpServletResponse response) {
-        logins.checkRate(request.getRemoteAddr(), Channel.PASSWORD);
+        limits.check(Action.LOGIN, request.getRemoteAddr());
         if (form.password() == null || form.password().isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Введите пароль.");
         }
         UUID id = UUID.randomUUID();
         try (OperationLogContext.Scope ignored = OperationLogContext.open(WEB, id.toString())) {
-            String token = accounts.login(id, form.surname(), form.name(), form.password(), device);
+            String token = limits.login(form.surname(), form.name(),
+                    () -> accounts.login(id, form.surname(), form.name(), form.password(), device));
             signedIn(token, key, request, response);
         }
     }
@@ -105,11 +109,11 @@ public class AuthController {
     public void register(@RequestBody @Valid AccountForm form, @CookieValue(name = REQUEST, required = false) String key,
                          @CookieValue(name = DEVICE, required = false) String device,
                          HttpServletRequest request, HttpServletResponse response) {
-        logins.checkRate(request.getRemoteAddr(), Channel.PASSWORD);
+        limits.check(Action.REGISTRATION, request.getRemoteAddr());
         String password = validateNewPassword(form.password());
         UUID id = UUID.randomUUID();
         try (OperationLogContext.Scope ignored = OperationLogContext.open(WEB, id.toString())) {
-            String token = accounts.register(id, form.profile(), password, device);
+            String token = limits.password(() -> accounts.register(id, form.profile(), password, device));
             signedIn(token, key, request, response);
         }
     }
@@ -128,13 +132,13 @@ public class AuthController {
                      HttpServletRequest request, HttpServletResponse response) {
         checkTelegram(request);
         if (form.target() == Channel.PASSWORD) validateNewPassword(form.password());
-        Link link = accounts.prepareLink(device, form.target(), form.password());
+        Link link = limits.password(() -> accounts.prepareLink(device, form.target(), form.password()));
         cookie(REQUEST, logins.begin(key, link).key(), request, response);
     }
 
     private void checkTelegram(HttpServletRequest request) {
         if (bot == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Вход через Telegram отключён.");
-        logins.checkRate(request.getRemoteAddr(), Channel.TELEGRAM);
+        limits.check(Action.TELEGRAM, request.getRemoteAddr());
     }
 
     @PostMapping("/telegram")
@@ -168,6 +172,7 @@ public class AuthController {
     public void registerTelegram(@RequestBody @Valid AccountForm form, @CookieValue(name = REQUEST, required = false) String key,
                                  @CookieValue(name = DEVICE, required = false) String device,
                                  HttpServletRequest request, HttpServletResponse response) {
+        limits.check(Action.REGISTRATION, request.getRemoteAddr());
         UserDto user = form.profile();
         finishTelegram(logins.takeRegistration(key), user, device, request, response);
     }
@@ -219,7 +224,7 @@ public class AuthController {
 
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<Map<String, String>> rejected(ResponseStatusException error) {
-        return ResponseEntity.status(error.getStatusCode()).body(Map.of(ERROR, error.getReason()));
+        return ResponseEntity.status(error.getStatusCode()).headers(error.getHeaders()).body(Map.of(ERROR, error.getReason()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

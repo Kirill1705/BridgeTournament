@@ -1,0 +1,56 @@
+name: bridge-observability
+services:
+  grafana:
+    image: grafana/grafana:12.3.2
+    ports:
+      - "127.0.0.1:3300:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${LOCAL_GRAFANA_PASSWORD:?Set LOCAL_GRAFANA_PASSWORD}
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_UNIFIED_ALERTING_MIN_INTERVAL: "10s"
+      GF_SERVER_ROOT_URL: http://127.0.0.1:3300/
+    volumes:
+      - grafana:/var/lib/grafana
+      - ./datasources.yaml:/etc/grafana/provisioning/datasources/bridge.yaml:ro
+  prometheus:
+    image: prom/prometheus:v3.8.1
+    ports:
+      - "127.0.0.1:19090:9090"
+    command: [--config.file=/etc/prometheus/bridge.yml, --storage.tsdb.retention.time=7d, --storage.tsdb.retention.size=512MB, --web.enable-remote-write-receiver]
+    volumes:
+      - ./prometheus.yaml:/etc/prometheus/bridge.yml:ro
+      - metrics:/prometheus
+  loki:
+    image: grafana/loki:3.6.3
+    ports:
+      - "127.0.0.1:13100:3100"
+    command: [-config.file=/etc/loki/local-config.yaml, -table-manager.retention-period=168h, -compactor.retention-enabled=true, -compactor.delete-request-store=filesystem]
+    volumes:
+      - logs:/tmp/loki
+  alloy:
+    image: grafana/alloy:v1.12.2
+    network_mode: host
+    command: [run, --storage.path=/var/lib/alloy, "--server.http.listen-addr=127.0.0.1:${ALLOY_PORT:-12346}", /etc/alloy/config.alloy]
+    environment:
+      BRIDGE_ENV: ${BRIDGE_ENV:-dev}
+      BRIDGE_METRICS_TARGET: 127.0.0.1:${OBS_PORT:-9091}
+      BRIDGE_SITE: http://127.0.0.1:${WEB_PORT:-8083}/
+      GRAFANA_METRICS_URL: ${GRAFANA_METRICS_URL:-http://127.0.0.1:19090/api/v1/write}
+      GRAFANA_METRICS_USER: ${GRAFANA_METRICS_USER:-local}
+      GRAFANA_LOGS_URL: ${GRAFANA_LOGS_URL:-http://127.0.0.1:13100/loki/api/v1/push}
+      GRAFANA_LOGS_USER: ${GRAFANA_LOGS_USER:-local}
+      GRAFANA_WRITE_TOKEN: ${GRAFANA_WRITE_TOKEN:-local}
+    volumes:
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+      - ../.tmp/bridge-stats:/stats:ro
+      - ${OBS_LOG_DIR:-../.tmp/observability}:/events:ro
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - alloy:/var/lib/alloy
+volumes:
+  metrics:
+  logs:
+  grafana:
+  alloy:

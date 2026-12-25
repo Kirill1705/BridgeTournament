@@ -1,0 +1,40 @@
+name: bridge-telemetry
+services:
+  alloy:
+    image: grafana/alloy:v1.12.2
+    restart: unless-stopped
+    mem_limit: 192m
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    command: [run, --storage.path=/var/lib/alloy, /etc/alloy/config.alloy]
+    environment:
+      GOMEMLIMIT: 128MiB
+      BRIDGE_ENV: prod
+      BRIDGE_METRICS_TARGET: app:9091
+      BRIDGE_SITE: https://${MCP_PUBLIC_IP:?Set the public IPv4}/
+      GRAFANA_METRICS_URL: ${GRAFANA_METRICS_URL:?Set the Cloud Prometheus write endpoint}
+      GRAFANA_METRICS_USER: ${GRAFANA_METRICS_USER:?Set the Cloud Prometheus ID}
+      GRAFANA_LOGS_URL: ${GRAFANA_LOGS_URL:?Set the Cloud Loki push endpoint}
+      GRAFANA_LOGS_USER: ${GRAFANA_LOGS_USER:?Set the Cloud Loki ID}
+      GRAFANA_WRITE_TOKEN: ${GRAFANA_WRITE_TOKEN:?Set the stack-scoped write token}
+    volumes:
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+      - ./stats:/stats:ro
+      - telemetry:/events:ro
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - alloy:/var/lib/alloy
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "2"
+networks:
+  default:
+    name: ${BRIDGE_DEPLOY_PROJECT:-bridgetournament-vps}_default
+    external: true
+volumes:
+  telemetry:
+    name: ${BRIDGE_DEPLOY_PROJECT:-bridgetournament-vps}_telemetry
+    external: true
+  alloy:

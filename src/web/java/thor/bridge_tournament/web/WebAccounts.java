@@ -10,6 +10,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
@@ -49,9 +50,11 @@ public class WebAccounts {
     private final UserService users;
     private final PasswordEncoder passwords;
     private final String dummyHash;
+    private final TransactionTemplate transactions;
 
     public WebAccounts(JdbcTemplate jdbc, EntityManager entities, UserIdentityService identities,
-                       UserService users, PasswordEncoder passwords) {
+                       UserService users, PasswordEncoder passwords, TransactionTemplate transactions) {
+        this.transactions = transactions;
         this.jdbc = jdbc;
         this.entities = entities;
         this.identities = identities;
@@ -143,27 +146,42 @@ public class WebAccounts {
         }
     }
 
-    @Transactional
     public String register(UUID requestId, UserDto profile, String password, String previous) {
-        requireAvailableName(requestId, profile);
-        UUID id = users.register(profile);
-        entities.flush();
-        jdbc.update("INSERT INTO web_password_accounts(user_id, password_hash) VALUES (?, ?)", id, passwords.encode(password));
-        return createSession(requestId, id, null, previous, true);
+        String hash = passwords.encode(password);
+        return transactions.execute(status -> {
+            requireAvailableName(requestId, profile);
+            UUID id = users.register(profile);
+            entities.flush();
+            jdbc.update("INSERT INTO web_password_accounts(user_id, password_hash) VALUES (?, ?)", id, hash);
+            return createSession(requestId, id, null, previous, true);
+        });
     }
 
-    @Transactional
-    public String login(UUID requestId, String surname, String name, String password, String previous) {
-        List<Credential> matches = jdbc.query("SELECT u.id, p.password_hash FROM users u "
+    private List<Credential> credentials(String surname, String name) {
+        return jdbc.query("SELECT u.id, p.password_hash FROM users u "
                         + "JOIN web_password_accounts p ON p.user_id = u.id WHERE " + BY_NAME,
                 (row, index) -> new Credential(row.getObject(1, UUID.class), row.getString(2)), surname, name);
+    }
+
+    public String login(UUID requestId, String surname, String name, String password, String previous) {
+        List<Credential> matches = credentials(surname, name);
         Credential account = matches.size() == 1 ? matches.getFirst() : null;
-        // Perform the same password derivation for unknown names and Telegram-only profiles.
+        // Run PBKDF2 without holding a database connection, including for unknown names.
         if (!passwords.matches(password, account == null ? dummyHash : account.hash()) || account == null) {
             LOG.info("web_password_rejected request_id={} ambiguous={}", requestId, matches.size() > 1);
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Неверная фамилия, имя или пароль.");
+            throw wrongCredentials();
         }
-        return createSession(requestId, account.id(), null, previous, false);
+        return transactions.execute(status -> {
+            if (!matches.equals(credentials(surname, name))) {
+                LOG.info("web_password_rejected request_id={} reason=credentials_changed", requestId);
+                throw wrongCredentials();
+            }
+            return createSession(requestId, account.id(), null, previous, false);
+        });
+    }
+
+    private static ResponseStatusException wrongCredentials() {
+        return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Неверная фамилия, имя или пароль.");
     }
 
     @Transactional

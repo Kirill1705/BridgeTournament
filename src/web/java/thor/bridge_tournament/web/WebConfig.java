@@ -5,6 +5,9 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
+import org.springframework.context.annotation.Profile;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -50,6 +53,16 @@ public class WebConfig implements WebMvcConfigurer {
     public WebSocketConfigurer directorSockets(DirectorUpdates updates) {
         return registry -> registry.addHandler(updates, DirectorUpdates.PATH, DirectorUpdates.PATH + "/{id}")
                 .addInterceptors(updates);
+    }
+
+    @Bean
+    @Order(0)
+    @Profile("observability")
+    public SecurityFilterChain metricsSecurity(HttpSecurity http, @Value("${management.server.port}") int port) throws Exception {
+        return http.securityMatcher(request -> request.getLocalPort() == port)
+                .authorizeHttpRequests(requests -> requests.requestMatchers(HttpMethod.GET,
+                        "/actuator/prometheus", "/actuator/health").permitAll().anyRequest().denyAll())
+                .build();
     }
 
     @Bean

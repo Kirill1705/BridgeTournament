@@ -58,7 +58,7 @@ import static org.mockito.Mockito.*;
 @ActiveProfiles({"test", "web"})
 @SpringBootTest(classes = BridgeTournamentApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"telegrambots.enabled=true", "bot.token=test-token", "bot.username=BridgeTestBot",
-                "bridge.web.requests-per-minute=100", "bridge.web.password-min-length=7",
+                "bridge.web.limits.registration=100", "bridge.web.limits.telegram=100", "bridge.web.limits.lookup=100", "bridge.web.password-min-length=7",
                 "spring.datasource.url=jdbc:tc:postgresql:15-alpine:///web_auth"})
 public class WebLoginTests {
     private static final String LOGIN = "/login";
@@ -246,19 +246,8 @@ public class WebLoginTests {
     }
 
     @Test
-    public void passwordRequestsAreRateLimited() {
-        var limiter = new LoginRequests(1);
-        limiter.checkLookupRate("localhost");
-        assertEquals(429, assertThrows(ResponseStatusException.class,
-                () -> limiter.checkLookupRate("localhost")).getStatusCode().value());
-        limiter.checkRate("localhost", LoginRequests.Channel.PASSWORD);
-        assertEquals(429, assertThrows(ResponseStatusException.class,
-                () -> limiter.checkRate("localhost", LoginRequests.Channel.PASSWORD)).getStatusCode().value());
-    }
-
-    @Test
     public void addPasswordRequiresTheOriginalTelegramChatAndFreshConfirmation() {
-        var requests = new LoginRequests(10);
+        var requests = new LoginRequests();
         String device = WebSecrets.token();
         long telegramId = 9876556;
         var link = new LoginRequests.Link(UUID.randomUUID(), WebSecrets.hash(device), telegramId, "test-hash");
