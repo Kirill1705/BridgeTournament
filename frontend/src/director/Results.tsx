@@ -3,7 +3,7 @@ import { ArrowLeftRight, ChevronDown, Download, Pencil, Plus } from 'lucide-reac
 import { useSearchParams } from 'react-router-dom'
 import { activePlay, ApiError, currentPath, deskPath, fullName, pairName, points, scoring, td,
   type Entry, type Pair, type Personal, type Protocol, type Rank, type Team, type User } from './model'
-import { Empty, Form, Numeric, Table, useDesk, useRemote, useUI } from './ui'
+import { Empty, Form, Numeric, RecordTable, Table, useDesk, useRemote, useUI } from './ui'
 import { usePlanner } from './Movement'
 import { BridgeResult, ResultCells, suits } from './Suits'
 import { BoardDiagram } from './BoardDiagram'
@@ -142,7 +142,7 @@ export function ProtocolTable({ protocol }: { protocol: Protocol }) {
   if (!protocol.entries.length) return <p className="muted">Утверждённых записей пока нет.</p>
   const unit = scoring(protocol.countType)
   const declarer = <><span className="declarer-heading">Разыгрывающий</span><span className="short-heading">Играет</span></>
-  return <Table protocol heads={['NS', 'EW', 'Контракт', declarer, 'Атака', 'Результат', 'Очки NS', unit, '']}>
+  return <Table layout="protocol" heads={['NS', 'EW', 'Контракт', declarer, 'Атака', 'Результат', 'Очки NS', unit, '']}>
     {protocol.entries.map(({ entry: e, points: score }) => <tr key={e.id}>
       <td className="opponents" data-label="NS">{pairName(e.ns)}</td><td className="opponents" data-label="EW">{pairName(e.ew)}</td>
       <ResultCells entry={e}/><td data-label="Очки NS">{e.points}</td><td data-label={unit}>{points(score)}</td>
@@ -156,7 +156,7 @@ export function ProtocolTable({ protocol }: { protocol: Protocol }) {
 }
 
 function PairScores({ data }: { data: Personal }) {
-  return <Table protocol heads={['Сдача', 'Ось', 'Соперники', 'Контракт', 'Атака', 'Результат', 'Очки']}>
+  return <Table layout="protocol" heads={['Сдача', 'Ось', 'Соперники', 'Контракт', 'Атака', 'Результат', 'Очки']}>
     {data.boards.map(b => <tr key={b.entry.id}><td data-label="Сдача">{b.entry.board.number}</td><td data-label="Ось">{b.side}</td>
       <td className="opponents" data-label="Соперники">{pairName(b.opponents)}</td>
       <ResultCells entry={b.entry} personal/><td data-label="Очки">{points(b.duplicatePoints)}</td></tr>)}
@@ -169,10 +169,10 @@ function TeamScores({ report }: { report: TeamReport }) {
       <td>{row.rank}</td><td>{row.team.name}</td><td>{row.points}</td></tr>)}</Table>
     {report.matches.map((m,i) => <details className="surface" key={i}>
       <summary>{m.home.name} — {m.away.name} · {m.homePoints} : {m.awayPoints}</summary>
-      <Table heads={['Сдача','Открытая комната','Закрытая комната',m.home.name,m.away.name]}>
-        {m.boards.map(b => <tr key={b.board.number}><td>{b.board.number}</td><td>{b.openRoom && <BridgeResult entry={b.openRoom}/>}</td>
-          <td>{b.closedRoom && <BridgeResult entry={b.closedRoom}/>}</td><td>{b.homePoints ?? '—'}</td><td>{b.awayPoints ?? '—'}</td></tr>)}
-      </Table>
+      <RecordTable layout="match" heads={['Сдача','Открытая комната','Закрытая комната',m.home.name,m.away.name]}
+        rows={m.boards.map(b => ({ key: b.board.number, cells: [b.board.number,
+          b.openRoom && <BridgeResult entry={b.openRoom}/>, b.closedRoom && <BridgeResult entry={b.closedRoom}/>,
+          b.homePoints ?? '—', b.awayPoints ?? '—'] }))}/>
     </details>)}
   </>
 }
@@ -215,8 +215,8 @@ export function Results() {
           <BoardDiagram board={p.board} countType={p.countType}/><ProtocolTable protocol={p}/>
         </BoardLayout> : <ProtocolTable protocol={p}/>}</details>) : <Empty>Нет сыгранных сдач</Empty>)}
     {view === 'teams' && team.data && <TeamScores report={team.data}/>}
-    {pending.data && (pending.data.length ? <Table heads={['Сдача','Автор','Ожидается подтверждение']}>
-      {pending.data.map(p => <tr key={p.entryId}><td>{p.boardNumber}</td><td>{fullName(p.submittedBy)}</td><td>{pairName(p.confirmers)}</td></tr>)}
-    </Table> : <Empty>Нет записей, ожидающих подтверждения.</Empty>)}
+    {pending.data && (pending.data.length ? <RecordTable layout="drafts" heads={['Сдача','Автор','Ожидается подтверждение']}
+      rows={pending.data.map(p => ({ key: p.entryId, cells: [p.boardNumber, fullName(p.submittedBy), pairName(p.confirmers)] }))}/>
+      : <Empty>Нет записей, ожидающих подтверждения.</Empty>)}
   </>
 }

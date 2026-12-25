@@ -86,7 +86,9 @@
   & .desk-title { margin: 21px 0 32px; gap: 15px }
   & .desk-title h1 { font-size: clamp(28px, 4vw, 39px) }
   & .layout { display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 35px }
-  & nav { display: flex; flex-direction: column; gap: 4px; align-self: start; position: sticky; top: 16px }
+  & nav { align-self: start; position: sticky; top: 16px }
+  & .section-toggle { display: none }
+  & #desk-sections { display: grid; gap: 4px }
   & nav a { display: flex; gap: 12px; padding: 13px 15px; align-items: center; font-weight: 680; color: #4d625b; border-radius: 10px }
   & nav a:hover { background: #e7eee6 }
   & nav a[aria-current] { background: var(--green); color: white }
@@ -204,44 +206,61 @@
   & .analysis > div { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 9px }
   & .analysis :is(th,td) { text-align: center; font-size: 13px; padding: 4px 1px; border: 1px solid var(--line); position: static }
   & .analysis table { table-layout: fixed }
-  @container (max-width: 320px) {
-    & .hands .hand-cards { font-size: 14px }
-    & .deal-meta dt, & .analysis :is(th,td) { font-size: 11px }
-    & .compass { font-size: 11px }
-  }
   & .bridge-result { white-space: nowrap }
-  & .protocol { container-type: inline-size }
+  & .records { container-type: inline-size }
   & .protocol :is(td, th) { padding-inline: 9px; text-align: center }
-  & .protocol .opponents { text-align: left; text-wrap: balance }
+  & .protocol .opponents { text-align: left; text-wrap: balance; overflow-wrap: anywhere }
   & .protocol th:has(~ th:nth-child(9)):nth-child(-n+2) { text-align: left }
   & .protocol td:has(.actions) { width: 1% }
   & .protocol .short-heading { display: none }
-  & dialog:has(.protocol) { width: min(680px, 94vw) }
+  & dialog:has(.protocol) { width: min(42.5rem, 94vw) }
   @container (max-width: 800px) {
     & .protocol .short-heading { display: inline }
     & .protocol .declarer-heading { display: none }
     & .protocol :is(td, th) { padding-inline: 5px; font-size: 13px }
   }
-  @container (max-width: 620px) {
-    & .protocol table, & .protocol tbody { display: block }
-    & .protocol thead { position: absolute; clip-path: inset(100%); width: 1px; overflow: hidden }
-    & .protocol tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 7px; row-gap: 4px }
-    & .protocol tr + tr { border-top: 1px solid var(--line) }
-    & .protocol td { min-width: 0; overflow-wrap: anywhere; border: 0; padding: 5px 2px }
-    & .protocol td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 650; color: var(--muted) }
-    & .protocol .opponents, & .protocol td:has(.actions) { grid-column: span 2; width: auto; padding-inline: 6px }
+  @container (max-width: 40rem) {
+    & .records table, & .records tbody { display: block }
+    & .records thead { position: absolute; clip-path: inset(100%); width: 1px; overflow: hidden }
+    & .records tr {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: .875rem .625rem;
+      row-gap: .625rem; align-items: center;
+    }
+    & .records tr + tr { border-top: 1px solid var(--line) }
+    & .records td { min-width: 0; overflow-wrap: anywhere; border: 0; padding: 0 .125rem; font-size: .9375rem }
+    & .records td[data-label]::before {
+      content: attr(data-label); display: block; font-size: .8125rem; font-weight: 650; color: var(--muted);
+    }
+    & .schedule tr { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+    & .schedule td:nth-child(-n+3) { font-weight: 750 }
+    & .schedule td:is(:nth-child(4), :nth-child(5)), & .protocol .opponents {
+      grid-column: 1 / -1; display: flex; align-items: baseline; gap: .625rem; text-wrap: wrap;
+    }
+    & .schedule td::before, & .protocol .opponents::before { min-width: 1.5rem; flex-shrink: 0 }
+    & .schedule td:nth-child(6) { grid-column: span 2 }
+    & .schedule .actions { justify-content: flex-end }
+    & .match tr { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+    & .match td:nth-child(-n+3), & .drafts td:last-child { grid-column: 1 / -1 }
+    & .drafts td:nth-child(2) { grid-column: span 3 }
+    & .protocol td:not(.opponents):nth-child(-n+2), & .protocol td:has(.actions) { grid-column: span 2; width: auto }
     & .protocol td .actions { flex-wrap: wrap }
     & .protocol td:has(.lead-toggle) { grid-column: 1 / -1 }
-    & .lead-toggle { margin-right: auto }
+    & .lead-toggle { margin-right: auto; min-height: 2.75rem; font-size: .9375rem; padding-inline: .875rem }
+  }
+  @container (max-width: 19rem) {
+    & .protocol tr { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+    & .protocol td:not(.opponents):nth-child(-n+2) { grid-column: auto }
+    & .schedule td:nth-child(6) { grid-column: auto }
+    & .schedule td:has(.actions) { grid-column: span 2 }
   }
   & .card-suit, & option[data-suit], & select:has(option[data-suit]:checked) {
-    font: 700 18px/1 Georgia, serif; font-variant-emoji: text
+    font: 700 1.125rem/1 Georgia, serif; font-variant-emoji: text
   }
   & [data-suit=s], & select:has(option[data-suit=s]:checked) { color: black }
   & [data-suit=h], & select:has(option[data-suit=h]:checked) { color: red }
   & [data-suit=d], & select:has(option[data-suit=d]:checked) { color: #ff8c00 }
   & [data-suit=c], & select:has(option[data-suit=c]:checked) { color: gray }
-  & select:has(option[data-suit]) option:not([data-suit]) { color: #193832; font: 500 15px "Manrope Variable", sans-serif }
+  & select:has(option[data-suit]) option:not([data-suit]) { color: #193832; font: 500 1rem "Manrope Variable", sans-serif }
   & dialog {
     color: inherit; border: none; border-radius: 19px; padding: 0; width: min(540px, 94vw);
     max-height: 90dvh; box-shadow: 0 15px 90px #0e392a28; overscroll-behavior: contain;
@@ -267,16 +286,28 @@
 }
 body:has(.director dialog[open]) { overflow: hidden }
 
-@media (min-width: 1070px) {
+@media (min-width: 1070px) and (orientation: landscape) {
   .director:has(.board-layout) .wrap { width: min(1540px, 95%) }
   .director .board-layout { grid-template-columns: 366px minmax(0, 1fr) }
 }
 
-@media (max-width: 960px) {
+@media (max-width: 960px), (orientation: portrait) {
   .director {
     & .layout { display: block }
-    & nav { flex-direction: row; overflow: auto; gap: 3px; margin-bottom: 20px; padding-bottom: 6px; position: static }
-    & nav a { padding: 11px; font-size: 14px; gap: 6px; flex: none; white-space: nowrap }
+    & nav { position: static; margin-bottom: 1.25rem }
+    & .section-toggle {
+      display: flex; align-items: center; gap: .6rem; width: 100%; padding: .8rem 1rem;
+      font-size: 1rem; font-weight: 750; color: white; background: var(--green); border-radius: 12px;
+    }
+    & .section-toggle span { margin-left: auto; font-weight: 600 }
+    & .section-toggle[aria-expanded=true] svg:last-child { transform: rotate(180deg) }
+    & .section-toggle[aria-expanded=false] + #desk-sections { display: none }
+    & #desk-sections {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.25rem), 1fr)); gap: .375rem;
+      margin-top: .5rem; padding: .5rem; background: white; border-radius: 12px; border: 1px solid var(--line);
+    }
+    & nav a { padding: .75rem .45rem; font-size: .9375rem; gap: .5rem; color: var(--green) }
+    & .deal-card { width: min(100%, 31rem) }
     & .tournament { grid-template-columns: auto 1fr auto auto; gap: 10px 16px }
     & .tournament .meta { grid-column: 2 / 4; grid-row: 2 }
     & .suit-tile, & .tournament > svg { grid-row: 1 / 3 }
@@ -286,59 +317,98 @@ body:has(.director dialog[open]) { overflow: hidden }
     & .catalog-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px }
   }
 }
-@media (max-width: 680px) {
+@media (max-width: 680px), (max-aspect-ratio: 2/3) {
   .director {
     & .account-link span, & .mini-cards, & .suit-tile { display: none }
-    & .page { padding-block: 24px 70px }
-    & .heading { margin: 0 0 22px }
-    & .heading .solid { padding: 11px 12px; font-size: 14px }
-    & .heading h1 { font-size: 29px }
-    & .heading .eyebrow { font-size: 10px }
+    & .page { padding-block: 1rem 2rem }
+    & .account-link { justify-content: center; width: 2.75rem; height: 2.75rem }
+    & .account-link svg { width: 1.75rem; height: 1.75rem }
+    & svg { width: 1.2rem; height: 1.2rem }
+    & .heading { margin: 0 0 1.25rem }
+    & .heading h1, & .desk-title h1 { font-size: 1.875rem }
+    & .heading .eyebrow { font-size: .75rem }
+    & .heading .actions, & .workspace > .actions, & .workspace > .bar > .actions:not(.textbtn) {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; gap: .5rem; align-items: stretch;
+    }
+    & .heading .actions .btn, & .workspace > .actions .btn, & .workspace > .bar > .actions .btn {
+      width: 100%; padding-inline: .5rem; font-size: .9375rem; text-align: center;
+    }
+    & .workspace > .actions .btn:only-child, & .workspace > .bar > .actions .btn:only-child { grid-column: 1 / -1 }
+    & .textbtn, & .muted, & .person b, & .steps li, & .detail { font-size: .9375rem }
+    & .status, & .unit, & .active-tag { font-size: .8125rem }
+    & small, & .meta, & .list-caption { font-size: .875rem }
+    & .icon { width: 2.75rem; height: 2.75rem }
+    & .locked-choice { height: 3rem; font-size: 1rem }
+    & .check input { width: 1.25rem; height: 1.25rem }
+    & .dialog-content form > .btn { min-height: 3rem }
+    & .problem, & .warning, & .toast { font-size: .9375rem }
+    & .searchbox svg { top: .9rem; left: .875rem }
+    & .searchbox input { padding-left: 2.625rem }
     & .filters .searchbox { flex-basis: 100% }
     & .filters select { flex: 1; width: 0 }
     & .tournament { grid-template-columns: minmax(0, 1fr) auto; padding: 16px; gap: 8px 4px }
-    & .tournament strong { font-size: 19px }
+    & .tournament strong { font-size: 1.25rem }
     & .tournament .meta { grid-column: 1 }
     & .tournament > svg { grid-column: 2; grid-row: 1 / 4 }
-    & .tournament.template-row { grid-template-columns: auto 1fr auto auto; gap: 12px; font-size: 14px }
+    & .tournament.template-row { grid-template-columns: auto 1fr auto auto; gap: .625rem; font-size: .9375rem }
     & .template-row .tournament-copy { grid-column: 1 / -1 }
     & .template-row > svg { grid-column: 4; grid-row: 2 }
-    & .catalog-filters .textbtn { font-size: 13px }
-    & .catalog-filters label { font-size: 13px }
+    & .catalog-filters label { font-size: .875rem }
     & .catalog-filters select { padding-inline: 6px }
-    & .heading .actions { gap: 8px }
-    & .heading .actions .btn { padding-inline: 10px; font-size: 13px }
-    & .desk-title { margin: 16px 0 18px; gap: 8px }
+    & .desk-title { margin: .875rem 0 1rem; gap: .5rem }
     & .desk-title h1 { width: 100% }
-    & nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px }
-    & nav a { flex-direction: column; font-size: clamp(10px, 3vw, 13px); padding: 9px 0; gap: 5px }
-    & h2 { font-size: 23px }
-    & .surface { padding: 16px }
-    & .steps { flex-direction: column; gap: 12px; margin: 0 }
-    & .steps li { display: flex; align-items: center; gap: 12px }
-    & .steps b { margin: 0; width: 28px; height: 28px }
-    & .steps li::before { top: 20px; left: 13px; width: 2px; height: 28px }
+    & h2 { font-size: 1.5rem }
+    & h3 { font-size: 1.25rem }
+    & .surface { padding: 1rem }
+    & .steps { flex-direction: column; gap: .75rem; margin: 0 }
+    & .steps li { display: flex; align-items: center; gap: .75rem }
+    & .steps b { margin: 0; width: 1.875rem; height: 1.875rem; flex-shrink: 0 }
+    & .steps li::before { top: 1rem; left: .9rem; width: 2px; height: 2.625rem }
+    & .progress-card .btn { width: 100% }
     & .board-grid { grid-template-columns: 1fr 1fr; gap: 8px }
-    & .stats { gap: 6px }
-    & .stats a { padding: 12px 8px }
-    & .stats span { font-size: clamp(11px, 3vw, 13px) }
-    & .stats svg { right: 6px }
+    & .stats { gap: 6px; grid-template-columns: 1fr 1fr 1.2fr }
+    & .stats a { padding: .75rem .5rem }
+    & .stats span { font-size: .8125rem }
+    & .stats strong { font-size: 1.875rem }
+    & .stats svg { right: .375rem; top: auto; bottom: 1.25rem }
+    & .board-grid strong { font-size: 1.5rem }
     & .board-grid button, & .dialog-content { padding: 15px }
     & .lineup { grid-template-columns: minmax(0, 1fr) }
-    & .deal-card { padding: 12px 9px }
+    & .deal-card { padding: .875rem .625rem }
+    & .deal-meta dt, & .compass { font-size: .8125rem }
+    & .hands { grid-template-columns: minmax(0, 1fr) 21cqi minmax(0, 1fr) }
+    & .hands .seat:is([data-dir=N], [data-dir=S]) { width: 44% }
+    & .compass b { font-size: 1.25rem }
+    & .hand-cards { font-size: 1.1875rem }
+    & .lead-notice, & .empty-hand, & .analysis { font-size: .9375rem }
+    & .lead-notice small { font-size: .8125rem }
+    & .lead-card { min-width: 1.15rem }
+    & .lead-card b { font-size: .8125rem; line-height: 1.2rem }
+    & .with-leads .card-suit:has(+ .lead-ranks) { margin-top: 1.2rem }
+    & .analysis :is(th,td) { font-size: .9375rem; padding-block: .375rem }
+    & .card-suit, & option[data-suit], & select:has(option[data-suit]:checked) { font-size: 1.25rem }
+    @container (max-width: 20rem) {
+      & .analysis > div { grid-template-columns: 1fr }
+      & .deal-meta { display: grid; grid-template-columns: 1fr 1fr }
+    }
     & details .deal-card { padding: 0; border: 0 }
-    & .dialog-head { padding: 15px }
+    & dialog { width: min(33.75rem, 94vw) }
+    & .dialog-head { padding: .625rem 1rem }
     & .pair-row { grid-template-columns: minmax(0,1fr) auto; gap: 9px }
-    & .pair-row:not(:has(.warn)) { grid-template-columns: 1fr 1fr }
+    & .pair-row:not(:has(.warn)) { grid-template-columns: minmax(0, 1fr) }
     & .pair-row .warn { grid-column: 2; grid-row: 1 / 3 }
     & .rows { padding-block: 0 }
-    & .tabs button { padding: 8px 9px; font-size: 13px }
-    & .workspace { gap: 13px }
+    & .tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) }
+    & .tabs button { padding: .625rem .5rem; font-size: .9375rem; min-height: 2.75rem }
+    & .workspace { gap: 1rem }
     & .cols { gap: 9px }
     & .entry-pairs { grid-template-columns: minmax(0, 1fr) }
-    & .cols label { font-size: 13px }
+    & .cols label { font-size: .875rem }
     & .cols select { padding: 0 5px }
     & .detail { gap: 7px }
-    & th, & td { padding: 10px; font-size: 13px }
+    & .workspace .table-box, & .dialog-content .table-box { max-height: none }
+    & .table-box:not(.records) :is(td, th) { padding: .75rem .4rem; overflow-wrap: anywhere; font-size: .875rem }
+    & .table-box:not(.records) td:not(:nth-child(2)) { white-space: nowrap }
+    & .table-box .textbtn { text-align: left; min-height: 2.75rem }
   }
 }
