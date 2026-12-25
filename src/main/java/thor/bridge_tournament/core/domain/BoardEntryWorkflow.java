@@ -9,12 +9,14 @@ import thor.bridge_tournament.core.domain.settings.SettingKey;
 import thor.bridge_tournament.core.domain.settings.UserSettingsRegistry;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
+import thor.bridge_tournament.core.port.dto.board.OpeningLeadsDto;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TeamBoardProtocolDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
 import thor.bridge_tournament.core.port.input.TournamentTeamService;
+import thor.bridge_tournament.core.port.output.BoardAnalysisCalculator;
 import thor.bridge_tournament.core.port.output.BoardResultSender;
 import thor.bridge_tournament.core.port.output.TransactionalManager;
 import thor.bridge_tournament.core.port.output.repository.UserSettingsRepository;
@@ -22,8 +24,10 @@ import thor.bridge_tournament.core.port.output.repository.UserSettingsRepository
 import java.util.Collection;
 import java.util.List;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.Map;
@@ -36,6 +40,7 @@ public class BoardEntryWorkflow {
     private final BoardResultSender sender;
     private final TransactionalManager transactions;
     private final TournamentTeamService teams;
+    private final BoardAnalysisCalculator analysis;
 
     public Set<UUID> requiredConfirmers(UUID writer, PairDto ns, PairDto ew) {
         Set<UUID> northSouth = players(ns);
@@ -86,20 +91,51 @@ public class BoardEntryWorkflow {
         others.addAll(players(entry.ew()));
         others.remove(entry.writer().id());
         Set<UUID> recipients = enabled(others, SettingKey.NOTIFY_OWN_BOARD_RESULTS);
-        Set<UUID> protocolRecipients = new HashSet<>(recipients);
+        Set<UUID> protocolRecipients = new LinkedHashSet<>();
         protocolRecipients.add(entry.writer().id());
+        protocolRecipients.addAll(recipients);
         Set<UUID> ownPairPoints = enabled(protocolRecipients, SettingKey.SHOW_OWN_PAIR_POINTS);
+        Set<UUID> withLeads = OpeningLeadsDto.applicable(entry)
+                ? enabled(protocolRecipients, SettingKey.SHOW_OPENING_LEADS) : Set.of();
         Map<UUID, TeamBoardProtocolDto> teamProtocols = tournament == null ? Map.of()
                 : teams.boardProtocols(tournament, new TournamentProtocolDto(entry.board(), result.protocol(), result.countType()),
                         protocolRecipients);
         PairBoardResult writerResult = resultFor(result, teamProtocols.get(entry.writer().id()));
         transactions.afterCommit(() -> {
-            safely(entry.writer().id(), () -> sender.sendProtocol(entry.writer().id(), writerResult,
-                    ownPairPoints.contains(entry.writer().id())));
-            recipients.forEach(user -> safely(user, () -> sender.sendFullResult(user,
-                    resultFor(result, teamProtocols.get(user)), ownPairPoints.contains(user))));
+            if (!withLeads.isEmpty()) {
+                CompletableFuture<OpeningLeadsDto> leads = calculateLeads(entry);
+                // Attach every callback before starting any potentially slow Telegram deliveries.
+                withLeads.forEach(user -> leads.whenCompleteAsync((values, failure) -> {
+                    log.info("protocol_leads entry_id={} revision={} user_id={} included={} fallback={}",
+                            entry.id(), entry.revision(), user, values != null,
+                            failure == null ? null : failure.getClass().getSimpleName());
+                    PairBoardResult personal = resultFor(result, teamProtocols.get(user));
+                    deliver(user, values == null ? personal : personal.withOpeningLeads(values), ownPairPoints.contains(user));
+                }, Thread::startVirtualThread));
+            }
+            for (UUID user : protocolRecipients) {
+                if (!withLeads.contains(user)) {
+                    deliver(user, resultFor(result, teamProtocols.get(user)), ownPairPoints.contains(user));
+                }
+            }
         });
         return writerResult;
+    }
+
+    private CompletableFuture<OpeningLeadsDto> calculateLeads(BoardEntryDto entry) {
+        try {
+            return analysis.openingLeads(entry);
+        } catch (RuntimeException error) {
+            log.warn("protocol_leads_unavailable entry_id={}", entry.id(), error);
+            return CompletableFuture.failedFuture(error);
+        }
+    }
+
+    private void deliver(UUID user, PairBoardResult result, boolean ownPairPoints) {
+        safely(user, () -> {
+            if (user.equals(result.entry().writer().id())) sender.sendProtocol(user, result, ownPairPoints);
+            else sender.sendFullResult(user, result, ownPairPoints);
+        });
     }
 
     private PairBoardResult resultFor(PairBoardResult result, TeamBoardProtocolDto teamProtocol) {

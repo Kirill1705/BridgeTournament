@@ -36,12 +36,13 @@ public class UserSettingsTests {
         String mcpConfirmation = SettingKey.CONFIRM_MCP_CHANGES.name();
         assertEquals(List.of(SettingKey.REQUEST_RESULT_CONFIRMATION, SettingKey.NOTIFY_OWN_BOARD_RESULTS,
                         SettingKey.NOTIFY_TOURNAMENT_STATUS, SettingKey.SHOW_OWN_PAIR_POINTS,
-                        SettingKey.ASK_BOARD_LOOKUP_MODE, SettingKey.CONFIRM_MCP_CHANGES),
+                        SettingKey.SHOW_OPENING_LEADS, SettingKey.ASK_BOARD_LOOKUP_MODE, SettingKey.CONFIRM_MCP_CHANGES),
                 settings.getSettings().stream().map(UserSetting::key).toList());
         assertEquals(false, settings.getSetting(first, confirmation).value());
         assertEquals(false, settings.getSetting(first, notification).value());
         assertEquals(true, settings.getSetting(first, SettingKey.NOTIFY_TOURNAMENT_STATUS.name()).value());
         assertEquals(false, settings.getSetting(first, ownPairPoints).value());
+        assertEquals(false, settings.getSetting(first, SettingKey.SHOW_OPENING_LEADS.name()).value());
         assertEquals(false, settings.getSetting(first, lookupMode).value());
         assertEquals(false, settings.getSetting(first, mcpConfirmation).value());
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM user_settings", Integer.class));

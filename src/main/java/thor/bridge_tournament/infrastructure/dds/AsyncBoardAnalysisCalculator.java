@@ -5,12 +5,15 @@ import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.DealDto;
 import thor.bridge_tournament.core.port.dto.board.DoubleDummyDto;
 import thor.bridge_tournament.core.port.dto.board.BoardAnalysisRequestDto;
+import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
+import thor.bridge_tournament.core.port.dto.board.OpeningLeadsDto;
 import thor.bridge_tournament.core.port.input.BoardAnalysisService;
 import thor.bridge_tournament.core.port.output.BoardAnalysisCalculator;
 
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutorService;
@@ -20,11 +23,13 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.ObjLongConsumer;
 
 @Slf4j
 public class AsyncBoardAnalysisCalculator implements BoardAnalysisCalculator, AutoCloseable {
+    private static final Duration LEAD_TIMEOUT = Duration.ofSeconds(5);
     private final DoubleDummySolver solver;
     private final BoardAnalysisService results;
     private final Duration timeout;
@@ -67,6 +72,48 @@ public class AsyncBoardAnalysisCalculator implements BoardAnalysisCalculator, Au
         } catch (RejectedExecutionException error) {
             calculation.fail("Очередь расчётов недоступна или переполнена.", error);
         }
+    }
+
+    @Override
+    public CompletableFuture<OpeningLeadsDto> openingLeads(BoardEntryDto entry) {
+        long start = System.nanoTime();
+        long budget = LEAD_TIMEOUT.toNanos();
+        var result = new CompletableFuture<OpeningLeadsDto>();
+        Runnable task = () -> {
+            if (result.isDone()) return;
+            long queued = System.nanoTime() - start;
+            if (queued >= budget) {
+                result.completeExceptionally(new TimeoutException());
+                return;
+            }
+            log.info("dds_leads_started board_id={} entry_id={} revision={} contract={} declarer={} queue_ms={}",
+                    entry.board().id(), entry.id(), entry.revision(), entry.contract(), entry.declarer(),
+                    TimeUnit.NANOSECONDS.toMillis(queued));
+            try {
+                OpeningLeadsDto leads = solver.openingLeads(entry);
+                if (System.nanoTime() - start >= budget) result.completeExceptionally(new TimeoutException());
+                if (!result.complete(leads)) log.info("dds_leads_late entry_id={} revision={}", entry.id(), entry.revision());
+            } catch (RuntimeException | LinkageError error) {
+                result.completeExceptionally(error);
+            }
+        };
+        result.whenComplete((leads, error) -> {
+            if (error != null) worker.remove(task);
+            long elapsed = System.nanoTime() - start;
+            String outcome = error == null ? "success" : error instanceof TimeoutException ? "timeout"
+                    : error instanceof RejectedExecutionException ? "full" : "error";
+            completion.accept(outcome, elapsed);
+            log.info("dds_leads_finished board_id={} entry_id={} revision={} outcome={} elapsed_ms={}",
+                    entry.board().id(), entry.id(), entry.revision(), outcome, TimeUnit.NANOSECONDS.toMillis(elapsed));
+            if ("error".equals(outcome)) log.warn("dds_leads_failed entry_id={}", entry.id(), error);
+        });
+        result.orTimeout(budget, TimeUnit.NANOSECONDS);
+        try {
+            worker.execute(task);
+        } catch (RejectedExecutionException error) {
+            result.completeExceptionally(error);
+        }
+        return result;
     }
 
     @Override

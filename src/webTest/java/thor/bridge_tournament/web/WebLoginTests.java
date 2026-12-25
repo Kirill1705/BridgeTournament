@@ -58,6 +58,7 @@ import static org.mockito.Mockito.*;
 @ActiveProfiles({"test", "web"})
 @SpringBootTest(classes = BridgeTournamentApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"telegrambots.enabled=true", "bot.token=test-token", "bot.username=BridgeTestBot",
+                "bridge.double-dummy.disabled=false",
                 "bridge.web.limits.registration=100", "bridge.web.limits.telegram=100", "bridge.web.limits.lookup=100", "bridge.web.password-min-length=7",
                 "spring.datasource.url=jdbc:tc:postgresql:15-alpine:///web_auth"})
 public class WebLoginTests {
@@ -727,6 +728,50 @@ public class WebLoginTests {
             assertEquals(404, other.get(CATALOG + "/" + saved + suffix).statusCode());
         }
         assertEquals(200, other.get(CATALOG + "/" + common).statusCode());
+    }
+
+    @Test
+    public void openingLeadsUseOnlyTheSelectedTournamentsSavedContractAndCurrentHands() throws Exception {
+        var browser = new Browser();
+        browser.session();
+        browser.post(REGISTER, credentials("Атакующий", NAME, PASSWORD), 200);
+        browser.session();
+        String id = browser.create("Атаки");
+        for (String surname : List.of("Лесной", "Полевой")) {
+            browser.api(POST, DIRECTOR + "/pairs/with-registration", id, Map.of(
+                    "tournamentId", id, "first", member(surname, "Пётр"), "second", member(surname, "Олег")), 201);
+        }
+        String pbn = """
+                [Board "1"]
+                [Deal "N:AQ95.Q852.KQ4.Q4 KT4.J3.T9653.A97 876.AKT97.AJ8.J5 J32.64.72.KT8632"]
+                """;
+        browser.api(POST, DESK + "/boards", id, Map.of("number", 1, "pbn", pbn), 200);
+        browser.api(POST, DIRECTOR + "/start", id, null, 204);
+        JsonNode pairs = browser.api(GET, DESK, id, null, 200).get("roster").get("pairs");
+        JsonNode saved = browser.api(PUT, DIRECTOR + "/boards/1/entries", id, Map.of(
+                "firstPairPlayerId", pairs.get(0).get("firstPlayer").get(ID).asString(),
+                "secondPairPlayerId", pairs.get(1).get("firstPlayer").get(ID).asString(),
+                "entry", Map.of("contract", "3NT", "declarer", "N", "lead", "s10", "result", 0)), 200);
+        JsonNode entry = saved.get("entry");
+        String path = DESK + "/boards/1/entries/" + entry.get(ID).asString() + "/opening-leads";
+        int revision = entry.get("revision").asInt();
+        JsonNode hands = entry.get("board").get("deal").get("hands");
+        Map<String, Object> input = Map.of("revision", revision, "hands", hands);
+        JsonNode leads = browser.api(POST, path, id, input, 200);
+        assertEquals("E", leads.get("leader").asString());
+        assertEquals(13, leads.get("results").size());
+        assertEquals(1, leads.get("results").get("sT").asInt());
+        assertEquals(-2, leads.get("results").get("cA").asInt());
+        browser.api(POST, path, id, Map.of("revision", revision + 1, "hands", hands), 409);
+        browser.api(POST, path, id, Map.of("revision", revision, "hands", Map.of()), 409);
+        String other = browser.create("Другие атаки");
+        browser.api(POST, DESK + "/boards", other, Map.of("number", 1, "pbn", pbn), 200);
+        browser.api(POST, path, other, input, 404);
+        var guest = new Browser();
+        guest.session();
+        guest.post(REGISTER, credentials("Зритель", NAME, PASSWORD), 200);
+        guest.session();
+        guest.api(POST, path, id, input, 403);
     }
 
     @Test

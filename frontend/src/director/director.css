@@ -1,23 +1,8 @@
 .director {
-  --line: #dce3db;
-  --pale: #e7f2eb;
-  --red: #ab4434;
-  min-height: 100dvh;
-  background: #f7f8f3;
-  font-size: 15px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-
-  & .wrap { width: min(1120px, 91%); margin-inline: auto }
   & .page { padding-block: 42px 85px }
-  & .mast { background: linear-gradient(110deg, #073e34, #105849); color: #fffcf1 }
-  & .mast .wrap { min-height: 78px; flex-wrap: nowrap }
-  & .brand { position: static; transform: none; font-size: 25px; gap: 7px }
-  & .brand svg { width: 31px; height: 34px; color: #e8c78b }
   & .account-link { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 650 }
   & .account-link svg { width: 26px; height: 26px; stroke-width: 1.6 }
   & svg { width: 18px; height: 18px; flex-shrink: 0 }
-  & h1 { font-size: clamp(32px, 4vw, 46px); letter-spacing: -.035em }
   & h2, & h3 { margin: 0; font: 700 26px/1.26 var(--serif); letter-spacing: -.028em }
   & h3 { font-size: 20px }
   & .heading { margin: 5px 0 30px }
@@ -27,29 +12,15 @@
   & .end { justify-content: flex-end }
   & .muted, & small, & .meta, & .list-caption { color: var(--muted); font-weight: 500; font-size: 14px }
   & small { display: block; font-size: 13px }
-  & .btn, & .icon, & .tabs button {
-    display: inline-flex; gap: 8px; align-items: center; justify-content: center;
-    font-weight: 720; font-size: 14px; line-height: 1.3; color: var(--green); border-radius: 10px;
-  }
-  & .btn { border: 1px solid #c9d6ce; background: white; min-height: 43px; padding: 11px 16px; width: fit-content }
   & .icon { width: 36px; height: 36px; flex-shrink: 0 }
   & .btn.icon { width: 46px }
-  & .icon:hover:enabled, & .btn:hover:enabled, & .tabs button:hover, & a.btn:hover { background: var(--pale); border-color: #9eb4a9 }
-  & .solid, & .danger { color: white; background: var(--green); border-color: transparent }
-  & .solid:hover:enabled, & a.solid:hover { background: #063e34 }
   & .heading .solid { padding: 15px 20px; font-size: 16px }
   & .danger { background: var(--red) }
   & .danger:hover:enabled { background: #802c22 }
   & .textbtn { font-weight: 720; font-size: 14px; color: var(--green) }
   & .textbtn:hover { text-decoration: underline }
   & .warn { color: var(--red) }
-  & input, & select, & textarea {
-    font: 500 15px/1.45 "Manrope Variable", sans-serif; color: inherit; margin: 0; min-width: 0;
-    height: 46px; padding: 0 13px; border: 1px solid #cbd6cf; border-radius: 10px; background: white;
-  }
-  & input:focus, & select:focus, & textarea:focus { outline: 2px solid #247763; outline-offset: 1px }
   & input[type=file] { padding-block: 9px; font-size: 13px }
-  & label { font-size: 14px; display: grid; gap: 6px; min-width: 0 }
   & label select, & textarea { width: 100% }
   & .entry-pairs { align-items: start }
   & .locked-choice {
@@ -61,7 +32,6 @@
   & textarea { height: auto; padding: 12px; resize: vertical }
   & .check { display: flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 600 }
   & .check input { width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--green) }
-  & form { grid-template-columns: minmax(0, 1fr) }
   & .filters { margin-bottom: 25px }
   & .searchbox { flex: 1; position: relative; min-width: 0 }
   & .searchbox svg { position: absolute; top: 14px; left: 16px; color: var(--muted) }
@@ -121,7 +91,7 @@
   & nav a:hover { background: #e7eee6 }
   & nav a[aria-current] { background: var(--green); color: white }
   & .workspace, & .surface, & .dialog-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-content: start; min-width: 0 }
-  & .surface, & .stats a, & .table-box, & .board-grid button, & .deal-card {
+  & .stats a, & .table-box, & .board-grid button, & .deal-card {
     padding: 24px; border: 1px solid var(--line); border-radius: 16px; background: white; min-width: 0;
   }
   & .catalog-filters {
@@ -199,6 +169,28 @@
   & .hand-cards { display: grid; grid-template-columns: minmax(0, 1fr); text-align: left; font: 17px/1.3 Georgia, serif; color: #172f2a }
   & .hand-cards > span { display: grid; grid-template-columns: 1.15em minmax(0, 1fr); align-items: baseline }
   & .hand-cards .card-suit { text-align: center; font-size: 1.1em }
+  & .lead-toggle, & .lead-notice {
+    display: flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 720; color: var(--green);
+    border-radius: 8px; background: var(--pale);
+  }
+  & .lead-toggle { min-height: 34px; padding: 5px 9px; margin-right: 4px }
+  & .lead-toggle:hover { background: #d3e8da }
+  & .lead-toggle[aria-pressed=true] { color: white; background: var(--green) }
+  & .protocol td .actions { justify-content: flex-end }
+  & .protocol tr:has(.lead-toggle[aria-pressed=true]) { background: #f0f8f2 }
+  & .lead-notice { justify-content: space-between; padding: 8px 6px 8px 12px; scroll-margin-block: 16px }
+  & .lead-notice small { font-size: 12px }
+  & .hands .seat:has(.with-leads) { border-color: #85b49d; background: #fcfffc }
+  & .hands .seat:is([data-dir=N], [data-dir=S]):has(.with-leads) { width: fit-content; min-width: 45%; max-width: 100% }
+  & .with-leads { gap: 4px }
+  & .with-leads > span:has(.lead-ranks) { align-items: start }
+  & .with-leads .card-suit:has(+ .lead-ranks) { margin-top: 16px }
+  & .lead-ranks { display: flex; flex-wrap: wrap; gap: 4px 2px }
+  & .lead-card { display: grid; text-align: center; min-width: 16px; font-variant-numeric: tabular-nums }
+  & .lead-card b { border-radius: 4px; font: 800 11px/16px "Manrope Variable", sans-serif }
+  & .lead-card .over { color: #07653f; background: #cff2dc }
+  & .lead-card .exact { color: #458332; background: #eaf8dc }
+  & .lead-card .down { color: #b12924; background: #ffe8e5 }
   & .hand-preview { padding: 12px 16px; background: #f4f7f2; border-radius: 10px }
   & .hand-preview .hand-cards { font-size: 21px; gap: 3px }
   & .compass {
@@ -238,7 +230,9 @@
     & .protocol td { min-width: 0; overflow-wrap: anywhere; border: 0; padding: 5px 2px }
     & .protocol td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 650; color: var(--muted) }
     & .protocol .opponents, & .protocol td:has(.actions) { grid-column: span 2; width: auto; padding-inline: 6px }
-    & .protocol td .actions { justify-content: flex-end }
+    & .protocol td .actions { flex-wrap: wrap }
+    & .protocol td:has(.lead-toggle) { grid-column: 1 / -1 }
+    & .lead-toggle { margin-right: auto }
   }
   & .card-suit, & option[data-suit], & select:has(option[data-suit]:checked) {
     font: 700 18px/1 Georgia, serif; font-variant-emoji: text
@@ -294,11 +288,7 @@ body:has(.director dialog[open]) { overflow: hidden }
 }
 @media (max-width: 680px) {
   .director {
-    & .wrap { width: 92% }
-    & .mast .wrap { min-height: 65px }
     & .account-link span, & .mini-cards, & .suit-tile { display: none }
-    & .brand { font-size: 21px }
-    & .brand svg { width: 26px }
     & .page { padding-block: 24px 70px }
     & .heading { margin: 0 0 22px }
     & .heading .solid { padding: 11px 12px; font-size: 14px }

@@ -4,6 +4,7 @@ import { ApiError, currentPath, deskPath, td, type Board, type Protocol } from '
 import { Empty, Form, Numeric, useDesk, useRemote, useUI } from './ui'
 import { EntryForm, ProtocolTable } from './Results'
 import { BoardDiagram, HandCards } from './BoardDiagram'
+import { BoardLayout } from './OpeningLeads'
 
 const boardPath = currentPath + '/boards/'
 const allDeals = td + '/boards/deals'
@@ -180,14 +181,14 @@ function BoardDetail({ number, back }: { number: number, back: () => void }) {
     {warning && <div className="surface"><p>Вы ещё не играли эту сдачу. Показать расклад и протокол?</p>
       <button className="btn" onClick={() => setAck(warning)}>Показать</button></div>}
     {error && <p className="problem">{error}</p>}
-    {data && <div className="board-layout">
+    {data && <BoardLayout protocol={data}>
       <Deal board={data.board}/>
       <div className="board-results">
         <div className="bar"><h2>Протокол</h2>{tournament.status !== 'CREATED' && tournament.status !== 'FINISHED' &&
           <button className="btn solid" onClick={() => show('Результат сдачи', <EntryForm number={number}/>)}><Plus/>Ввести результат</button>}</div>
         <ProtocolTable protocol={data}/>
       </div>
-    </div>}
+    </BoardLayout>}
   </>
 }
 

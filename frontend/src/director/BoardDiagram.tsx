@@ -2,15 +2,25 @@ import type { ReactNode } from 'react'
 import { Plus } from 'lucide-react'
 import { scoring, type Board } from './model'
 import { Suit, suits } from './Suits'
+import { LeadNotice, useLeadScores } from './OpeningLeads'
 
 const directions = ['N', 'W', 'E', 'S']
 const zones: Record<string, string> = { '-': 'Никто', NO_ONE: 'Никто', ALL: 'Все' }
 
-export function HandCards({ hand }: { hand: string }) {
+export function HandCards({ hand, direction = '' }: { hand: string, direction?: string }) {
+  const scores = useLeadScores(direction)
   const groups = hand.trim().toUpperCase().split('.')
-  return <span className="hand-cards">
+  return <span className={scores ? 'hand-cards with-leads' : 'hand-cards'}>
     {suits.map(([code], i) => <span key={code}><Suit code={code}/>
-      <span>{groups[i]?.replaceAll('T', '10') || '—'}</span>
+      {scores && groups[i] ? <span className="lead-ranks">{groups[i].split('').map(rank => {
+        const score = scores[code + rank]
+        return <span key={rank} className="lead-card">
+          <b className={score === 0 ? 'exact' : score > 0 ? 'over' : 'down'}>
+            {score === 0 ? '=' : score > 0 ? '+' + score : score}
+          </b>
+          {rank === 'T' ? '10' : rank}
+        </span>
+      })}</span> : <span>{groups[i]?.replaceAll('T', '10') || '—'}</span>}
     </span>)}
   </span>
 }
@@ -41,10 +51,11 @@ export function BoardDiagram({ board, countType, onHand, locked, children }: {
       <div><dt>Зональность</dt><dd>{zones[zone] ?? zone}</dd></div>
       <div><dt>Подсчёт</dt><dd>{scoring(countType) === 'MP' ? 'MP (%)' : 'IMP'}</dd></div>
     </dl>
+    <LeadNotice/>
     {(board.deal || onHand) && <div className="hands">
       {directions.map(dir => {
         const hand = board.deal?.hands[dir]
-        const cards = hand ? <HandCards hand={hand}/> : onHand
+        const cards = hand ? <HandCards hand={hand} direction={dir}/> : onHand
           ? <span className="empty-hand"><Plus/>Ввести руку</span> : <span>—</span>
         return onHand ? <button className="seat" data-dir={dir} key={dir} disabled={!!hand && locked}
           aria-label={'Рука ' + dir + (hand ? ', ' + hand : ', ввести карты')} onClick={() => onHand(dir)}>{cards}</button>

@@ -2,7 +2,7 @@
 :root {
   font-family: "Manrope Variable", Arial, sans-serif;
   color: #17352f;
-  background: #fcfbf7;
+  background: #f7f8f3;
   font-synthesis: none;
   --green: #0a5546;
   --serif: "PT Serif", Georgia, serif;
@@ -15,111 +15,108 @@ button { border: none; background: none; padding: 0 }
 button:disabled { cursor: default; opacity: .65 }
 button, a, input { transition: background .2s, color .2s, border-color .2s, box-shadow .2s }
 button:focus-visible, a:focus-visible { outline: 3px solid #529d89; outline-offset: 4px }
-main { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: 49% 1fr }
-.cover {
-  position: relative; overflow: hidden; isolation: isolate;
-  display: grid; place-items: center;
-  background: radial-gradient(ellipse at 48% 43%, #206856 0%, #0c5042 43%, #073b32 84%, #06382f 100%);
-  color: #fff9eb;
+h1 { font: 700 clamp(32px, 4vw, 46px)/1.16 var(--serif); letter-spacing: -.035em }
+form { display: grid; gap: 18px }
+label { font-weight: 700 }
+input { display: block; width: 100% }
+input::placeholder { color: #89938e; opacity: 1 }
+
+.director, .auth {
+  --line: #dce3db;
+  --pale: #e7f2eb;
+  --red: #ab4434;
+  min-height: 100dvh;
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+
+  & .wrap { width: min(1120px, 91%); margin-inline: auto }
+  & .mast { background: linear-gradient(110deg, #073e34, #105849); color: #fffcf1 }
+  & .mast .wrap { min-height: 78px; display: flex; align-items: center; justify-content: space-between; gap: 12px }
+  & .brand { display: flex; align-items: center; gap: 7px; font: 700 25px/1 var(--serif); letter-spacing: -.045em }
+  & .brand svg { width: 31px; height: 34px; color: #e8c78b }
+  & .surface { padding: 24px; border: 1px solid var(--line); border-radius: 16px; background: white; min-width: 0 }
+  & .btn, & .icon, & .tabs button {
+    display: inline-flex; gap: 8px; align-items: center; justify-content: center;
+    font-weight: 720; font-size: 14px; line-height: 1.3; color: var(--green); border-radius: 10px;
+  }
+  & .btn { border: 1px solid #c9d6ce; background: white; min-height: 43px; padding: 11px 16px; width: fit-content }
+  & .icon:hover:enabled, & .btn:hover:enabled, & .tabs button:hover, & a.btn:hover { background: var(--pale); border-color: #9eb4a9 }
+  & .solid, & .danger { color: white; background: var(--green); border-color: transparent }
+  & .solid:hover:enabled, & a.solid:hover { background: #063e34 }
+  & input, & select, & textarea {
+    font: 500 15px/1.45 "Manrope Variable", sans-serif; color: inherit; margin: 0; min-width: 0;
+    height: 46px; padding: 0 13px; border: 1px solid #cbd6cf; border-radius: 10px; background: white;
+  }
+  & input:hover { border-color: #93aa9e }
+  & input:focus, & select:focus, & textarea:focus { outline: 2px solid #247763; outline-offset: 1px }
+  & label, & .password-field { font-size: 14px; display: grid; gap: 6px; min-width: 0 }
+  & form { grid-template-columns: minmax(0, 1fr) }
 }
-.cover::before {
-  position: absolute; content: ""; inset: 0; z-index: -1;
-  background-image: url("./felt.svg"); opacity: .23; mix-blend-mode: soft-light;
+
+.auth {
+  & .surface { max-width: 504px; margin-block: clamp(28px, 6vh, 72px) 40px; padding: 32px }
+  & h1 { font-size: 36px }
+  & .btn { width: 100%; min-height: 48px; font-size: 15px }
+  & .btn svg { flex-shrink: 0; width: 19px; height: 19px }
+  & .btn .telegram { width: 22px; height: 22px }
+  & .password input { padding-right: 46px }
+  & .surface > p + .btn { margin-top: 18px }
 }
-.cover::after {
-  content: ""; position: absolute; inset: 0; z-index: -2;
-  background:
-    repeating-radial-gradient(ellipse 66% 53% at -16% 2%, transparent 0 42%, #d7bc7a31 42.12% 42.25%, transparent 42.4% 46%, #d7bc7a31 46.14% 46.25%, transparent 46.4% 500%),
-    repeating-radial-gradient(ellipse 75% 53% at 108% 110%, transparent 0 53%, #d7bc7a31 53.1% 53.22%, transparent 53.36% 57%, #d7bc7a31 57.14% 57.26%, transparent 57.4% 500%);
-}
-.brand {
-  position: absolute; left: 7%; top: clamp(28px, 5.4vh, 68px);
-  display: flex; align-items: center; gap: 10px;
-  font: 700 clamp(23px, 2vw, 32px)/1 var(--serif); letter-spacing: -.045em;
-}
-.brand svg { width: 1.35em }
-.illustration { width: min(94%, 84vh, 830px); margin-top: 2%; overflow: visible }
-.ace { filter: drop-shadow(-6px 12px 10px #001c1870) drop-shadow(-1px 2px 2px #00151055) }
-.suits {
-  position: absolute; bottom: 5.3%; color: #dfc087;
-  display: flex; align-items: center; gap: 20px; font: 18px/1 Georgia,serif; word-spacing: 10px;
-}
-.suits::before, .suits::after { content: ""; height: 1px; width: 58px; background: currentColor; opacity: .5 }
-.panel { display: grid; align-items: center; justify-items: center; padding: 56px 9% }
-.form { width: 100%; max-width: 430px; min-width: 0 }
-h1 { font: 700 clamp(32px, 3.2vw, 45px)/1.16 var(--serif); letter-spacing: -.046em }
-.intro { font-size: 17px; color: var(--muted); line-height: 1.55; margin: 13px 0 38px; overflow-wrap: anywhere }
+.intro { font-size: 15px; color: var(--muted); margin: 8px 0 24px }
 .intro a { color: var(--green); font-weight: 750; text-decoration: underline; text-underline-offset: 4px }
 .intro a:hover { color: #0e7561 }
-form { display: grid; gap: 18px }
-label { display: block; font-size: 15px; font-weight: 700 }
 .names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px }
 .password { position: relative }
-.password button { display: grid; place-items: center; position: absolute; inset: 0 0 0 auto; width: 52px; color: var(--muted) }
+.password button { display: grid; place-items: center; position: absolute; inset: 0 0 0 auto; width: 46px; color: var(--muted) }
 .password button:hover { color: var(--green) }
-input {
-  display: block; color: #193b33; background: white; width: 100%; height: 58px;
-  border: 1px solid #c9d1cb; border-radius: 12px; padding: 0 17px;
-  margin-top: 9px; font-weight: 500; font-size: 17px; outline: none;
-}
-input:hover { border-color: #93aa9e }
-input:focus { border-color: var(--green); box-shadow: 0 0 0 3px #145b4718 }
-input::placeholder { color: #89938e; opacity: 1 }
-.password input { padding-right: 52px }
-.primary, .outline {
-  display: flex; justify-content: center; align-items: center; gap: 12px;
-  width: 100%; height: 58px; border-radius: 12px; font-weight: 700; font-size: 17px;
-}
-.primary { background: var(--green); color: white; box-shadow: 0 3px 6px #002b210c }
-.primary svg { width: 20px; stroke-width: 2 }
-.primary:hover:enabled { background: #063e34 }
-.primary:active:enabled { background: #0e6b56 }
-.outline { background: white; border: 1px solid #c9d1cb; color: #18332e }
-.outline:hover:not(:disabled) { background: #f0f7f4; border-color: #9bb9ae }
-.telegram { width: 25px; height: 25px }
 .divider, .remember, .loading, .link { display: flex; justify-content: center; align-items: center }
-.divider { margin: 25px 0; gap: 17px; font-size: 15px; font-weight: 500; color: #74817b }
+.divider { margin: 18px 0; gap: 17px; font-size: 15px; font-weight: 500; color: #74817b }
 .divider::before, .divider::after { content: ""; height: 1px; background: #dce1dc; flex: 1 }
-.remember, .loading { color: var(--muted); margin-top: 30px; gap: 8px; font-size: 14px; font-weight: 500 }
+.remember, .loading { color: var(--muted); margin-top: 22px; gap: 8px; font-size: 14px; font-weight: 500 }
+.surface > .loading:only-child { margin-top: 0 }
 .remember svg { color: #648279 }
 .link { font-size: 15px; font-weight: 700; margin: 24px auto 0; padding: 5px 0; color: var(--green); gap: 7px }
 .link:hover:enabled { text-decoration: underline }
-.back { margin: 0 0 32px }
+.back { margin: 0 0 18px }
 .error { color: #a4352b; font-size: 15px; font-weight: 600 }
-.error + button { margin-top: 12px }
 .optional { font-weight: 500; font-size: 13px; color: var(--muted); margin-left: 6px }
-.comparison { margin: 0 0 35px; font-size: 35px; color: var(--green); text-indent: .4em; letter-spacing: .4em;
+.comparison { margin: 0 0 24px; font-size: 35px; color: var(--green); text-indent: .4em; letter-spacing: .4em;
   font-weight: 650; text-align: center; font-variant-numeric: tabular-nums }
 .success { display: grid; place-items: center; color: var(--green); background: #dfede4; width: 62px; height: 62px; border-radius: 50%; margin-bottom: 22px }
-.profile { margin-bottom: 32px; border-block: 1px solid #d5dad3; padding: 22px 0; display: grid; gap: 6px; overflow-wrap: anywhere }
+.profile { margin-bottom: 24px; border-block: 1px solid #d5dad3; padding: 22px 0; display: grid; gap: 6px; overflow-wrap: anywhere }
 .profile strong { font: 700 24px/1.3 var(--serif) }
 .profile span { color: var(--muted) }
 .link-method { margin-bottom: 14px }
 .suggestion { color: #155346; font-size: 15px; line-height: 1.55; background: #e8f2ed; border-radius: 12px; padding: 14px 16px }
-.form > p + .primary { margin-top: 18px }
 .spinning { animation: spin 1.4s linear infinite }
 @keyframes spin { to { transform: rotate(360deg) } }
-@media (max-width: 980px) {
-  main { grid-template-columns: 45% 1fr }
-  .panel { padding-inline: 8% }
-  .intro { font-size: 16px }
+
+@media (max-width: 680px) {
+  .director, .auth {
+    & .wrap { width: 92% }
+    & .mast .wrap { min-height: 65px }
+    & .brand { font-size: 21px }
+    & .brand svg { width: 26px }
+  }
+  .auth {
+    & .surface { padding: 20px; margin-top: 24px }
+    & h1 { font-size: 29px }
+    & input { font-size: 16px }
+    & .btn { font-size: 14px; padding-inline: 8px }
+  }
+  .intro { margin-bottom: 20px }
+  .divider { margin: 16px 0 }
 }
-@media (max-width: 760px) {
-  main { display: block }
-  .cover { height: clamp(116px, 22svh, 190px) }
-  .brand { top: 50%; left: 6%; transform: translateY(-50%); font-size: clamp(19px, 5vw, 26px); gap: 6px }
-  .illustration { width: min(53%, 305px); position: absolute; right: -7%; top: 72%; transform: translateY(-50%) rotate(9deg) }
-  .suits { display: none }
-  .panel { padding: clamp(36px, 6svh, 58px) 6% 40px }
-  h1 { font-size: clamp(29px, 8.6vw, 39px) }
-  .intro { margin: 11px 0 30px; font-size: 16px }
-  .primary, .outline, input { height: 54px }
-  .divider { margin: 21px 0 }
-  .back { margin-bottom: 24px }
+@media (max-height: 800px) {
+  .auth .surface { margin-block: 18px; padding-block: 20px }
+  .auth form { gap: 16px }
+  .divider { margin-block: 14px }
+  .remember { margin-top: 16px }
 }
 @media (max-width: 370px) {
+  .auth .surface { padding: 16px }
   .names { grid-template-columns: 1fr }
-  .brand { font-size: 17px }
   .remember { font-size: 13px }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -1,6 +1,7 @@
 package thor.bridge_tournament.web;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -14,8 +15,13 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.tournament.CountType;
+import thor.bridge_tournament.core.exception.BoardAnalysisException;
+import thor.bridge_tournament.core.exception.DomainConflictException;
+import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.port.dto.UserDto;
+import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
+import thor.bridge_tournament.core.port.dto.board.OpeningLeadsDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
 import thor.bridge_tournament.core.port.input.BoardService;
@@ -23,6 +29,7 @@ import thor.bridge_tournament.core.port.input.TournamentResultService;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.TournamentTeamService;
 import thor.bridge_tournament.core.port.input.TournamentSettingsService;
+import thor.bridge_tournament.core.port.output.BoardAnalysisCalculator;
 import thor.bridge_tournament.core.service.access.TournamentOperationsQueries;
 import thor.bridge_tournament.core.service.access.TournamentOperationsQueries.BoardStatus;
 import thor.bridge_tournament.localapi.ApiModels;
@@ -34,8 +41,11 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeoutException;
 
 @RestController
 @RequestMapping("/api/director/desk")
@@ -50,12 +60,13 @@ public class DirectorDeskController {
     private final MinimaxJobs jobs;
     private final HtmlProtocolCreator protocols;
     private final DirectorProfiles profiles;
+    private final BoardAnalysisCalculator analysis;
 
     public DirectorDeskController(CurrentTournamentManager current, TournamentService tournaments,
                                   TournamentOperationsQueries queries,
                                   TournamentResultService results, TournamentTeamService teams, BoardService boards,
                                   MinimaxJobs jobs, HtmlProtocolCreator protocols,
-                                  TournamentSettingsService settings, DirectorProfiles profiles) {
+                                  TournamentSettingsService settings, DirectorProfiles profiles, BoardAnalysisCalculator analysis) {
         this.current = current;
         this.tournaments = tournaments;
         this.queries = queries;
@@ -66,6 +77,7 @@ public class DirectorDeskController {
         this.jobs = jobs;
         this.protocols = protocols;
         this.profiles = profiles;
+        this.analysis = analysis;
     }
 
     @GetMapping("/profiles")
@@ -94,6 +106,27 @@ public class DirectorDeskController {
         return jobs.get(actor, jobId);
     }
 
+    @PostMapping("/boards/{boardNumber}/entries/{entryId}/opening-leads")
+    public OpeningLeadsDto openingLeads(@ActorId UUID actor, @RequestHeader(DirectorAccess.HEADER) UUID id,
+                                        @PathVariable @Positive int boardNumber, @PathVariable UUID entryId,
+                                        @RequestBody @Valid LeadRequest request) {
+        BoardEntryDto entry = queries.approvedEntry(actor, id, boardNumber, entryId);
+        if (!OpeningLeadsDto.applicable(entry)) {
+            throw new DomainValidationException("Для анализа атак нужны контракт, разыгрывающий и все четыре руки.");
+        }
+        if (entry.revision() != request.revision() || !entry.board().deal().hands().equals(request.hands())) {
+            throw new DomainConflictException("Расклад или результат изменился. Откройте протокол заново.");
+        }
+        try {
+            return analysis.openingLeads(entry).join();
+        } catch (CompletionException failure) {
+            if (failure.getCause() instanceof BoardAnalysisException error) throw error;
+            throw new BoardAnalysisException(failure.getCause() instanceof TimeoutException
+                    ? "Не удалось рассчитать атаки за 5 секунд. Попробуйте ещё раз."
+                    : "Сейчас не удалось рассчитать атаки. Попробуйте позже.");
+        }
+    }
+
     @GetMapping("/report.html")
     public ResponseEntity<byte[]> report(@ActorId UUID actor, @RequestHeader(DirectorAccess.HEADER) UUID id,
                                           @RequestParam Optional<CountType> scoring,
@@ -110,6 +143,7 @@ public class DirectorDeskController {
     }
 
     public record NewBoard(@Positive int number, String pbn) {}
+    public record LeadRequest(@NotNull Integer revision, @NotNull Map<String, String> hands) {}
     public record Desk(TournamentDto tournament, TournamentPlayers roster, List<UserDto> directors, List<BoardStatus> boards,
                        List<ApiModels.Setting> settings) {}
 }

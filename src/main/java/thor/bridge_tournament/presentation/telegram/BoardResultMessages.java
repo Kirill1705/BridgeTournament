@@ -44,9 +44,15 @@ public class BoardResultMessages {
         requireApproved(result);
         int fileBoardNumber = findEntry(result).map(entry -> entry.board().number()).orElse(boardNumber);
         String caption = protocolCaption(result, userId, ownPairPoints);
-        File file = result.teamProtocol() == null ? protocolCreator.create(result.protocol(), result.countType())
-                : protocolCreator.create(new TournamentProtocolDto(requireEntry(result).board(), result.protocol(),
-                        result.countType(), result.teamProtocol()));
+        File file;
+        if (result.openingLeads() == null && result.teamProtocol() == null) {
+            file = protocolCreator.create(result.protocol(), result.countType());
+        } else {
+            var protocol = new TournamentProtocolDto(requireEntry(result).board(), result.protocol(),
+                    result.countType(), result.teamProtocol());
+            file = result.openingLeads() == null ? protocolCreator.create(protocol)
+                    : protocolCreator.create(protocol, result.openingLeads());
+        }
         sendProtocolDocument(client, chatId, fileBoardNumber, caption, file);
     }
 

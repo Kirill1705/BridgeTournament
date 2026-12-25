@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, LoaderCircle, LogOut, ShieldCheck } from 'lucide-react'
 import { AuthError, lookup, session, submit, type Methods, type Session } from './api'
-import { Brand, Cards } from './Cards'
+import { SiteHeader } from './SiteHeader'
 import '@fontsource-variable/manrope'
 import '@fontsource/pt-serif/latin-400.css'
 import '@fontsource/pt-serif/cyrillic-400.css'
@@ -20,7 +20,7 @@ function TelegramIcon() {
 }
 
 function Primary({ children, busy }: { children: ReactNode, busy: boolean }) {
-  return <button className="primary" type="submit" disabled={busy}>
+  return <button className="btn solid" type="submit" disabled={busy}>
     {children}{busy ? <LoaderCircle className="spinning" /> : <ArrowRight />}
   </button>
 }
@@ -32,7 +32,7 @@ function Remember() {
 function Password({ minimum, register, label = 'Пароль' }: { minimum: number, register: boolean, label?: string }) {
   const [visible, setVisible] = useState(false)
   const title = visible ? 'Скрыть пароль' : 'Показать пароль'
-  return <div>
+  return <div className="password-field">
     <label htmlFor="password">{label}</label>
     <div className="password">
       <input id="password" name="password" required type={visible ? 'text' : 'password'}
@@ -111,15 +111,15 @@ function Account({ current, run, error, busy, clearError }: {
     {problem}
     {mode === 'logout' ? <>
       <p>Завершить все сеансы, включая текущий?</p>
-      <button className="primary" disabled={busy} onClick={() => run('/logout?all=true')}>Завершить все сеансы</button>
+      <button className="btn solid" disabled={busy} onClick={() => run('/logout?all=true')}>Завершить все сеансы</button>
       {cancel}
     </> : <>
-      <Link to="/director" className="primary link-method">Мои турниры<ArrowRight size={20}/></Link>
+      <Link to="/director" className="btn solid link-method">Мои турниры<ArrowRight size={20}/></Link>
       {current.telegramEnabled && !(password && telegram) &&
-        <button className="outline link-method" disabled={busy} onClick={() => setMode('link')}>
+        <button className="btn link-method" disabled={busy} onClick={() => setMode('link')}>
           {title}<ArrowRight size={20}/>
         </button>}
-      <button className="outline" disabled={busy} onClick={() => run('/logout')}><LogOut size={19}/>Выйти</button>
+      <button className="btn" disabled={busy} onClick={() => run('/logout')}><LogOut size={19}/>Выйти</button>
       <button className="link" disabled={busy} onClick={() => setMode('logout')}>Выйти на всех устройствах</button>
     </>}
   </>
@@ -222,7 +222,7 @@ function Auth() {
   }, [pathname, path, expired])
 
   if (!current || !path) return <App>{error
-    ? <><p role="alert">{error}</p><button className="primary" onClick={initialLoad}>Повторить</button></>
+    ? <><p role="alert">{error}</p><button className="btn solid" onClick={initialLoad}>Повторить</button></>
     : <div className="loading"><LoaderCircle className="spinning"/>Загрузка…</div>}</App>
 
   if (pathname !== path) return <Navigate to={path} replace/>
@@ -257,7 +257,7 @@ function Auth() {
     content = <>
       <h1>Время истекло</h1>
       <p className="intro">Начните {current.profile ? 'привязку' : 'вход'} заново.</p>
-      {problem}<button className="primary" onClick={() => run('/cancel')}>{current.profile ? 'Вернуться в профиль' : 'Вернуться ко входу'}</button>
+      {problem}<button className="btn solid" onClick={() => run('/cancel')}>{current.profile ? 'Вернуться в профиль' : 'Вернуться ко входу'}</button>
     </>
   } else if (path === '/login/telegram') {
     const purpose = pending?.purpose
@@ -268,7 +268,7 @@ function Auth() {
       <h1>{title}</h1>
       <p className="intro">Откройте Telegram и нажмите «Старт». Сверьте код в чате и подтвердите действие.</p>
       <div className="comparison">{pending?.comparison}</div>
-      {current.telegramLink && <a className="outline" href={current.telegramLink} target="_blank" rel="noreferrer">
+      {current.telegramLink && <a className="btn" href={current.telegramLink} target="_blank" rel="noreferrer">
         <TelegramIcon/>Открыть Telegram
       </a>}
       {problem}
@@ -308,17 +308,17 @@ function Auth() {
           {methodHint(methods, current.telegramEnabled)}
         </div>}
         {switchMethod ? <>
-          {methods.password && <button className="primary" type="button" disabled={busy} onClick={signInByPassword}>
+          {methods.password && <button className="btn solid" type="button" disabled={busy} onClick={signInByPassword}>
             Войти по паролю<ArrowRight size={20}/>
           </button>}
           {methods.telegram && current.telegramEnabled &&
-            <button type="button" className="outline" disabled={busy} onClick={() => run('/telegram')}>
+            <button type="button" className="btn" disabled={busy} onClick={() => run('/telegram')}>
               <TelegramIcon/>Войти через Telegram
             </button>}
           {problem}
         </> : <>
           {!telegramRegistration && <Password minimum={current.passwordMinLength} register={register}/>}
-          {register && <label>Спортивный разряд <span className="optional">необязательно</span>
+          {register && <label><span>Спортивный разряд <span className="optional">необязательно</span></span>
             <input name="category" type="number" step="0.1" min="-5" max="5" placeholder="От −5 до 5"/>
           </label>}
           {problem}
@@ -327,7 +327,7 @@ function Auth() {
       </form>
       {!switchMethod && current.telegramEnabled && !telegramRegistration && <>
         <div className="divider">или</div>
-        <button className="outline" disabled={busy} onClick={() => run('/telegram')}>
+        <button className="btn" disabled={busy} onClick={() => run('/telegram')}>
           <TelegramIcon/>{register ? 'Регистрация через Telegram' : 'Войти через Telegram'}
         </button>
       </>}
@@ -339,16 +339,10 @@ function Auth() {
 }
 
 function App({ children }: { children: ReactNode }) {
-  return <main>
-    <section className="cover" aria-label="BridgeTournament">
-      <Brand/>
-      <Cards/>
-      <div className="suits" aria-hidden="true">♣ ♦ ♥ ♠</div>
-    </section>
-    <section className="panel">
-      <div className="form">{children}</div>
-    </section>
-  </main>
+  return <div className="auth">
+    <SiteHeader home="/"/>
+    <main className="wrap surface">{children}</main>
+  </div>
 }
 
 createRoot(document.getElementById('root')!).render(<BrowserRouter><Auth/></BrowserRouter>)
