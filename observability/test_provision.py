@@ -16,8 +16,23 @@ LOGS = dict(type="loki", uid="test-loki")
 
 
 class MonitoringTests(unittest.TestCase):
+    @patch("containers.__file__", "/opt/bridge-tournament/observability/containers.py")
+    @patch("containers.shutil.which", side_effect=lambda command: "/usr/bin/systemctl" if command == "systemctl" else None)
     @patch("containers.subprocess.run")
-    def test_stats_schedule_preserves_existing_jobs_and_does_not_duplicate(self, run):
+    def test_active_vps_timer_needs_no_crontab(self, run, which):
+        run.return_value = subprocess.CompletedProcess([], 0)
+        containers.schedule("bridgetournament-vps", Path(containers.__file__).parent / "stats")
+        run.assert_called_once_with(["systemctl", "is-active", "--quiet", "bridge-container-stats.timer"], timeout=10)
+        which.assert_called_once_with("systemctl")
+
+    @patch("containers.shutil.which", return_value=None)
+    def test_missing_scheduler_explains_how_to_enable_stats(self, which):
+        with self.assertRaisesRegex(SystemExit, "bridge-container-stats.timer"):
+            containers.schedule("bridge-test", Path(containers.__file__).resolve().parent / "stats")
+
+    @patch("containers.shutil.which", return_value="/usr/bin/crontab")
+    @patch("containers.subprocess.run")
+    def test_stats_schedule_preserves_existing_jobs_and_does_not_duplicate(self, run, which):
         destination = Path(containers.__file__).resolve().parent / "stats"
         previous = "0 5 * * * /opt/backup\n"
         run.return_value = subprocess.CompletedProcess([], 0, stdout=previous)
@@ -31,8 +46,9 @@ class MonitoringTests(unittest.TestCase):
         self.assertEqual(1, run.call_count)
         self.assertEqual(["crontab", "-l"], run.call_args.args[0])
 
+    @patch("containers.shutil.which", return_value="/usr/bin/crontab")
     @patch("containers.subprocess.run")
-    def test_unreadable_crontab_is_never_overwritten(self, run):
+    def test_unreadable_crontab_is_never_overwritten(self, run, which):
         run.return_value = subprocess.CompletedProcess([], 1, stderr="permission denied")
         with self.assertRaises(SystemExit):
             containers.schedule("bridge-test", Path(containers.__file__).resolve().parent / "stats")

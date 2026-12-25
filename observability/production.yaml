@@ -2,11 +2,27 @@ name: bridge-telemetry
 services:
   alloy:
     image: grafana/alloy:v1.12.2
+    # The image owns /var/lib/alloy as alloy:alloy with mode 0770.
+    user: "473:473"
     restart: unless-stopped
     mem_limit: 192m
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
     command: [run, --storage.path=/var/lib/alloy, /etc/alloy/config.alloy]
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/12345
+          printf 'GET /-/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+          read -r version status reason <&3
+          test "$$status" = 200
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
     environment:
       GOMEMLIMIT: 128MiB
       BRIDGE_ENV: prod
