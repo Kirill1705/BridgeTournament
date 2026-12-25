@@ -43,8 +43,9 @@ public class DirectorTournamentController {
 
     @PostMapping(DIRECTORS)
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void addDirector(@ActorId UUID actor, @RequestBody @Valid Participant input) {
-        tournaments.addTournamentDirector(actor, input.userId());
+    public void addDirector(@ActorId UUID actor, @RequestBody @Valid DirectorInput input) {
+        if (Boolean.TRUE.equals(input.invite())) tournaments.inviteTournamentDirector(actor, input.userId());
+        else tournaments.addTournamentDirector(actor, input.userId());
     }
 
     @GetMapping(PLAYERS)
@@ -127,6 +128,7 @@ public class DirectorTournamentController {
         tournaments.addBoardToTournament(input.boardId(), actor);
     }
 
+    public record DirectorInput(@NotNull UUID userId, Boolean invite) {}
     public record Participant(@NotNull UUID userId) {}
 
     public record PairInput(@NotNull UUID firstPlayerId, @NotNull UUID secondPlayerId) {}

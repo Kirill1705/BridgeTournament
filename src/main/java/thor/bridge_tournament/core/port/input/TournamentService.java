@@ -13,7 +13,7 @@ import java.util.Set;
 import java.util.UUID;
 
 public interface TournamentService {
-    UUID createUnboundTournament(UUID ownerId, String countType, String name);
+    UUID createWebTournament(UUID ownerId, String countType, String name);
 
     default void createTournament(UUID ownerId, String countType, String name) {
         createTournament(ownerId, null, countType, name, null, false);
@@ -22,6 +22,13 @@ public interface TournamentService {
     void createTournament(UUID ownerId, Integer boards, String countType, String name, Integer rounds, boolean withMovement);
 
     void addTournamentDirector(UUID ownerId, UUID tdId);
+
+    /** Grant access immediately and offer the director a change of their Telegram selection. */
+    default void inviteTournamentDirector(UUID ownerId, UUID tdId) {
+        inviteTournamentDirector(ownerId, tdId, null);
+    }
+
+    void inviteTournamentDirector(UUID ownerId, UUID tdId, UUID expectedTournamentId);
 
     void addPlayer(UUID ownerId, UUID playerId);
 

@@ -22,7 +22,7 @@ public class TournamentDirectorSelectionState implements SessionState<Tournament
 
     @Override
     public void sendInfo(TelegramClient client, long chatId, TournamentUserSelectionData data) throws TelegramApiException {
-        lookup.sendInfo(client, chatId, "Укажите судью вашего турнира. Для действующего судьи будет восстановлена привязка.");
+        lookup.sendInfo(client, chatId, "Укажите судью вашего турнира. Судье с Telegram предложим переключиться на этот турнир.");
     }
 
     @Override
