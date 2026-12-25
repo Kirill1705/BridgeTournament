@@ -1,0 +1,95 @@
+// All identifiers here have bounded cardinality. Neither usernames nor client IPs are labels.
+logging {
+  level = "warn"
+}
+
+prometheus.remote_write "bridge" {
+  external_labels = { bridge_env = sys.env("BRIDGE_ENV"), project = "bridge" }
+  endpoint {
+    url = sys.env("GRAFANA_METRICS_URL")
+    basic_auth {
+      username = sys.env("GRAFANA_METRICS_USER")
+      password = sys.env("GRAFANA_WRITE_TOKEN")
+    }
+  }
+}
+
+prometheus.scrape "bridge" {
+  targets = [{ "__address__" = sys.env("BRIDGE_METRICS_TARGET"), "instance" = "spring" }]
+  metrics_path = "/actuator/prometheus"
+  job_name = "bridge"
+  scrape_interval = "15s"
+  scrape_timeout = "8s"
+  forward_to = [prometheus.relabel.selected.receiver]
+}
+
+prometheus.exporter.blackbox "website" {
+  config = "{ modules: { http_2xx: { prober: http, timeout: 5s, http: { preferred_ip_protocol: ip4, follow_redirects: false } } } }"
+  target {
+    name = "website"
+    address = sys.env("BRIDGE_SITE")
+    module = "http_2xx"
+  }
+}
+
+prometheus.scrape "website" {
+  targets = prometheus.exporter.blackbox.website.targets
+  scrape_interval = "30s"
+  forward_to = [prometheus.relabel.selected.receiver]
+}
+
+prometheus.exporter.unix "host" {
+  set_collectors = ["cpu", "loadavg", "meminfo", "filesystem", "time", "textfile"]
+  textfile {
+    directory = "/stats"
+  }
+  procfs_path = "/host/proc"
+  sysfs_path = "/host/sys"
+}
+
+prometheus.scrape "host" {
+  targets = prometheus.exporter.unix.host.targets
+  job_name = "bridge-host"
+  scrape_interval = "30s"
+  forward_to = [prometheus.relabel.selected.receiver]
+}
+
+prometheus.relabel "selected" {
+  rule {
+    source_labels = ["job"]
+    regex = "integrations/unix|bridge-host"
+    target_label = "instance"
+    replacement = "host"
+  }
+  rule {
+    source_labels = ["__name__"]
+    regex = "up|probe_(success|duration_seconds|ssl_earliest_cert_expiry)|bridge_.+|http_server_requests_seconds_(sum|count|bucket)|jvm_memory_(used|max)_bytes|jvm_gc_pause_seconds_.+|jvm_threads_live_threads|hikaricp_connections.*|process_(cpu_usage|uptime_seconds|start_time_seconds)|node_(cpu_seconds_total|load1|memory_(MemAvailable|MemTotal|SwapTotal|SwapFree)_bytes|filesystem_(avail|size)_bytes)"
+    action = "keep"
+  }
+  rule {
+    source_labels = ["mountpoint"]
+    regex = "/.+"
+    action = "drop"
+  }
+  forward_to = [prometheus.remote_write.bridge.receiver]
+}
+
+local.file_match "events" {
+  path_targets = [{ "__path__" = "/events/events.log", "project" = "bridge", "bridge_env" = sys.env("BRIDGE_ENV") }]
+  sync_period = "5s"
+}
+
+loki.source.file "events" {
+  targets = local.file_match.events.targets
+  forward_to = [loki.write.bridge.receiver]
+}
+
+loki.write "bridge" {
+  endpoint {
+    url = sys.env("GRAFANA_LOGS_URL")
+    basic_auth {
+      username = sys.env("GRAFANA_LOGS_USER")
+      password = sys.env("GRAFANA_WRITE_TOKEN")
+    }
+  }
+}

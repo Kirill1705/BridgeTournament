@@ -2,9 +2,11 @@ package thor.bridge_tournament.localapi;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.web.ErrorResponseException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
@@ -18,6 +20,7 @@ import thor.bridge_tournament.core.exception.HandConflictConfirmationRequiredExc
 import thor.bridge_tournament.core.exception.HandOverwriteConfirmationRequiredException;
 import thor.bridge_tournament.core.exception.ResourceNotFoundException;
 import thor.bridge_tournament.core.exception.TournamentEntryConflictException;
+import thor.bridge_tournament.core.service.access.OperationLogContext;
 import thor.bridge_tournament.presentation.DomainErrorMessages;
 
 @RestControllerAdvice
@@ -79,6 +82,13 @@ public class ApiErrors extends ResponseEntityExceptionHandler {
     public ProblemDetail unexpected(Exception error) {
         LOG.error("Local API request failed", error);
         return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "Не удалось выполнить запрос.");
+    }
+
+    public static void requireConfirmation(String code, String message, Object expected, Object confirmed) {
+        if (!expected.equals(confirmed)) {
+            LOG.info("rest_confirmation_required operation_id={} code={} stale={}", MDC.get(OperationLogContext.ID), code, confirmed != null);
+            throw new ErrorResponseException(HttpStatus.CONFLICT, conflict(code, message, "confirmation", expected), null);
+        }
     }
 
     public static ProblemDetail conflict(String code, DomainException error, String field, Object value) {

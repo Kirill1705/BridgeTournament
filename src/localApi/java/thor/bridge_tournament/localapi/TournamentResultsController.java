@@ -30,8 +30,8 @@ public class TournamentResultsController {
     }
 
     @GetMapping(RESULTS)
-    public TournamentResultsDto results(@ActorId UUID actor) {
-        return results.getResults(actor);
+    public TournamentResultsDto results(@ActorId UUID actor, @RequestParam(required = false) UUID tournamentId) {
+        return tournamentId == null ? results.getResults(actor) : results.getResults(actor, tournamentId);
     }
 
     @GetMapping(RESULTS + "/ranks")
@@ -40,8 +40,9 @@ public class TournamentResultsController {
     }
 
     @GetMapping(RESULTS + "/report")
-    public Report report(@ActorId UUID actor, @RequestParam Optional<CountType> scoring) {
-        return Report.from(results.getReport(actor, scoring));
+    public Report report(@ActorId UUID actor, @RequestParam Optional<CountType> scoring,
+                         @RequestParam(required = false) UUID tournamentId) {
+        return Report.from(tournamentId == null ? results.getReport(actor, scoring) : results.getReport(actor, tournamentId, scoring));
     }
 
     @GetMapping(RESULTS + "/protocols")

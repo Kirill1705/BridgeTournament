@@ -270,8 +270,8 @@ public class TournamentTeamServiceImpl implements TournamentTeamService {
 
     private Tournament lockCurrentTournament(UUID userId, Role role, UUID expectedId) {
         Tournament tournament = TournamentMapper.fromDto(current.getTournamentRepository().getByIdForUpdate(expectedId));
-        Optional<UUID> selectedId = role == Role.DIRECTOR ? current.getCurrentTournamentRepository().getTournamentIdByTd(userId)
-                : current.getCurrentTournamentRepository().getTournamentIdByPlayer(userId);
+        Optional<UUID> selectedId = role == Role.DIRECTOR ? current.target().getTournamentIdByTd(userId)
+                : current.target().getTournamentIdByPlayer(userId);
         checkSelection(expectedId, selectedId.orElse(null));
         checkSupportsTeams(tournament);
         if (role == Role.DIRECTOR) {

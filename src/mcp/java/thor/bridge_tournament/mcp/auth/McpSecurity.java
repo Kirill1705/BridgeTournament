@@ -7,6 +7,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -83,7 +84,11 @@ public class McpSecurity {
 
     @Bean
     @Order(2)
-    public SecurityFilterChain mcpPublicEndpoints(HttpSecurity http) throws Exception {
+    public SecurityFilterChain mcpPublicEndpoints(HttpSecurity http, Environment environment) throws Exception {
+        if (environment.matchesProfiles("web")) {
+            http.securityMatcher(McpRoutes.RESOURCE_METADATA, McpRoutes.RESOURCE_METADATA_ROOT,
+                    McpRoutes.AUTH_START, McpRoutes.AUTH_TOKEN);
+        }
         return http.authorizeHttpRequests(requests -> requests
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, McpRoutes.RESOURCE_METADATA, McpRoutes.RESOURCE_METADATA_ROOT).permitAll()

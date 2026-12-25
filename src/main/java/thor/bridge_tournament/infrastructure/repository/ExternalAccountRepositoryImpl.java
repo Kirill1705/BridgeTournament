@@ -47,10 +47,21 @@ public class ExternalAccountRepositoryImpl implements ExternalAccountRepository 
                 replacement.externalId(), previous.provider().name(), previous.externalId(), userId);
     }
 
-    @Override
-    public Optional<UUID> findPendingUserIdForUpdate(IdentityProvider provider, String username) {
+    private void lockUsernames(IdentityProvider provider) {
         jdbcTemplate.queryForObject("SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(?, 0))",
                 Integer.class, "usernames:" + provider.name());
+    }
+
+    @Override
+    public Optional<String> findPendingUsernameForUpdate(UUID userId, IdentityProvider provider) {
+        lockUsernames(provider);
+        return jdbcTemplate.query("SELECT username FROM pending_external_accounts WHERE user_id = ? AND provider = ? FOR UPDATE",
+                (row, index) -> row.getString(1), userId, provider.name()).stream().findFirst();
+    }
+
+    @Override
+    public Optional<UUID> findPendingUserIdForUpdate(IdentityProvider provider, String username) {
+        lockUsernames(provider);
         return jdbcTemplate.query("""
                 SELECT pending.user_id FROM pending_external_accounts pending
                 JOIN users u ON u.id = pending.user_id AND u.removed = false
@@ -124,8 +135,7 @@ public class ExternalAccountRepositoryImpl implements ExternalAccountRepository 
     @Override
     public List<UUID> updateUsername(ExternalIdentity identity, String username) {
         // Serialize alias transfers before flushing profile changes, including simultaneous renames.
-        jdbcTemplate.queryForObject("SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(?, 0))",
-                Integer.class, "usernames:" + identity.provider().name());
+        lockUsernames(identity.provider());
         entityManager.flush();
         List<UUID> displaced = username == null ? List.<UUID>of() : jdbcTemplate.query("""
                 UPDATE external_accounts SET username = NULL

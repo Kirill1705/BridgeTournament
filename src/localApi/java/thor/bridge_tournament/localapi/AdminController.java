@@ -1,6 +1,7 @@
 package thor.bridge_tournament.localapi;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -17,18 +18,19 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import thor.bridge_tournament.core.domain.identity.ExternalIdentity;
 import thor.bridge_tournament.core.domain.identity.IdentityProvider;
-import thor.bridge_tournament.core.domain.movement.MovementBodyNode;
+import thor.bridge_tournament.core.domain.identity.LinkedExternalAccount;
+import thor.bridge_tournament.core.exception.ResourceNotFoundException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.UserTournamentContextDto;
 import thor.bridge_tournament.core.port.dto.board.BoardAnalysisRequestDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
 import thor.bridge_tournament.core.port.dto.board.DoubleDummyDto;
-import thor.bridge_tournament.core.port.dto.movement.MovementDto;
 import thor.bridge_tournament.core.port.input.BoardAnalysisService;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.core.port.input.MovementService;
 import thor.bridge_tournament.localapi.ApiModels.CreatedId;
+import thor.bridge_tournament.localapi.ApiModels.MovementInput;
 import thor.bridge_tournament.localapi.ApiModels.Profile;
 import thor.bridge_tournament.localapi.security.ActorId;
 
@@ -65,7 +67,7 @@ public class AdminController {
     }
 
     @GetMapping(USERS + BY_USERNAME)
-    public List<UserDto> byUsername(@RequestParam(defaultValue = "TELEGRAM") IdentityProvider provider,
+    public List<UserDto> byUsername(@RequestParam(defaultValue = DEFAULT_PROVIDER) IdentityProvider provider,
                                    @RequestParam @NotBlank String username, @RequestParam UUID tournamentId) {
         return users.findByUsername(provider, username, tournamentId);
     }
@@ -94,7 +96,28 @@ public class AdminController {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Профиль внешней учётной записи не найден."));
     }
 
-    @PutMapping(IDENTITIES + "/profile")
+    @GetMapping(IDENTITIES)
+    public List<LinkedExternalAccount> linkedAccounts(@RequestParam(defaultValue = DEFAULT_PROVIDER) IdentityProvider provider,
+            @RequestParam(defaultValue = "") String afterExternalId, @RequestParam(defaultValue = "100") @Positive @Max(500) int limit) {
+        return identities.listLinkedAccounts(provider, afterExternalId, limit);
+    }
+
+    @GetMapping(IDENTITIES + BY_USERNAME)
+    public ExternalIdentity linkedAccount(@RequestParam(defaultValue = DEFAULT_PROVIDER) IdentityProvider provider,
+                                          @RequestParam @NotBlank String username) {
+        return identities.findLinkedAccount(provider, username).orElseThrow(AdminController::unlinked);
+    }
+
+    @GetMapping(USERS + USER_ID + IDENTITIES + "/{provider}")
+    public ExternalIdentity linkedAccount(@PathVariable UUID userId, @PathVariable IdentityProvider provider) {
+        return identities.findLinkedAccount(userId, provider).orElseThrow(AdminController::unlinked);
+    }
+
+    private static ResourceNotFoundException unlinked() {
+        return new ResourceNotFoundException("Привязанная учётная запись не найдена.");
+    }
+
+    @PutMapping(IDENTITIES + PROFILE)
     public CreatedId<UUID> registerIdentity(@RequestBody @Valid IdentityProfile input) {
         return new CreatedId<>(identities.register(input.identity().toPort(), input.profile().toPort(null)));
     }
@@ -117,11 +140,10 @@ public class AdminController {
         analysis.reportFailure(input.target().toPort(actor), input.reason());
     }
 
-    @PostMapping("/movements")
+    @PostMapping(MOVEMENTS)
     @ResponseStatus(HttpStatus.CREATED)
     public void addMovement(@RequestBody @Valid MovementInput input) {
-        movements.addMovementTemplate(null, "Администратор", input.description(),
-                new MovementDto(input.type(), input.roundsCount(), input.pairsCount(), input.body()));
+        movements.addMovementTemplate(null, "Администратор", input.description(), input.toPort());
     }
 
     public record Link(@NotNull IdentityProvider provider, @NotBlank String username) {}
@@ -149,7 +171,4 @@ public class AdminController {
     public record AnalysisResult(@NotNull @Valid AnalysisTarget target, @NotNull DoubleDummyDto analysis) {}
 
     public record AnalysisFailure(@NotNull @Valid AnalysisTarget target, @NotBlank String reason) {}
-
-    public record MovementInput(@NotBlank String type, @NotNull @Positive Integer roundsCount,
-                                @NotNull @Positive Integer pairsCount, @NotNull List<@NotNull MovementBodyNode> body, String description) {}
 }

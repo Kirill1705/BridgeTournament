@@ -1,0 +1,81 @@
+# Always use with compose.yaml. The k6 container can only reach the throwaway lab.
+services:
+  lab-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: local-only
+    networks: [lab]
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "lab"]
+      interval: 2s
+      retries: 20
+  lab-app:
+    image: eclipse-temurin:25-jre
+    working_dir: /app
+    command: ["java", "-Xmx192m", "-XX:ActiveProcessorCount=2", "-jar", "app.jar"]
+    volumes:
+      - ../build/libs/app-vps.jar:/app/app.jar:ro
+      - ../frontend/dist:/app/frontend/dist:ro
+      - lab-events:/events
+    networks: [lab]
+    depends_on:
+      lab-db:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: web,observability
+      WEB_BIND_ADDRESS: 0.0.0.0
+      OBS_BIND_ADDRESS: 0.0.0.0
+      OBS_LOG_DIR: /events
+      WEB_TELEGRAM_ENABLED: "false"
+      WEB_REGISTRATION_PER_MINUTE: "2"
+      WEB_LOOKUP_PER_MINUTE: "4"
+      WEB_LOGIN_FAILURES: "2"
+      DOUBLE_DUMMY_DISABLED: "true"
+      HAND_RECOGNITION_URL: ""
+      POSTGRES_HOST: lab-db
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: local-only
+      POSTGRES_DB: lab
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/9091; printf 'GET /actuator/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; grep -q '200 ' <&3"]
+      interval: 3s
+      timeout: 5s
+      retries: 35
+  lab-alloy:
+    image: grafana/alloy:v1.12.2
+    depends_on:
+      lab-app:
+        condition: service_healthy
+    networks: [lab, default]
+    command: [run, /etc/alloy/config.alloy]
+    environment:
+      BRIDGE_ENV: lab
+      BRIDGE_METRICS_TARGET: lab-app:9091
+      BRIDGE_SITE: http://lab-app:8083/
+      GRAFANA_METRICS_URL: http://prometheus:9090/api/v1/write
+      GRAFANA_LOGS_URL: http://loki:3100/loki/api/v1/push
+      GRAFANA_LOGS_USER: local
+      GRAFANA_METRICS_USER: local
+      GRAFANA_WRITE_TOKEN: local
+    volumes:
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+      - lab-events:/events:ro
+      - ../.tmp/bridge-lab-stats:/stats:ro
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+  k6:
+    image: grafana/k6:1.5.0
+    networks: [lab]
+    volumes:
+      - ./tests:/tests:ro
+    environment:
+      K6_NO_USAGE_REPORT: "true"
+networks:
+  lab:
+    internal: true
+volumes:
+  lab-events:

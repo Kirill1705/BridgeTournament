@@ -24,10 +24,18 @@ public interface UserIdentityService {
 
     UserDto updateProfile(UUID userId, ExternalIdentity identity, ProfileField field, String input);
 
+    /** For adapters that authenticate the internal UUID directly, without an external account. */
+    UserDto getOwnProfile(UUID authenticatedUserId);
+
+    UserDto updateOwnProfile(UUID authenticatedUserId, ProfileField field, String input);
+
     Optional<UUID> transferTelegramAccount(UUID userId, long previousTelegramId, long newTelegramId, String username);
 
     /** Reserves an external username for an existing profile; the real external ID is linked on first contact. */
     void linkByUsername(UUID userId, IdentityProvider provider, String username);
+
+    /** Both the existing profile and the external identity must have been authenticated by the adapter. */
+    void linkVerifiedAccount(UUID userId, ExternalIdentity identity, String username);
 
     /** Finds the stable external identity behind an existing profile's current recorded username. */
     Optional<ExternalIdentity> findLinkedAccount(IdentityProvider provider, String username);

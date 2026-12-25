@@ -55,6 +55,23 @@ dependencies {
 }
 
 sourceSets {
+    web {
+        // Share the tournament REST adapters, leaving HTTP Basic, admin and player accounts out of the website.
+        java.srcDir 'src/localApi/java'
+        java.include '**/web/**'
+        ['ApiErrors', 'ApiModels', 'ApiPaths', 'ApiWebConfig', 'BoardOperations', 'DirectorTournamentController',
+         'LocalApiApplication', 'LocalBoardResultSender', 'MinimaxJobs', 'MovementController', 'ScheduleController',
+         'TeamController', 'TournamentBoardController', 'TournamentQueryController', 'TournamentResultsController',
+         'TournamentSettingsController', 'UserController', 'security/ActorId'].each { name ->
+            java.include "**/localapi/${name}.java"
+        }
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+    webTest {
+        compileClasspath += sourceSets.main.output + sourceSets.web.output
+        runtimeClasspath += sourceSets.main.output + sourceSets.web.output
+    }
     localApi {
         compileClasspath += sourceSets.main.output
         runtimeClasspath += sourceSets.main.output
@@ -71,6 +88,9 @@ sourceSets {
         compileClasspath += sourceSets.main.output + sourceSets.mcp.output
         runtimeClasspath += sourceSets.main.output + sourceSets.mcp.output
     }
+    vps {
+        runtimeClasspath += sourceSets.main.output + sourceSets.mcp.output + sourceSets.web.output
+    }
     integrationTest {
         java.srcDir file('src/integrationTest/java')
         resources.srcDir file('src/integrationTest/resources')
@@ -80,6 +100,10 @@ sourceSets {
 }
 
 configurations {
+    webImplementation.extendsFrom implementation
+    webRuntimeOnly.extendsFrom runtimeOnly
+    webTestImplementation.extendsFrom webImplementation, testImplementation
+    webTestRuntimeOnly.extendsFrom webRuntimeOnly, testRuntimeOnly
     localApiImplementation.extendsFrom implementation
     localApiRuntimeOnly.extendsFrom runtimeOnly
     localApiTestImplementation.extendsFrom localApiImplementation, testImplementation
@@ -88,11 +112,22 @@ configurations {
     mcpRuntimeOnly.extendsFrom runtimeOnly
     mcpTestImplementation.extendsFrom mcpImplementation, testImplementation
     mcpTestRuntimeOnly.extendsFrom mcpRuntimeOnly, testRuntimeOnly
+    vpsImplementation.extendsFrom mcpImplementation, webImplementation
+    vpsRuntimeOnly.extendsFrom mcpRuntimeOnly, webRuntimeOnly
     integrationTestImplementation.extendsFrom testImplementation
     integrationTestRuntimeOnly.extendsFrom testRuntimeOnly
 }
 
 dependencies {
+    webImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    webImplementation 'org.springframework:spring-websocket'
+    webImplementation 'org.postgresql:postgresql'
+    webImplementation 'org.springframework.boot:spring-boot-starter-security'
+    webImplementation 'org.springframework.boot:spring-boot-starter-validation'
+    webImplementation 'org.springframework.boot:spring-boot-starter-actuator'
+    webImplementation 'io.micrometer:micrometer-registry-prometheus'
+    webImplementation 'com.bucket4j:bucket4j_jdk17-core:8.16.1'
+    webImplementation 'com.github.ben-manes.caffeine:caffeine'
     localApiImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
     localApiImplementation 'org.springframework.boot:spring-boot-starter-security'
     localApiImplementation 'org.springframework.boot:spring-boot-starter-validation'
@@ -100,6 +135,39 @@ dependencies {
     mcpImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
     mcpImplementation 'io.modelcontextprotocol.sdk:mcp-core:2.2.0'
     mcpImplementation 'io.modelcontextprotocol.sdk:mcp-json-jackson2:2.2.0'
+}
+
+tasks.register('installFrontend', Exec) {
+    workingDir 'frontend'
+    inputs.files 'frontend/package.json', 'frontend/package-lock.json'
+    outputs.file 'frontend/node_modules/.package-lock.json'
+    commandLine 'npm', 'ci', '--no-audit', '--no-fund'
+}
+
+tasks.register('buildFrontend', Exec) {
+    dependsOn tasks.named('installFrontend')
+    workingDir 'frontend'
+    inputs.files fileTree('frontend') { exclude 'node_modules/**', 'dist/**' }
+    outputs.dir 'frontend/dist'
+    commandLine 'npm', 'run', 'build'
+}
+
+tasks.register('bootRunWeb', JavaExec) {
+    group = 'application'
+    description = 'Builds the React client and serves it with password and Telegram sign-in.'
+    dependsOn tasks.named('buildFrontend')
+    classpath = sourceSets.web.runtimeClasspath
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    mainClass = 'thor.bridge_tournament.web.WebApplication'
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
+}
+
+tasks.register('webTest', Test) {
+    group = 'verification'
+    description = 'Tests the website and login against PostgreSQL.'
+    dependsOn tasks.named('buildFrontend')
+    testClassesDirs = sourceSets.webTest.output.classesDirs
+    classpath = sourceSets.webTest.runtimeClasspath
 }
 
 tasks.register('bootRunLocalApi', JavaExec) {
@@ -129,11 +197,21 @@ tasks.register('bootRunMcp', JavaExec) {
 
 tasks.register('bootMcpJar', org.springframework.boot.gradle.tasks.bundling.BootJar) {
     group = 'build'
-    description = 'Packages Telegram and MCP for the VPS release.'
+    description = 'Packages Telegram and MCP.'
     archiveFileName = 'app-mcp.jar'
     destinationDirectory = layout.buildDirectory.dir('libs')
     classpath = sourceSets.mcp.runtimeClasspath
     mainClass = 'thor.bridge_tournament.mcp.McpApplication'
+    targetJavaVersion = JavaVersion.toVersion(java.toolchain.languageVersion.get().asInt())
+}
+
+tasks.register('bootVpsJar', org.springframework.boot.gradle.tasks.bundling.BootJar) {
+    group = 'build'
+    description = 'Packages Telegram, MCP and the website backend. React is deployed separately.'
+    archiveFileName = 'app-vps.jar'
+    destinationDirectory = layout.buildDirectory.dir('libs')
+    classpath = sourceSets.vps.runtimeClasspath
+    mainClass = 'thor.bridge_tournament.BridgeTournamentApplication'
     targetJavaVersion = JavaVersion.toVersion(java.toolchain.languageVersion.get().asInt())
 }
 
@@ -160,7 +238,7 @@ tasks.register('integrationTest', Test) {
 }
 
 tasks.named('check') {
-    dependsOn tasks.named('integrationTest'), tasks.named('mcpTest')
+    dependsOn tasks.named('integrationTest'), tasks.named('mcpTest'), tasks.named('localApiTest')
 }
 
 tasks.named('bootJar') {

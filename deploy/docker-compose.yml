@@ -94,8 +94,24 @@ services:
       certbot:
         condition: service_healthy
     environment:
-      SPRING_PROFILES_ACTIVE: vps,mcp,mcp-https
+      SPRING_PROFILES_ACTIVE: vps,web,mcp,mcp-https,observability
+      OBS_BIND_ADDRESS: 0.0.0.0
+      OBS_LOG_DIR: /var/log/bridge
       SPRING_MAIN_WEB_APPLICATION_TYPE: servlet
+      SPRING_LIQUIBASE_CHANGE_LOG: classpath:db/changelog/vps.yaml
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
+      WEB_TELEGRAM_ENABLED: "true"
+      WEB_PASSWORD_MIN_LENGTH: "${WEB_PASSWORD_MIN_LENGTH:-7}"
+      WEB_LOGIN_PER_MINUTE: "${WEB_LOGIN_PER_MINUTE:-${WEB_REQUESTS_PER_MINUTE:-60}}"
+      WEB_REGISTRATION_PER_MINUTE: "${WEB_REGISTRATION_PER_MINUTE:-${WEB_REQUESTS_PER_MINUTE:-10}}"
+      WEB_LOOKUP_PER_MINUTE: "${WEB_LOOKUP_PER_MINUTE:-${WEB_REQUESTS_PER_MINUTE:-30}}"
+      WEB_TELEGRAM_PER_MINUTE: "${WEB_TELEGRAM_PER_MINUTE:-${WEB_REQUESTS_PER_MINUTE:-20}}"
+      WEB_RECOGNITION_PER_MINUTE: "${WEB_RECOGNITION_PER_MINUTE:-10}"
+      WEB_MINIMAX_PER_MINUTE: "${WEB_MINIMAX_PER_MINUTE:-10}"
+      WEB_LOGIN_FAILURES: "${WEB_LOGIN_FAILURES:-5}"
+      WEB_LOGIN_WINDOW: "${WEB_LOGIN_WINDOW:-10m}"
+      WEB_LOGIN_COOLDOWN: "${WEB_LOGIN_COOLDOWN:-30s}"
+      WEB_PASSWORD_PARALLELISM: "${WEB_PASSWORD_PARALLELISM:-2}"
       MCP_BIND_ADDRESS: 0.0.0.0
       MCP_PORT: "8443"
       MCP_PUBLIC_IP: "${MCP_PUBLIC_IP}"
@@ -122,7 +138,9 @@ services:
       JDK_JAVA_OPTIONS: ${JDK_JAVA_OPTIONS:--Xms32m -Xmx80m -Xss512k -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=32m -XX:MaxMetaspaceSize=128m -XX:MaxDirectMemorySize=16m -XX:+ExitOnOutOfMemoryError}
     volumes:
       - hand-photo-archive:/var/lib/bridge/hand-photos
+      - telemetry:/var/log/bridge
       - mcp_tls:/run/bridge-tls:ro
+      - ${BRIDGE_FRONTEND_DIR:-/opt/bridge-tournament/frontend}:/app/frontend/dist:ro
     healthcheck:
       test:
         - CMD
@@ -154,5 +172,6 @@ volumes:
   pgdata:
     name: ${POSTGRES_VOLUME:-bridgetournament_vps_pgdata}
   hand-photo-archive:
+  telemetry:
   mcp_acme:
   mcp_tls:

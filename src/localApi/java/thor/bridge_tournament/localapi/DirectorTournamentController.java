@@ -11,11 +11,15 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
 import thor.bridge_tournament.core.port.input.TournamentService;
+import thor.bridge_tournament.core.port.input.TournamentService.PlayerRemoval;
+import thor.bridge_tournament.localapi.ApiModels.Profile;
 import thor.bridge_tournament.localapi.security.ActorId;
 
 import java.util.List;
@@ -26,7 +30,6 @@ import static thor.bridge_tournament.localapi.ApiPaths.*;
 @RestController
 @RequestMapping(DIRECTOR_TOURNAMENT)
 public class DirectorTournamentController {
-    private static final String DIRECTORS = "/directors";
     private final TournamentService tournaments;
 
     public DirectorTournamentController(TournamentService tournaments) {
@@ -61,9 +64,26 @@ public class DirectorTournamentController {
         tournaments.addPair(actor, input.firstPlayerId(), input.secondPlayerId());
     }
 
+    @PostMapping("/pairs/with-registration")
+    @ResponseStatus(HttpStatus.CREATED)
+    public void addPairWithRegistration(@ActorId UUID actor, @RequestBody @Valid PairRegistration input) {
+        tournaments.addPairWithRegistration(actor, input.tournamentId(), input.first().toPort(), input.second().toPort());
+    }
+
+    @GetMapping(PLAYERS + PLAYER_ID + "/removal")
+    public PlayerRemoval removal(@ActorId UUID actor, @PathVariable UUID playerId) {
+        return tournaments.previewPlayerRemoval(actor, playerId);
+    }
+
     @DeleteMapping(PLAYERS + PLAYER_ID)
-    public List<UserDto> removePlayer(@ActorId UUID actor, @PathVariable UUID playerId) {
-        return tournaments.removePlayer(actor, playerId);
+    public List<UserDto> removePlayer(@ActorId UUID actor, @PathVariable UUID playerId,
+                                      @RequestBody(required = false) PlayerRemoval confirmation) {
+        PlayerRemoval removal = tournaments.previewPlayerRemoval(actor, playerId);
+        if (confirmation != null || !removal.unplayed().isEmpty()) {
+            ApiErrors.requireConfirmation("player-removal-required", "Подтвердите удаление участника и назначений пары.",
+                    removal, confirmation);
+        }
+        return tournaments.removePlayer(actor, removal);
     }
 
     @PutMapping(PLAYERS + PLAYER_ID + "/replacement")
@@ -72,10 +92,21 @@ public class DirectorTournamentController {
         tournaments.changePlayer(actor, playerId, input.userId());
     }
 
+    @GetMapping("/start-options")
+    public TournamentPlayers startOptions(@ActorId UUID actor) {
+        return tournaments.getStartOptions(actor);
+    }
+
     @PostMapping("/start")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void start(@ActorId UUID actor) {
-        tournaments.startTournament(actor, null);
+    public void start(@ActorId UUID actor, @RequestParam(required = false) UUID tournamentId) {
+        tournaments.startTournament(actor, tournamentId);
+    }
+
+    @PostMapping("/cancel-start")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cancelStart(@ActorId UUID actor) {
+        tournaments.cancelTournamentStart(actor);
     }
 
     @PostMapping("/publish-results")
@@ -99,6 +130,17 @@ public class DirectorTournamentController {
     public record Participant(@NotNull UUID userId) {}
 
     public record PairInput(@NotNull UUID firstPlayerId, @NotNull UUID secondPlayerId) {}
+
+    public record PairRegistration(@NotNull UUID tournamentId, @NotNull @Valid PairMember first, @NotNull @Valid PairMember second) {}
+
+    public record PairMember(UUID playerId, @Valid Profile profile) {
+        public UserDto toPort() {
+            if ((playerId == null) == (profile == null)) {
+                throw new DomainValidationException("Для каждого игрока укажите либо playerId, либо новый профиль.");
+            }
+            return profile == null ? new UserDto(playerId, null, null, null, null) : profile.toPort(null);
+        }
+    }
 
     public record BoardId(@NotNull @Positive Integer boardId) {}
 }

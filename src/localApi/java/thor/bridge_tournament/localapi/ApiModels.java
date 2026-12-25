@@ -2,7 +2,9 @@ package thor.bridge_tournament.localapi;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.Valid;
+import thor.bridge_tournament.core.domain.movement.MovementBodyNode;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.UserSettingDto;
 import thor.bridge_tournament.core.port.dto.board.BoardDto;
@@ -10,7 +12,9 @@ import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.dto.board.BoardHandConflictDto;
+import thor.bridge_tournament.core.port.dto.movement.MovementDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentTeamDto;
+import thor.bridge_tournament.core.port.dto.tournament_result.TeamBoardProtocolDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TeamTournamentReportDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentProtocolDto;
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentReportDto;
@@ -41,17 +45,17 @@ public final class ApiModels {
 
     public record ScoredEntry(BoardEntryDto entry, double points) {}
 
-    public record Protocol(BoardDto board, String countType, List<ScoredEntry> entries) {
+    public record Protocol(BoardDto board, String countType, List<ScoredEntry> entries, TeamBoardProtocolDto teamProtocol) {
         public static Protocol from(TournamentProtocolDto protocol) {
-            return new Protocol(protocol.board(), protocol.countType(), scoredEntries(protocol.protocol()));
+            return new Protocol(protocol.board(), protocol.countType(), scoredEntries(protocol.protocol()), protocol.teamProtocol());
         }
     }
 
     public record EntryResult(UUID entryId, String countType, int points, double duplicatePoints,
-                              List<ScoredEntry> protocol, BoardEntryDto entry, String warning) {
+                              List<ScoredEntry> protocol, BoardEntryDto entry, String warning, TeamBoardProtocolDto teamProtocol) {
         public static EntryResult from(PairBoardResult result) {
             return new EntryResult(result.entryId(), result.countType(), result.points(), result.duplicatePoints(),
-                    scoredEntries(result.protocol()), result.entry(), result.warning());
+                    scoredEntries(result.protocol()), result.entry(), result.warning(), result.teamProtocol());
         }
     }
 
@@ -77,6 +81,13 @@ public final class ApiModels {
     }
 
     public record SettingValue(@NotBlank String value) {}
+
+    public record MovementInput(@NotBlank String type, @NotNull @Positive Integer roundsCount,
+                                @NotNull @Positive Integer pairsCount, @NotNull List<@NotNull MovementBodyNode> body, String description) {
+        public MovementDto toPort() {
+            return new MovementDto(type, roundsCount, pairsCount, body);
+        }
+    }
 
     public record PbnInput(@NotBlank String pbn) {}
 

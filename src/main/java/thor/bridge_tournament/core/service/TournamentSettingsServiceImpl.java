@@ -41,7 +41,7 @@ public class TournamentSettingsServiceImpl implements TournamentSettingsService 
                 (key, input) -> transactions.executeTransactional(() -> {
                     Tournament locked = TournamentMapper.fromDto(current.getTournamentRepository().getByIdForUpdate(tournamentId));
                     locked.checkDirector(directorId);
-                    UUID selectedId = current.getCurrentTournamentRepository().getTournamentIdByTd(directorId).orElse(null);
+                    UUID selectedId = current.target().getTournamentIdByTd(directorId).orElse(null);
                     checkSelection(selectedId, tournamentId);
                     saveValue(tournamentId, registry.get(SettingKey.fromString(key)), input);
                 }));

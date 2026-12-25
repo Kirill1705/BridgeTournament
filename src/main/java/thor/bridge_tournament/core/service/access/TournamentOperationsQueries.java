@@ -11,6 +11,7 @@ import thor.bridge_tournament.core.exception.BoardNotFoundException;
 import thor.bridge_tournament.core.exception.DomainException;
 import thor.bridge_tournament.core.exception.ResourceNotFoundException;
 import thor.bridge_tournament.core.exception.TournamentAccessException;
+import thor.bridge_tournament.core.exception.TournamentModeException;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
@@ -221,6 +222,9 @@ public class TournamentOperationsQueries {
     public boolean teamPairsPlayedDifferentOpponents(UUID actor, UUID tournamentId, int number, UUID teamId, UUID opponentId) {
         Tournament tournament = access.require(actor, tournamentId, Role.PARTICIPANT);
         tournament.checkResultsAvailable(actor);
+        if (!tournamentSetting(tournamentId, TournamentSettings.TEAMS_ENABLED)) {
+            throw new TournamentModeException(tournamentId, TournamentModeException.Requirement.TEAMS_ENABLED);
+        }
         List<Team> registered = teams.findByTournamentId(tournamentId);
         Map<UUID, UUID> teamsByPair = new HashMap<>();
         for (Team team : registered) {

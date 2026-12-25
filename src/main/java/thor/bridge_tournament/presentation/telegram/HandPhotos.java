@@ -43,7 +43,7 @@ import java.util.concurrent.TimeUnit;
 @Component
 @Slf4j
 public class HandPhotos {
-    private static final int MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+    public static final int MAX_IMAGE_BYTES = 4 * 1024 * 1024;
     private static final int MAX_RESPONSE_BYTES = 64 * 1024;
     private static final String REQUEST_ID_HEADER = "X-Request-ID";
     private static final String RESULT_HEADER = "X-Recognition-Result";

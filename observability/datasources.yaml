@@ -1,0 +1,15 @@
+apiVersion: 1
+datasources:
+  - name: Bridge Metrics
+    type: prometheus
+    uid: bridge-prom
+    url: http://prometheus:9090
+    isDefault: true
+    access: proxy
+    jsonData:
+      timeInterval: 15s
+  - name: Bridge Events
+    type: loki
+    uid: bridge-logs
+    url: http://loki:3100
+    access: proxy
