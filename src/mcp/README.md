@@ -109,11 +109,33 @@ MCP использует Streamable HTTP и Bearer-токены. Для перв
 Токен подтверждения действует 30 минут. Журнал событий турнира сохраняется в
 PostgreSQL и начинает заполняться после применения миграции.
 
+## Работа судьи с несколькими турнирами
+
+Вызовите `list_director_tournaments` с необязательным `query` для поиска по названию
+или фамилии судьи. Список включает завершённые турниры, сначала идут новые.
+Поле `selected` указывает на текущую судейскую привязку в Telegram.
+Для просмотра и редактирования любого из своих турниров передавайте его `tournament_id`.
+В запросах к сдаче используйте `board_ref` с `tournament_id` и `board_number`.
+Это работает и после отвязки. Предпросмотр, запись и чтение по ID сохраняют выбор
+в Telegram. Для действий в роли игрока действуют прежние правила привязки.
+
+Команда `switch_director_tournament` с одним `tournament_id` сразу меняет ваш выбор
+в Telegram. Участие и результаты сохраняются. Игровая привязка к другому турниру
+при этом снимается. Чтобы предложить переключение другому действующему судье,
+передайте также его `director_id` из `list_tournament_participants` с `kind=directors`.
+Для нового судьи используйте `add_tournament_director`. По умолчанию ему предлагается
+выбрать турнир в Telegram. Параметр `invite=false` отключает это приглашение.
+Права судьи действуют сразу, а привязку меняет только принятие приглашения.
+Приглашения доступны до завершения турнира.
+Ответ `invitation_requested` означает запрос на отправку. Получение сообщения и
+ответ судьи он не подтверждает.
+
 ## Инструменты чтения
 
 | Инструмент | Аргументы |
 |---|---|
 | `get_my_context`, `get_my_last_entry`, `get_my_settings` | Без аргументов |
+| `list_director_tournaments` | `query?`, `limit?`, `cursor?` |
 | `list_registration_tournaments` | `limit?`, `cursor?` |
 | `get_tournament_context`, `get_registration_options`, `get_next_round` | `tournament_id` |
 | `search_players` | `query`, `by` (`surname` или `telegram_username`), `tournament_id?`, `limit?`, `cursor?` |
@@ -122,11 +144,14 @@ PostgreSQL и начинает заполняться после примене�
 | `get_tournament_readiness` | `tournament_id`, `transition` |
 | `get_movement_card` | `tournament_id`, `pair_id?` |
 | `get_tournament_schedule` | `tournament_id`, `format?`. Для судьи |
+| `search_movement_templates` | `pairs_count?`, `rounds_count?`, `team?`, `limit?`, `cursor?`. Общие и свои шаблоны без выбора турнира |
+| `get_movement_template` | `template_id` из `search_movement_templates`. Возвращает состав встреч шаблона |
 | `list_movement_templates` | `tournament_id`, `board_count`. Общие шаблоны и личные шаблоны судей турнира |
 | `find_scheduled_meetings` | `tournament_id`, `ns_pair_id`, `ew_pair_id` |
 | `list_tournament_boards` | `tournament_id`, `board_numbers?`, `status?`, `limit?`, `cursor?` |
 | `get_entry_options` | `tournament_id`, `board_number`, `as_role`, `first_pair_id?` |
 | `list_pending_confirmations` | `tournament_id`, `scope`, `board_number?`, `limit?`, `cursor?` |
+| `get_opening_leads` | `tournament_id`, `board_number`, `entry_id`, `expected_revision`. Для судьи |
 | `get_board_protocol` | `board_ref`, `format?` |
 | `get_pair_results` | `tournament_id`, `scoring?`, `pair_id?`, `format?`, `limit?`, `cursor?` |
 | `get_team_results` | `tournament_id`, `scoring?`, `team_id?`, `opponent_team_id?`, `format?`, `limit?`, `cursor?` |
@@ -151,7 +176,9 @@ PostgreSQL и начинает заполняться после примене�
 | `join_tournament` | `tournament_id`, `partner?` с `player_id` или `new_profile` |
 | `leave_tournament`, `publish_preliminary_results`, `finish_tournament`, `leave_my_team` | `tournament_id` |
 | `add_participant_as_director` | `tournament_id`, `player_id`, `partner_id?` |
-| `add_tournament_director`, `remove_tournament_participant` | `tournament_id`, `player_id` |
+| `switch_director_tournament` | `tournament_id`, `director_id?` |
+| `add_tournament_director` | `tournament_id`, `player_id`, `invite?` |
+| `remove_tournament_participant` | `tournament_id`, `player_id` |
 | `replace_tournament_player` | `tournament_id`, `player_id`, `replacement_id` |
 | `detach_tournament_as_player`, `detach_tournament_as_director` | `tournament_id` |
 | `start_tournament` | `tournament_id` |
@@ -168,7 +195,7 @@ PostgreSQL и начинает заполняться после примене�
 | `save_director_result` | `tournament_id`, `board_number`, `meeting`, `entry`, `expected_revision?` |
 | `edit_my_last_entry` | `entry_id`, `expected_revision`, `entry` |
 | `respond_to_confirmation` | `tournament_id`, `entry_id`, `expected_revision`, `decision` |
-| `withdraw_board_from_movement` | `tournament_id`, `pair_id`, `board_number` |
+| `withdraw_board_from_movement` | `tournament_id`, `pair_id`, `board_number`, `entry_id?`, `expected_revision?` |
 | `submit_standalone_result` | `board_id`, `scoring`, `entry`, `imp_trim_percent?` |
 | `create_standalone_board` | `board_number`, `pbn_text?` |
 | `attach_board_to_tournament` | `tournament_id`, `board_id` |
@@ -212,12 +239,25 @@ PostgreSQL и начинает заполняться после примене�
 Число пакетов определяется по использованным номерам наборов сдач и может
 отличаться от числа туров. Число сдач должно делиться на число пакетов.
 
+При запросе атак и удалении результата берите `entry_id` и `expected_revision`
+из полей `id` и `revision` нужной строки `rows[].result` в `get_board_protocol`.
+При ошибке `ENTRY_CHANGED` перечитайте протокол и заново уточните действие.
+Для удаления рекомендуются оба поля. Старый вызов без них работает с текущим
+результатом пары, а при его отсутствии откладывает назначенную сдачу.
+При удалении результата сдача также снимается с этой встречи обеих пар.
+
+Для `get_opening_leads` нужен утверждённый контракт с разыгрывающим и полный расклад.
+В `results` каждой карте атакующего соответствует отклонение от контракта при игре
+на открытых картах. Ноль означает выполнение ровно, положительные числа дают
+лишние взятки, отрицательные означают подсад. Поле `played_lead` содержит фактическую
+атаку, если она указана. Лимит расчёта составляет пять секунд. Настройка
+`show_opening_leads` через `set_my_setting` управляет автоматическим показом атак
+в Telegram и не требуется для отдельного запроса MCP.
+
 Отвязка сохраняет участие, права и сыгранные результаты. Повторная запись
-существующего игрока восстанавливает привязку. Для судьи привязку восстанавливает
-повторное назначение другим судьёй этого турнира. Одновременно обе роли могут
-быть активны только в одном турнире. Запись игроком в другой турнир снимает
-судейскую привязку. Создание или назначение судьёй в другой турнир снимает
-игровую привязку.
+существующего игрока восстанавливает привязку. Обе роли могут быть активны
+в одном турнире. Запись игроком в другой турнир снимает судейскую привязку,
+а создание турнира делает его текущим для создателя.
 
 Фото и PBN загружаются через `upload_tournament_file`. Допустимы `image/jpeg`,
 `image/png`, `application/x-pbn` и размер до 4 МБ. Распознавание возвращает

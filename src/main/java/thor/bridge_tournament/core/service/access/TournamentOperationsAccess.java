@@ -19,6 +19,14 @@ public final class TournamentOperationsAccess {
         this.transactions = transactions;
     }
 
+    /** Prefer a verified director assignment for this call only. Player access still uses the saved selection. */
+    public <T> T withDirectorTarget(UUID actor, UUID tournamentId, Supplier<T> action) {
+        if (tournamentId != null && current.getTournamentRepository().getById(tournamentId).tds().contains(actor)) {
+            return current.inDirectorTournament(actor, tournamentId, action);
+        }
+        return action.get();
+    }
+
     public <T> T asDirector(UUID actor, UUID tournamentId, boolean forUpdate, Supplier<T> action) {
         return current.inDirectorTournament(actor, tournamentId, () -> {
             if (forUpdate) {

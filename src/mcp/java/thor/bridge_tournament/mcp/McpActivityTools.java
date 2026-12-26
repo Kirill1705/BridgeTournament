@@ -6,7 +6,6 @@ import org.springframework.stereotype.Component;
 import thor.bridge_tournament.core.port.output.repository.TournamentActivityRepository;
 import thor.bridge_tournament.core.port.output.repository.TournamentActivityRepository.Event;
 import thor.bridge_tournament.core.service.access.TournamentOperationsAccess;
-import thor.bridge_tournament.core.service.access.TournamentOperationsAccess.Role;
 import thor.bridge_tournament.mcp.McpToolCatalog.Parameters;
 import thor.bridge_tournament.mcp.McpToolCatalog.ToolError;
 
@@ -24,13 +23,13 @@ public record McpActivityTools(TournamentOperationsAccess access, TournamentActi
     @Override
     public List<SyncToolSpecification> tools() {
         return List.of(read("list_tournament_events", "Журнал турнира: этапы, состав, записи, подтверждения и доставка.",
-                this::activity, TOURNAMENT_ID, optional(BOARD, "integer"), uuid("entry_id", false),
+                (actor, args) -> access.asDirector(actor, args.id(TOURNAMENT), false, () -> activity(actor, args)),
+                TOURNAMENT_ID, optional(BOARD, "integer"), uuid("entry_id", false),
                 optional("kind", "string"), optional("since", "string"), LIMIT, CURSOR));
     }
 
     private Object activity(UUID actor, Parameters args) {
         UUID tournament = args.id(TOURNAMENT);
-        access.require(actor, tournament, Role.DIRECTOR);
         int limit = args.number("limit", 30);
         long before = Long.parseLong(args.text("cursor", Long.toString(Long.MAX_VALUE)));
         if (limit < 1 || limit > 100 || before < 1) throw new ToolError("INVALID_PAGE", "Проверьте cursor и limit от 1 до 100.");

@@ -24,6 +24,7 @@ import thor.bridge_tournament.core.port.dto.tournament_result.PairTournamentResu
 import thor.bridge_tournament.core.port.dto.tournament_result.TournamentResultsDto;
 import thor.bridge_tournament.core.port.input.TournamentResultService;
 import thor.bridge_tournament.core.port.input.TournamentService;
+import thor.bridge_tournament.core.service.access.TournamentOperationsAccess;
 import thor.bridge_tournament.presentation.DomainErrorMessages;
 
 import java.util.List;
@@ -47,10 +48,12 @@ public class McpReadTools {
             .readOnlyHint(true).destructiveHint(false).idempotentHint(true).openWorldHint(false).build();
 
     private final TournamentService tournaments;
+    private final TournamentOperationsAccess access;
     private final TournamentResultService results;
     private final ObjectMapper json = new ObjectMapper();
 
-    public McpReadTools(TournamentService tournaments, TournamentResultService results) {
+    public McpReadTools(TournamentService tournaments, TournamentResultService results, TournamentOperationsAccess access) {
+        this.access = access;
         this.tournaments = tournaments;
         this.results = results;
     }
@@ -105,13 +108,15 @@ public class McpReadTools {
     }
 
     private Players players(UUID actor, UUID tournamentId) {
-        TournamentPlayers players = tournaments.getAllPlayers(actor, tournamentId);
+        TournamentPlayers players = access.asDirector(actor, tournamentId, false,
+                () -> tournaments.getAllPlayers(actor, tournamentId));
         return new Players(tournamentId, players.pairs().stream().map(McpReadTools::pair).toList(),
                 players.playersWithOutPair().stream().map(McpReadTools::person).toList());
     }
 
     private Results pairResults(UUID actor, UUID tournamentId) {
-        TournamentResultsDto result = results.getResults(actor, tournamentId);
+        TournamentResultsDto result = access.withDirectorTarget(actor, tournamentId,
+                () -> results.getResults(actor, tournamentId));
         return new Results(tournament(result.tournament()), result.ranks().stream().map(McpReadTools::standing).toList());
     }
 
