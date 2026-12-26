@@ -18,6 +18,7 @@ import thor.bridge_tournament.core.port.input.TournamentScheduleService;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService.AxisChange;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService.Edit;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService.MeetingSelection;
+import thor.bridge_tournament.core.port.input.TournamentScheduleService.PairSwap;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService.Schedule;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService.ScheduledMeeting;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService.TemplateOption;
@@ -104,6 +105,15 @@ public class ScheduleController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping(SCHEDULE + "/swap-pairs")
+    public ResponseEntity<PairSwap> swapPairs(@ActorId UUID actor, @Valid @RequestBody SwapPairs input) {
+        PairSwap change = schedules.planPairSwap(actor, input.tournamentId(), input.firstPairId(), input.secondPairId());
+        if (input.confirmation() == null) return ResponseEntity.ok(change);
+        ApiErrors.requireConfirmation("schedule-changed", "Расписание изменилось. Проверьте обмен заново.", change, input.confirmation());
+        schedules.swapPairs(actor, change);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping(SCHEDULE + "/swap-axes")
     public ResponseEntity<AxisChange> swapAxes(@ActorId UUID actor, @Valid @RequestBody Swap input) {
         AxisChange change = schedules.findAxes(actor, input.tournamentId(), input.boardNumber(), input.firstPairId(), input.secondPairId());
@@ -129,6 +139,9 @@ public class ScheduleController {
                           @NotNull UUID nsPairId, @NotNull UUID ewPairId, Preview confirmation) {}
 
     public record Clear(@NotNull UUID tournamentId, Preview confirmation) {}
+
+    public record SwapPairs(@NotNull UUID tournamentId, @NotNull UUID firstPairId, @NotNull UUID secondPairId,
+                            PairSwap confirmation) {}
 
     public record Swap(@NotNull UUID tournamentId, @Positive @NotNull Integer boardNumber,
                        @NotNull UUID firstPairId, @NotNull UUID secondPairId, AxisChange confirmation) {}

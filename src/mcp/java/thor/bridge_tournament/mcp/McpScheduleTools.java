@@ -9,6 +9,7 @@ import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService.AxisChange;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService.Edit;
+import thor.bridge_tournament.core.port.input.TournamentScheduleService.PairSwap;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService.Schedule;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService.ScheduledMeeting;
 import thor.bridge_tournament.core.service.access.TournamentOperationsAccess;
@@ -22,8 +23,10 @@ import thor.bridge_tournament.presentation.html.HtmlMovementCreator;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
+import static thor.bridge_tournament.core.service.access.TournamentOperationsPlans.pairName;
 import static thor.bridge_tournament.mcp.McpQueryTools.BOARD;
 import static thor.bridge_tournament.mcp.McpQueryTools.BOARD_NUMBER;
 import static thor.bridge_tournament.mcp.McpQueryTools.TOURNAMENT;
@@ -44,6 +47,7 @@ public record McpScheduleTools(TournamentScheduleService schedules, TournamentOp
     private static final String CLEAR_CONFLICTING = "clear_conflicting";
     private static final String CLEAR_ALL = "clear_all";
     private static final String FIRST_PAIR = "first_pair_id";
+    private static final String ACCEPT_WARNINGS = "accept_warnings";
     private static final String SECOND_PAIR = "second_pair_id";
     private static final Field NS_ID = uuid(NS, true);
     private static final Field EW_ID = uuid(EW, true);
@@ -88,6 +92,11 @@ public record McpScheduleTools(TournamentScheduleService schedules, TournamentOp
                         (actor, args, lock) -> editPreview(args, schedules.removeMeeting(actor, args.id(TOURNAMENT),
                                 args.number(BOARD), args.id(NS), args.id(EW))), this::apply,
                         TOURNAMENT_ID, BOARD_NUMBER, NS_ID, EW_ID),
+                action("swap_movement_pairs", "Поменять две пары местами в оставшемся расписании, сохранив результаты и черновики. "
+                                + "Сначала выполните preview_change. При предупреждениях покажите их судье и после согласия "
+                                + "повторите с accept_warnings=true.",
+                        this::pairSwapPreview, this::swapPairs, TOURNAMENT_ID, uuid(FIRST_PAIR, true), uuid(SECOND_PAIR, true),
+                        optional(ACCEPT_WARNINGS, "boolean")),
                 action("swap_board_axes", "Поменять NS и EW в назначении на сдачу, утверждённом результате или в обоих.",
                         this::axisPreview, (actor, args, detail) -> {
                             AxisChange change = (AxisChange) detail;
@@ -159,6 +168,29 @@ public record McpScheduleTools(TournamentScheduleService schedules, TournamentOp
 
     private static boolean hasConflicts(Edit edit) {
         return !edit.conflicts().isEmpty() || edit.skipped() > 0;
+    }
+
+    private Preview pairSwapPreview(UUID actor, Parameters args, boolean lock) {
+        PairSwap swap = schedules.planPairSwap(actor, args.id(TOURNAMENT), args.id(FIRST_PAIR), args.id(SECOND_PAIR));
+        String summary = "Поменять пары " + pairName(swap.first()) + " и " + pairName(swap.second()) + " местами в расписании. "
+                + "Изменится назначений: " + swap.after().size() + ". Останется без изменений: " + swap.unchanged()
+                + ". Результаты и черновики сохранятся.";
+        if (!swap.warnings().isEmpty()) summary += " " + String.join(" ", swap.warnings());
+        if (!swap.warnings().isEmpty() && !args.bool(ACCEPT_WARNINGS, false)) {
+            summary += " После согласия судьи повторите с accept_warnings=true.";
+            if (lock) throw new ToolError("SWAP_WARNINGS", summary);
+            return new Preview(false, summary, List.of(swap), swap);
+        }
+        return new Preview(true, summary, List.of(swap), swap);
+    }
+
+    private Object swapPairs(UUID actor, Parameters args, Object detail) {
+        PairSwap swap = (PairSwap) detail;
+        schedules.swapPairs(actor, swap);
+        Set<Placement> changed = Set.copyOf(swap.after());
+        List<Assignment> assignments = schedules.schedule(actor).boards().stream()
+                .filter(row -> changed.contains(row.placement())).map(Assignment::from).toList();
+        return Map.of("assignments", assignments, "unchanged", swap.unchanged(), "warnings", swap.warnings());
     }
 
     private Preview axisPreview(UUID actor, Parameters args, boolean lock) {

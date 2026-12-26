@@ -228,6 +228,121 @@ public class TournamentScheduleServiceImpl implements TournamentScheduleService 
     }
 
     @Override
+    public PairSwap planPairSwap(UUID directorId, UUID tournamentId, UUID first, UUID second) {
+        Tournament tournament = directorTournament(directorId, tournamentId, false);
+        PairSwap plan = pairSwap(readSchedule(tournament), first, second);
+        log.info("schedule_pair_swap_planned tournament_id={} actor_id={} first_pair_id={} second_pair_id={} changed={} preserved={} warnings={}",
+                tournamentId, directorId, first, second, plan.after().size(), plan.unchanged(), plan.warnings());
+        return plan;
+    }
+
+    private PairSwap pairSwap(Schedule schedule, UUID first, UUID second) {
+        if (first.equals(second)) throw new DomainValidationException("Выберите две разные пары.");
+        Map<UUID, PairDto> registered = schedule.pairs().stream().collect(Collectors.toMap(PairDto::id, Function.identity()));
+        if (!registered.containsKey(first) || !registered.containsKey(second)) {
+            throw new DomainConflictException("Обе пары должны участвовать в этом турнире. Обновите список пар.");
+        }
+        List<ScheduledBoard> before = new ArrayList<>();
+        List<Placement> after = new ArrayList<>();
+        Set<UUID> selectedPlayers = players(registered, first, second);
+        List<ScheduledBoard> fixed = new ArrayList<>();
+        int unchanged = 0;
+        for (ScheduledBoard row : schedule.boards()) {
+            Placement slot = row.placement();
+            boolean selected = slot.hasPair(first) || slot.hasPair(second);
+            if (!selected || slot.round() == 0 || row.entryId() != null) {
+                // A former partnership can still have a result for one of the selected players.
+                if (row.players().stream().anyMatch(selectedPlayers::contains)) fixed.add(row);
+                if (selected) unchanged++;
+                continue;
+            }
+            before.add(row);
+            after.add(new Placement(slot.board(), slot.round(), slot.table(), exchange(slot.ns(), first, second),
+                    exchange(slot.ew(), first, second), slot.team()));
+        }
+        if (after.isEmpty()) throw new DomainConflictException("У выбранных пар нет назначений без результата или черновика.");
+
+        List<String> warnings = swapWarnings(fixed, after, registered, first, second);
+        if (after.stream().anyMatch(Placement::team) && teams.findByTournamentId(schedule.tournamentId()).stream()
+                .noneMatch(team -> team.contains(first) && team.contains(second))) {
+            warnings.add("Обмен может нарушить командное движение. Проверьте ответные столы и состав соперников.");
+        }
+        return new PairSwap(schedule.tournamentId(), registered.get(first), registered.get(second),
+                List.copyOf(before), List.copyOf(after), unchanged, List.copyOf(warnings));
+    }
+
+    private UUID exchange(UUID pair, UUID first, UUID second) {
+        if (pair.equals(first)) return second;
+        return pair.equals(second) ? first : pair;
+    }
+
+    private List<String> swapWarnings(List<ScheduledBoard> fixed, List<Placement> after,
+                                      Map<UUID, PairDto> registered, UUID first, UUID second) {
+        Set<Integer> splitRounds = new TreeSet<>();
+        boolean repeated = false;
+        for (Placement slot : after) {
+            // The moving assignments are a permutation. Only the seats that stay put can conflict with them.
+            if (slot.hasPairs(first, second)) continue;
+            PairDto incoming = registered.get(slot.hasPair(first) ? first : second);
+            for (ScheduledBoard other : fixed) {
+                Placement previous = other.placement();
+                if (previous.round() > 0 && previous.round() != slot.round() && previous.hasPairs(slot.ns(), slot.ew())) {
+                    repeated = true;
+                }
+                if (!other.players().contains(incoming.firstPlayer().id())
+                        && !other.players().contains(incoming.secondPlayer().id())) continue;
+                if (previous.board() == slot.board()) {
+                    log.warn("schedule_pair_swap_conflict first_pair_id={} second_pair_id={} incoming_pair_id={} board={} meeting_id={} entry_id={} status={}",
+                            first, second, incoming.id(), slot.board(), other.meetingId(), other.entryId(), other.status());
+                    String reason = other.played() ? "Уже есть результат." : other.draft() ? "Уже есть черновик." : "Уже есть назначение.";
+                    throw new DomainConflictException("Обмен невозможен. Игрок пары " + incoming.firstPlayer().surname()
+                            + " — " + incoming.secondPlayer().surname() + " получит сдачу № " + slot.board() + " дважды. " + reason);
+                }
+                if (previous.round() == slot.round() && previous.table() != slot.table()) splitRounds.add(slot.round());
+            }
+        }
+        List<String> warnings = new ArrayList<>();
+        if (!splitRounds.isEmpty()) {
+            String rounds = splitRounds.stream().map(Object::toString).collect(Collectors.joining(", "));
+            warnings.add("После обмена придётся сменить стол в пределах тура. Затронутые туры — " + rounds + ".");
+        }
+        if (repeated) warnings.add("Некоторые соперники встретятся повторно.");
+        return warnings;
+    }
+
+    @Override
+    public void swapPairs(UUID directorId, PairSwap swap) {
+        transactions.executeTransactional(() -> {
+            Tournament tournament = directorTournament(directorId, swap.tournamentId(), true);
+            Schedule schedule = readSchedule(tournament);
+            PairSwap actual = pairSwap(schedule, swap.first().id(), swap.second().id());
+            if (!actual.equals(swap)) {
+                log.warn("schedule_pair_swap_stale tournament_id={} actor_id={} first_pair_id={} second_pair_id={} expected={} actual={}",
+                        swap.tournamentId(), directorId, swap.first().id(), swap.second().id(), swap.after().size(), actual.after().size());
+                throw new DomainConflictException("Расписание или результаты изменились. Проверьте обмен заново.");
+            }
+            Set<ScheduledBoard> moving = Set.copyOf(actual.before());
+            List<ScheduledBoard> fixed = schedule.boards().stream().filter(row -> !moving.contains(row)).toList();
+            nodes.removeUnplayedBoardsForPair(actual.tournamentId(), actual.first().id());
+            nodes.removeUnplayedBoardsForPair(actual.tournamentId(), actual.second().id());
+            savePlacements(directorId, actual.tournamentId(), actual.after(), fixed);
+            if (actual.before().stream().anyMatch(ScheduledBoard::withdrawn)) {
+                Map<Meeting, UUID> targets = existingMeetings(nodes.getSchedule(actual.tournamentId()));
+                for (int index = 0; index < actual.before().size(); index++) {
+                    if (actual.before().get(index).withdrawn()) {
+                        Placement slot = actual.after().get(index);
+                        nodes.withdrawBoard(targets.get(Meeting.of(slot)), slot.board());
+                    }
+                }
+            }
+            transactions.afterCommit(() -> log.info(
+                    "schedule_pairs_swapped tournament_id={} actor_id={} first_pair_id={} second_pair_id={} changed={} preserved={} warnings={}",
+                    actual.tournamentId(), directorId, actual.first().id(), actual.second().id(), actual.after().size(),
+                    actual.unchanged(), actual.warnings()));
+        });
+    }
+
+    @Override
     public AxisChange findAxes(UUID directorId, UUID tournamentId, int board, UUID first, UUID second) {
         directorTournament(directorId, tournamentId, false);
         return axes(tournamentId, nodes.getSchedule(tournamentId), board, first, second);

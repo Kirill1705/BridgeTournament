@@ -29,6 +29,10 @@ public interface TournamentScheduleService {
 
     void apply(UUID directorId, Edit edit, boolean clearAll);
 
+    PairSwap planPairSwap(UUID directorId, UUID tournamentId, UUID first, UUID second);
+
+    void swapPairs(UUID directorId, PairSwap swap);
+
     AxisChange findAxes(UUID directorId, UUID tournamentId, int board, UUID first, UUID second);
 
     void swapAxes(UUID directorId, AxisChange change);
@@ -49,6 +53,10 @@ public interface TournamentScheduleService {
     record Edit(UUID tournamentId, List<ScheduledBoard> before, List<Placement> additions,
                 List<ScheduledBoard> conflicts, List<ScheduledBoard> allRemovals, int skipped, boolean repeatedOpponents,
                 UUID templateId) {
+    }
+
+    record PairSwap(UUID tournamentId, PairDto first, PairDto second, List<ScheduledBoard> before,
+                    List<Placement> after, int unchanged, List<String> warnings) {
     }
 
     record AxisChange(UUID tournamentId, int board, UUID first, UUID second, ScheduledBoard planned, ScheduledBoard recorded) {

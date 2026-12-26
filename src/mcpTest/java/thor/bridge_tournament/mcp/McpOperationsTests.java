@@ -297,6 +297,38 @@ public class McpOperationsTests {
         assertTrue(planned.path("repeated_opponents").asBoolean());
         assertEquals("CREATED", tool(writer, "get_tournament_context", target).path("tournament").path("status").asText());
 
+        String operation = "swap_movement_pairs";
+        Map<String, Object> swap = Map.of("tournament_id", tournament, "first_pair_id", pairs.get(0).id(),
+                "second_pair_id", pairs.get(2).id());
+        JsonNode original = tool(writer, "get_tournament_schedule", target);
+        JsonNode warning = tool(writer, "preview_change", Map.of("operation", operation, "arguments", swap));
+        assertTrue(warning.path("summary").asText().contains("командное движение"), warning::toString);
+        assertEquals("SWAP_WARNINGS", tool(writer, operation, swap).path("code").asText());
+        assertEquals(original, tool(writer, "get_tournament_schedule", target));
+        Map<String, Object> accepted = new LinkedHashMap<>(swap);
+        accepted.put("accept_warnings", true);
+        settings.setSetting(director.id(), SettingKey.CONFIRM_MCP_CHANGES.name(), "true");
+        JsonNode acceptedPreview = tool(writer, "preview_change", Map.of("operation", operation, "arguments", accepted));
+        UUID approval = UUID.fromString(acceptedPreview.path("confirmation_token").asText());
+        tool(writer, "request_change_confirmation", Map.of("confirmation_token", approval));
+        assertTrue(approvals.decide(approval, director.telegramId(), true));
+        Map<String, Object> confirmedSwap = new LinkedHashMap<>(accepted);
+        confirmedSwap.put("confirmation_token", approval);
+        JsonNode changed = tool(writer, operation, confirmedSwap);
+        settings.setSetting(director.id(), SettingKey.CONFIRM_MCP_CHANGES.name(), "false");
+        assertFalse(changed.path("warnings").isEmpty(), changed::toString);
+        Map<String, String> replacements = Map.of(pairs.get(0).id().toString(), pairs.get(2).id().toString(),
+                pairs.get(2).id().toString(), pairs.get(0).id().toString());
+        assertTrue(changed.path("assignments").size() >= 2, changed::toString);
+        JsonNode swapped = tool(writer, "get_tournament_schedule", target).path("assignments");
+        for (int seat = 0; seat < swapped.size(); seat++) {
+            assertTrue(swapped.get(seat).path("team").asBoolean());
+            for (String side : List.of("ns_pair_id", "ew_pair_id")) {
+                String originalPair = original.path("assignments").get(seat).path(side).asText();
+                assertEquals(replacements.getOrDefault(originalPair, originalPair), swapped.get(seat).path(side).asText());
+            }
+        }
+        assertTrue(tool(writer, operation, accepted).has("assignments"));
         JsonNode full = tool(writer, "get_tournament_schedule", target);
         assertEquals(4, full.path("assignments").size(), full::toString);
         assertTrue(tool(writer, "get_tournament_schedule", Map.of("tournament_id", tournament, "format", "html"))

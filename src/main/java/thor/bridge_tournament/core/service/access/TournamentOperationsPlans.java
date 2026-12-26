@@ -295,7 +295,7 @@ public class TournamentOperationsPlans {
         return user.name() + " " + user.surname();
     }
 
-    private static String pairName(PairDto pair) {
+    public static String pairName(PairDto pair) {
         return pair == null ? "—" : person(pair.firstPlayer()) + " / " + person(pair.secondPlayer());
     }
 

@@ -24,12 +24,14 @@ import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
 import thor.bridge_tournament.core.port.input.MovementService;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService;
+import thor.bridge_tournament.core.port.input.TournamentScheduleService.PairSwap;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService.Schedule;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.UserIdentityService;
 import thor.bridge_tournament.presentation.html.HtmlMovementCreator;
 import thor.bridge_tournament.presentation.telegram.handler.GetMovementCardByTdHandler;
 import thor.bridge_tournament.presentation.telegram.handler.MainCommandHandler;
+import thor.bridge_tournament.presentation.telegram.handler.TournamentScheduleCommands;
 import thor.bridge_tournament.presentation.telegram.handler.ViewTournamentMovementHandler;
 import thor.bridge_tournament.presentation.telegram.session.UserSession;
 
@@ -84,6 +86,35 @@ public class MovementCardByTdCommandsTests {
         assertTrue(reply.contains("Карточка движения пары игрока @player"));
         assertTrue(reply.contains("Тур 1, стол 4, ось EW"));
         assertTrue(reply.contains("Сдачи: 1, 2"));
+    }
+
+    @Test
+    public void directorSwapsTwoPairsOnlyAfterConfirmingWarningsInTheMovementMenu() throws Exception {
+        UUID tournament = UUID.randomUUID();
+        UserIdentityService identities = mock(UserIdentityService.class);
+        ExternalIdentity identity = new ExternalIdentity(IdentityProvider.TELEGRAM, "5000000001");
+        when(identities.resolve(identity, null)).thenReturn(Optional.of(td.id()));
+        when(identities.getTournamentContexts(any())).thenReturn(Map.of(identity, new UserTournamentContextDto(td.id(), null,
+                new TournamentContextDto(tournament, TournamentStatus.STARTED, true))));
+        PairDto ns = new PairDto(UUID.randomUUID(), player, user("south"));
+        PairDto ew = new PairDto(UUID.randomUUID(), user("east"), user("west"));
+        ScheduledBoard board = board(3, 1, 0, ns, ew, true, false);
+        TournamentScheduleService schedules = mock(TournamentScheduleService.class);
+        when(schedules.schedule(td.id())).thenReturn(new Schedule(tournament, "Клуб", List.of(ns, ew), List.of(ns, ew), List.of(board)));
+        String warning = "Проверьте ответные столы.";
+        PairSwap swap = new PairSwap(tournament, ns, ew, List.of(board), List.of(new Placement(3, 1, 0, ew.id(), ns.id(), true)),
+                0, List.of(warning));
+        when(schedules.planPairSwap(td.id(), tournament, ns.id(), ew.id())).thenReturn(swap);
+        MainCommandHandler dispatcher = dispatcherForMenu(identities, TournamentCommandMenus::tournamentMenu,
+                new TournamentScheduleCommands().swapPairs(schedules));
+        UserSession session = TournamentCommandsTests.openDirectorSection(dispatcher, client, TournamentMenu.DIRECTOR_MOVEMENT);
+        assertFalse(session.handleMessage(menuAction(client, "swappairs"), client));
+        assertFalse(session.handleMessage(callback(selectionButton(client, ":pair:" + ns.id())), client));
+        assertFalse(session.handleMessage(callback(selectionButton(client, ":pair:" + ew.id())), client));
+        assertTrue(replies().getLast().getText().contains(warning));
+        verify(schedules, never()).swapPairs(any(), any());
+        assertTrue(session.handleMessage(callback(selectionButton(client, ":schedule:confirm")), client));
+        verify(schedules).swapPairs(td.id(), swap);
     }
 
     @Test

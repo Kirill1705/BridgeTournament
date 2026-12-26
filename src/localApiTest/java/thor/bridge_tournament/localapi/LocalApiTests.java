@@ -485,6 +485,23 @@ public class LocalApiTests {
     }
 
     @Test
+    public void swappingPairsRequiresAnUpToDatePreview() throws Exception {
+        Csrf judge = csrf(JUDGE_LOGIN);
+        String id = tournamentWithPairs(judge);
+        ObjectNode first = meeting(id, 1);
+        apply(MEETINGS, first, plan(MEETINGS, first, judge), judge);
+        ObjectNode swap = json.createObjectNode().put(TOURNAMENT_ID, id)
+                .put("firstPairId", first.path(NS_PAIR_ID).asString()).put("secondPairId", first.path(EW_PAIR_ID).asString());
+        String path = SCHEDULE + "/swap-pairs";
+        JsonNode preview = plan(path, swap, judge);
+        assertEquals(first.path(EW_PAIR_ID), preview.path("after").get(0).path("ns"));
+        assertEquals(first.path(NS_PAIR_ID), scheduledBoards().get(0).path("placement").path("ns"));
+        apply(path, swap, preview, judge);
+        assertEquals(first.path(EW_PAIR_ID), scheduledBoards().get(0).path("placement").path("ns"));
+        assertProblem(409, send(POST, path, JUDGE_LOGIN, confirmed(swap, preview), judge));
+    }
+
+    @Test
     public void freeEntryAlongsideScheduleAndSwappingAxesPreserveApprovedResults() throws Exception {
         Csrf judge = csrf(JUDGE_LOGIN);
         Csrf player = csrf(PLAYER_LOGIN);

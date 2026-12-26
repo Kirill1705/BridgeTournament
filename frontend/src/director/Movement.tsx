@@ -13,6 +13,7 @@ type Preview = {
   clearAll: boolean, removedDrafts: number,
   edit: { additions: Placement[], conflicts: ScheduleRow[], allRemovals: ScheduleRow[], skipped: number, repeatedOpponents: boolean }
 }
+type PairSwap = { first: Pair, second: Pair, after: Placement[], unchanged: number, warnings: string[] }
 type Axes = { planned: ScheduleRow | null, recorded: ScheduleRow | null }
 type Round = { round: number, opponents?: Pair, pairSide: string, table: number, boards: number[] }
 
@@ -27,8 +28,17 @@ export function usePlanner(pairs: Pair[]) {
   return async (operation: string, values: object = {}) => {
     const path = schedulePath + '/' + operation
     const input = { ...values, tournamentId: api.id }
-    const confirmation = await api.request<Preview | Axes>(path, 'POST', input)
-    if ('edit' in confirmation) {
+    const confirmation = await api.request<Preview | Axes | PairSwap>(path, 'POST', input)
+    if ('after' in confirmation) {
+      const { first, second, after, unchanged, warnings } = confirmation
+      await ask({ title: 'Поменять пары местами?', accept: 'Поменять пары', danger: !!warnings.length, content: <>
+        <p><b>{pairName(first)}</b> ⇄ <b>{pairName(second)}</b></p>
+        <p>Изменится назначений — {after.length}. Сохранится результатов и черновиков — {unchanged}.</p>
+        {warnings.map(text => <p className="warning" key={text}>{text}</p>)}
+        <h3>Новая рассадка</h3>
+        <Plan slots={after} pairs={pairs}/>
+      </> })
+    } else if ('edit' in confirmation) {
       const { edit, clearAll, removedDrafts } = confirmation
       const removals = clearAll ? edit.allRemovals : edit.conflicts
       await ask({ title: 'Проверка расписания', accept: 'Применить изменения', danger: !!removals.length,
@@ -109,6 +119,18 @@ function Meeting({ schedule }: { schedule: Schedule }) {
   </Form>
 }
 
+function SwapPairs({ schedule }: { schedule: Schedule }) {
+  const plan = usePlanner(schedule.knownPairs)
+  const [first, setFirst] = useState('')
+  return <Form label="Проверить обмен" submit={form => plan('swap-pairs', {
+    firstPairId: first, secondPairId: form.get('second'),
+  })}>
+    <p>Пары обменяются местами во всех сдачах без результата или черновика, в том числе в начатых встречах.</p>
+    <PairSelect label="Первая пара" name="first" pairs={schedule.pairs} value={first} set={setFirst}/>
+    <PairSelect key={first} label="Вторая пара" name="second" pairs={schedule.pairs} except={first}/>
+  </Form>
+}
+
 function AddMovement({ schedule }: { schedule: Schedule }) {
   const { show, api, close } = useUI()
   if (schedule.pairs.length < 2) return <>
@@ -156,6 +178,8 @@ export function Movement() {
       api.download(deskPath + '/movement.html', 'movement'), false)}><Download/>Скачать HTML</button></div>
     <div className="actions">
       {edit && <button className="btn solid" onClick={() => show('Добавить в расписание', <AddMovement schedule={data}/>)}><Plus/>Добавить</button>}
+      {edit && data.pairs.length >= 2 && data.boards.some(row => row.placement.round > 0 && !row.status) &&
+        <button className="btn" onClick={() => show('Обмен местами в расписании', <SwapPairs schedule={data}/>)}><ArrowLeftRight/>Поменять пары</button>}
       <button className="btn" onClick={() => show('Карточка движения', <MovementCard pairs={data.knownPairs}/>)}>Карточка пары</button>
       <button className="btn" onClick={() => show('Мои шаблоны', <PersonalTemplates/>)}>Мои шаблоны</button>
       {edit && tournament.hasSchedule && <button className="btn warn" onClick={() => run(() => plan('clear'))}>Удалить движение</button>}
