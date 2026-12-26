@@ -101,47 +101,55 @@ public class McpQueryTools implements McpExtendedCatalog {
                         (actor, args) -> page(queries.registrationTournaments().stream()
                                 .filter(tournament -> tournament.status() != TournamentStatus.FINISHED).toList(), args),
                         LIMIT, CURSOR),
-                read("get_tournament_context", "Текущий этап, настройки, роль и доступность результатов.",
+                tournamentRead("get_tournament_context", "Текущий этап, настройки, роль и доступность результатов.",
                         (actor, args) -> queries.context(actor, args.id(TOURNAMENT)), TOURNAMENT_ID),
-                read("search_players", "Поиск игроков по точной фамилии или Telegram username.",
+                tournamentRead("search_players", "Поиск игроков по точной фамилии или Telegram username.",
                         this::search, required("query", "string"), choice("by", true, "surname", "telegram_username"),
                         uuid(TOURNAMENT, false), LIMIT, CURSOR),
                 read("get_registration_options", "Варианты записи в открытый турнир.",
                         (actor, args) -> tournaments.getRegistrationPlayers(args.id(TOURNAMENT)), TOURNAMENT_ID),
-                read("list_tournament_participants", "Участники, пары, игроки без пары, судьи или команды.",
+                tournamentRead("list_tournament_participants", "Участники, пары, игроки без пары, судьи или команды.",
                         this::participants, TOURNAMENT_ID, choice("kind", false, "players", "pairs", "unpaired", "directors", "teams"), LIMIT, CURSOR),
-                read("get_team_registration_options", "Пары, доступные для записи команды в указанной роли.",
+                tournamentRead("get_team_registration_options", "Пары, доступные для записи команды в указанной роли.",
                         this::teamOptions, TOURNAMENT_ID, ROLE),
-                read("get_tournament_readiness", "Условия старта, публикации или завершения турнира.",
+                tournamentRead("get_tournament_readiness", "Условия старта, публикации или завершения турнира.",
                         this::readiness, TOURNAMENT_ID, choice("transition", true, "start", "publish_preliminary", "finish")),
                 read("get_movement_card", "Карточка движения своей пары или пары, выбранной судьёй.",
                         this::movementCard, TOURNAMENT_ID, uuid(PAIR, false)),
                 read("get_next_round", "Следующая встреча и сдачи, ожидающие игры.",
                         (actor, args) -> access.readSelected(actor, args.id(TOURNAMENT), Role.PLAYER,
                                 () -> movement.getMovementNextRound(actor)), TOURNAMENT_ID),
-                read("list_tournament_boards", "Состояние сдач в пределах роли пользователя.",
+                tournamentRead("list_tournament_boards", "Состояние сдач в пределах роли пользователя.",
                         this::boardStatuses, TOURNAMENT_ID, array("board_numbers", "integer"),
                         choice("status", false, "unplayed", "pending", "recorded"), LIMIT, CURSOR),
-                read("get_entry_options", "Варианты внесения результата по выбранной сдаче.", this::entryOptions,
+                tournamentRead("get_entry_options", "Варианты внесения результата по выбранной сдаче.", this::entryOptions,
                         TOURNAMENT_ID, BOARD_NUMBER, ROLE, uuid("first_pair_id", false)),
-                read("list_pending_confirmations", "Результаты, которые ожидают подтверждения.",
+                tournamentRead("list_pending_confirmations", "Результаты, которые ожидают подтверждения.",
                         this::pending, TOURNAMENT_ID, choice("scope", true, "mine_to_confirm", "mine_submitted", "tournament"),
                         optional(BOARD, "integer"), LIMIT, CURSOR),
                 read("get_my_last_entry", "Последняя запись для исправления, её версия и авторство.",
                         (actor, args) -> edits.getLastEntry(actor)),
-                read("get_board_protocol", "Протокол сдачи с командным сравнением, когда оно доступно.",
+                tournamentRead("get_board_protocol", "Протокол сдачи с командным сравнением, когда оно доступно.",
                         this::protocol, BOARD_REF, FORMAT),
-                read("get_pair_results", "Парные итоги или разрешённый персональный отчёт.",
+                tournamentRead("get_pair_results", "Парные итоги или разрешённый персональный отчёт.",
                         this::pairResults, TOURNAMENT_ID, SCORING, uuid(PAIR, false), FORMAT, LIMIT, CURSOR),
-                read("get_team_results", "Командные итоги или протокол встречи.",
+                tournamentRead("get_team_results", "Командные итоги или протокол встречи.",
                         this::teamResults, TOURNAMENT_ID, SCORING, TEAM, OPPONENT_TEAM, FORMAT, LIMIT, CURSOR),
-                read("diagnose_team_board", "Объяснение наличия или отсутствия командного счёта по сдаче.",
+                tournamentRead("diagnose_team_board", "Объяснение наличия или отсутствия командного счёта по сдаче.",
                         this::diagnose, TOURNAMENT_ID, BOARD_NUMBER, TEAM, OPPONENT_TEAM),
-                read("get_board_deal", "Состояние расклада, разрешённые карты и минимакс.",
+                tournamentRead("get_board_deal", "Состояние расклада, разрешённые карты и минимакс.",
                         this::deal, BOARD_REF, choice("direction", false, "N", "E", "S", "W"), optional("include_cards", "boolean")),
                 read("get_my_settings", "Мои настройки уведомлений, результатов и выбора сдачи.",
                         (actor, args) -> Map.of("settings", settings.getSettings().stream()
                                 .map(setting -> settings.getSetting(actor, setting.key().name())).toList())));
+    }
+
+    private SyncToolSpecification tournamentRead(String name, String description, Handler handler, Field... fields) {
+        return read(name, description, (actor, args) -> {
+            if ("player".equals(args.value("as_role"))) return handler.call(actor, args);
+            UUID id = args.value("board_ref") == null ? args.optionalId(TOURNAMENT) : boardRef(args).tournamentId();
+            return access.withDirectorTarget(actor, id, () -> handler.call(actor, args));
+        }, fields);
     }
 
     private Object search(UUID actor, Parameters args) {
@@ -194,7 +202,7 @@ public class McpQueryTools implements McpExtendedCatalog {
         if (pairId == null) {
             return access.readSelected(actor, id, Role.PLAYER, () -> Map.of("rounds", movement.getMovementCard(actor)));
         }
-        return access.readSelected(actor, id, Role.DIRECTOR, () ->
+        return access.asDirector(actor, id, false, () ->
                 Map.of("rounds", movement.getMovementCardByTd(actor, queries.pair(id, pairId).firstPlayer().id())));
     }
 

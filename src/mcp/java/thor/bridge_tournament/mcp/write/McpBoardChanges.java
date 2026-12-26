@@ -4,6 +4,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import thor.bridge_tournament.core.domain.board.Direction;
 import thor.bridge_tournament.core.domain.board.PairSide;
+import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 import thor.bridge_tournament.core.port.dto.board.PairBoardResult;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
 import thor.bridge_tournament.core.port.input.BoardDealService;
@@ -74,13 +75,14 @@ public record McpBoardChanges(TournamentBoardEntryService tournamentEntries, Boa
                                 args.number("expected_revision"), rawEntry(args))), ENTRY_ID, REVISION, ENTRY),
                 action("respond_to_confirmation", "Подтвердить или отклонить результат соперника.", Role.PLAYER, null,
                         this::respond, TOURNAMENT_ID, ENTRY_ID, REVISION, choice("decision", true, "approve", "reject")),
-                action("withdraw_board_from_movement", "Удалить результат сдачи или отложить ещё не сыгранную встречу.", Role.DIRECTOR,
-                        (actor, args, lock) -> plans.withdraw(actor, args.id(TOURNAMENT), args.id(PAIR), args.number(BOARD)),
+                action("withdraw_board_from_movement", "Удалить результат и снять сдачу с этой встречи либо отложить несостоявшуюся игру. "
+                                + "Для удаления передайте entry_id и expected_revision из актуального протокола.",
+                        Role.DIRECTOR, this::withdrawalPreview,
                         (actor, args, detail) -> {
                             Withdrawal selected = (Withdrawal) detail;
                             return Map.of("removedExistingResult", movement.withdrawBoard(actor, selected.playerId(),
                                     args.number(BOARD), selected.saved()));
-                        }, TOURNAMENT_ID, uuid(PAIR, true), BOARD_NUMBER),
+                        }, TOURNAMENT_ID, uuid(PAIR, true), BOARD_NUMBER, uuid("entry_id", false), optional("expected_revision", "integer")),
                 action("submit_standalone_result", "Внести результат отдельной сдачи вне турниров.", null, null,
                         (actor, args, detail) -> submitStandalone(actor, args, args.number("board_id")),
                         BOARD_ID, choice("scoring", true, "IMP", "MP"), ENTRY,
@@ -143,6 +145,17 @@ public record McpBoardChanges(TournamentBoardEntryService tournamentEntries, Boa
         UUID opponentPlayer = opponent == null ? null : queries.pair(id, opponent).firstPlayer().id();
         return result(tournamentEntries.addTournamentBoardEntryForPlayer(actor, board, rawEntry(args),
                 opponentPlayer, side == null ? null : PairSide.valueOf(side)));
+    }
+
+    private TournamentOperationsPlans.Preview withdrawalPreview(UUID actor, Parameters args, boolean lock) {
+        TournamentOperationsPlans.Preview preview = plans.withdraw(actor, args.id(TOURNAMENT), args.id(PAIR), args.number(BOARD));
+        BoardEntryDto saved = ((Withdrawal) preview.detail()).saved();
+        UUID entryId = args.optionalId("entry_id");
+        if (entryId != null && (saved == null || !entryId.equals(saved.id()))
+                || args.value("expected_revision") != null && (saved == null || args.number("expected_revision") != saved.revision())) {
+            throw new ToolError("ENTRY_CHANGED", "Результат изменился. Перечитайте протокол перед удалением.");
+        }
+        return preview;
     }
 
     private TournamentOperationsPlans.Preview directorPreview(UUID actor, Parameters args, boolean lock) {

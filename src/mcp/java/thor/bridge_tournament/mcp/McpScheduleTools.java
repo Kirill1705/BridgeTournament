@@ -54,13 +54,14 @@ public record McpScheduleTools(TournamentScheduleService schedules, TournamentOp
     public List<SyncToolSpecification> tools() {
         return List.of(
                 read("list_movement_templates", "Подходящие общие и личные шаблоны судей турнира по числу сдач.",
-                        (actor, args) -> access.readSelected(actor, args.id(TOURNAMENT), Role.DIRECTOR,
+                        (actor, args) -> access.asDirector(actor, args.id(TOURNAMENT), false,
                                 () -> Map.of("templates", schedules.templates(actor, args.id(TOURNAMENT), args.number(BOARD_COUNT)))),
                         TOURNAMENT_ID, BOARD_COUNT_FIELD),
                 read("get_tournament_schedule", "Полное расписание турнира для судьи, включая сыгранные встречи. JSON или HTML.",
                         this::schedule, TOURNAMENT_ID, choice("format", false, "json", "html")),
                 read("find_scheduled_meetings", "Назначенные встречи выбранных пар на осях NS и EW.",
-                        this::meetings, TOURNAMENT_ID, NS_ID, EW_ID));
+                        (actor, args) -> access.withDirectorTarget(actor, args.id(TOURNAMENT), () -> meetings(actor, args)),
+                        TOURNAMENT_ID, NS_ID, EW_ID));
     }
 
     @Override
@@ -96,7 +97,7 @@ public record McpScheduleTools(TournamentScheduleService schedules, TournamentOp
     }
 
     private Object schedule(UUID actor, Parameters args) {
-        Schedule schedule = access.readSelected(actor, args.id(TOURNAMENT), Role.DIRECTOR, () -> schedules.schedule(actor));
+        Schedule schedule = access.asDirector(actor, args.id(TOURNAMENT), false, () -> schedules.schedule(actor));
         if ("html".equals(args.text("format", "json"))) return Map.of("format", "html", "html", html.create(schedule));
         List<Assignment> assignments = schedule.boards().stream().filter(board -> board.placement().round() > 0)
                 .map(Assignment::from).toList();

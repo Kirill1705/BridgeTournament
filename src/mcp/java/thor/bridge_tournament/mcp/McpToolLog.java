@@ -22,12 +22,12 @@ public final class McpToolLog {
     private static final Logger LOG = LoggerFactory.getLogger(McpToolLog.class);
     private static final Pattern IDENTIFIER = Pattern.compile("[0-9a-fA-F-]{36}");
     private static final Pattern LABEL = Pattern.compile("[A-Za-z][A-Za-z0-9_/.-]{0,63}");
-    private static final List<String> IDS = List.of("tournament_id", "tournamentId", "actor_id", "user_id", "player_id",
+    private static final List<String> IDS = List.of("tournament_id", "tournamentId", "actor_id", "user_id", "player_id", "director_id",
             "replacement_id", "opponent_pair_id", "pair_id", "ns_pair_id", "ew_pair_id", "first_pair_id",
             "second_pair_id", "partner_pair_id", "partner_id", "team_id", "opponent_team_id", "meeting_id",
             "entry_id", "template_id", "job_id");
     private static final List<String> NUMBERS = List.of("board_id", "board_number", "board_count", "round_number",
-            "table_number", "expected_revision", "removed", "removed_drafts", "skipped_approved_conflicts", "imported");
+            "table_number", "pairs_count", "rounds_count", "expected_revision", "removed", "removed_drafts", "skipped_approved_conflicts", "imported");
     private static final List<String> LABELS = List.of("as_role", "kind", "status", "scoring", "direction", "format",
             "transition", "pair_side", "decision", "conflict_policy", "operation", "media_type", "outcome");
 
@@ -105,6 +105,9 @@ public final class McpToolLog {
         for (String field : NUMBERS) {
             Object value = values.get(field);
             if (value instanceof Integer || value instanceof Long) result.put(field, value);
+        }
+        for (String field : List.of("team", "invite", "invitation_requested", "removedExistingResult")) {
+            if (values.get(field) instanceof Boolean value) result.put(field, value);
         }
         for (String field : LABELS) {
             Object value = values.get(field);

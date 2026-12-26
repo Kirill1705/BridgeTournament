@@ -137,9 +137,14 @@ public class MovementServiceImpl implements MovementService {
             Optional<BoardEntryDto> saved = boardEntryRepository.findByMeeting(node.id(), board.id())
                     .flatMap(entry -> boardEntryRepository.findByIdForUpdate(entry.id()));
             if (saved.isPresent()) {
-                // Points are calculated for the protocol, not stored in the repository.
-                BoardEntryDto currentEntry = BoardEntryMapper.toDto(BoardEntryMapper.fromDto(saved.get()));
+                BoardEntryDto currentEntry = BoardEntryMapper.withCalculatedPoints(saved.get());
                 if (!currentEntry.equals(confirmedEntry)) {
+                    if (confirmedEntry != null) {
+                        log.info("Board withdrawal rejected: director={} tournament={} board={} meeting={} "
+                                        + "confirmedEntry={} confirmedRevision={} currentEntry={} currentRevision={} pointsMatch={}",
+                                tdId, tournament.getUuid(), boardNumber, node.id(), confirmedEntry.id(), confirmedEntry.revision(),
+                                currentEntry.id(), currentEntry.revision(), confirmedEntry.points() == currentEntry.points());
+                    }
                     throw new BoardWithdrawalConfirmationRequiredException(currentEntry, scheduled);
                 }
                 boardEntryRepository.softDelete(saved.get().id());

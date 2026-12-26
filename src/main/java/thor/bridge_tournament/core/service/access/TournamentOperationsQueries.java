@@ -121,11 +121,16 @@ public class TournamentOperationsQueries {
             if (Boolean.TRUE.equals(values.get("teams_enabled"))) actions.add("get_team_results");
         }
         actions.add("find_scheduled_meetings");
-        if (access.plays(actor, tournamentId)) actions.add("detach_tournament_as_player");
+        boolean activePlayer = current.getCurrentTournamentRepository().getTournamentIdByPlayer(actor)
+                .filter(tournamentId::equals).isPresent()
+                && current.getTournamentRepository().getAllPlayerIds(tournamentId).contains(actor);
+        if (activePlayer) actions.add("detach_tournament_as_player");
         if (director) {
             actions.add("list_tournament_events");
             actions.add("get_tournament_schedule");
-            actions.add("detach_tournament_as_director");
+            boolean selected = current.getCurrentTournamentRepository().getTournamentIdByTd(actor)
+                    .filter(tournamentId::equals).isPresent();
+            actions.add(selected ? "detach_tournament_as_director" : "switch_director_tournament");
             if (tournament.getStatus() != TournamentStatus.FINISHED) {
                 actions.addAll(List.of("list_movement_templates", "plan_tournament_movement", "clear_tournament_schedule",
                         "add_scheduled_meeting", "remove_scheduled_meeting", "swap_board_axes"));
@@ -137,7 +142,7 @@ public class TournamentOperationsQueries {
                 case FINISHED -> actions.add("save_director_result");
             }
         }
-        if (paired && (tournament.getStatus() == TournamentStatus.STARTED
+        if (activePlayer && paired && (tournament.getStatus() == TournamentStatus.STARTED
                 || tournament.getStatus() == TournamentStatus.PRELIMINARY_RESULTS)) actions.add("submit_my_tournament_result");
         return new TournamentContext(TournamentMapper.toDto(tournament), director,
                 paired, tournament.resultsAvailable(actor), current.getTournamentRepository().getAllPairs(tournamentId).size(),

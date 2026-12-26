@@ -13,6 +13,7 @@ import thor.bridge_tournament.core.exception.BoardNotFoundException;
 import thor.bridge_tournament.core.exception.BoardEntryStateException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.ResourceNotFoundException;
+import thor.bridge_tournament.core.mapping.BoardEntryMapper;
 import thor.bridge_tournament.core.mapping.DealMapper;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.port.dto.UserDto;
@@ -152,7 +153,8 @@ public class TournamentOperationsPlans {
         TournamentNode node = nodes.findNode(pair.firstPlayer().id(), id, number)
                 .orElseThrow(() -> new ResourceNotFoundException("Для пары нет назначения или результата на этой сдаче."));
         BoardDto board = boards.findByTournament(id, number).orElseThrow(() -> new BoardNotFoundException(number));
-        Optional<BoardEntryDto> result = entries.findByMeeting(node.id(), board.id());
+        Optional<BoardEntryDto> result = entries.findByMeeting(node.id(), board.id())
+                .map(BoardEntryMapper::withCalculatedPoints);
         if (node.round() == 0 && result.isEmpty()) {
             throw new ResourceNotFoundException("У пары нет результата на этой сдаче.");
         }

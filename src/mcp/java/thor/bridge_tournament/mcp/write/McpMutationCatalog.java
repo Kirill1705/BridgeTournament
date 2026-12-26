@@ -78,7 +78,8 @@ public class McpMutationCatalog implements McpExtendedCatalog {
         values.remove(RETRY_KEY);
         Parameters args = new Parameters(values);
         args.validate(action.fields());
-        Preview result = transactions.executeTransactional(() -> plan(actor, action, args, false));
+        Preview result = transactions.executeTransactional(() -> withTarget(actor, action, args,
+                () -> plan(actor, action, args, false)));
         boolean confirmationRequired = result.confirmation() && confirmsChanges(actor);
         McpChangeApprovals.View confirmation = confirmationRequired
                 ? approvals.create(actor, action.name(), args.values(), result.snapshot(), result.summary()) : null;
@@ -93,16 +94,21 @@ public class McpMutationCatalog implements McpExtendedCatalog {
         values.remove(RETRY_KEY);
         if (actor == null && token != null) throw new ToolError("INVALID_ARGUMENT", "Для регистрации подтверждение операции не требуется.");
         Parameters args = new Parameters(values, input.pendingProfile());
-        Supplier<Object> transaction = () -> transactions.executeTransactional(() -> {
+        Supplier<Object> transaction = () -> transactions.executeTransactional(() -> withTarget(actor, action, args, () -> {
             Preview plan = plan(actor, action, args, true);
             if (token == null && plan.confirmation() && confirmsChanges(actor)) {
                 throw new ToolError("CONFIRMATION_REQUIRED", "Сначала выполните preview_change и подтвердите этот план в Telegram.");
             }
             if (token != null) approvals.verifySnapshot(actor, token, plan.snapshot());
             return action.writer().apply(actor, args, plan.detail());
-        });
+        }));
         return idempotency.apply(actor, action.name(), input.text(RETRY_KEY, null), values,
                 () -> token == null ? transaction.get() : approvals.apply(actor, token, action.name(), values, transaction));
+    }
+
+    private <T> T withTarget(UUID actor, Action action, Parameters args, Supplier<T> operation) {
+        if (action.role() == null || action.role() == TournamentOperationsAccess.Role.PLAYER) return operation.get();
+        return access.withDirectorTarget(actor, action.target().tournament(args), operation);
     }
 
     private McpChangeApprovals.View requestConfirmation(UUID actor, UUID token) {

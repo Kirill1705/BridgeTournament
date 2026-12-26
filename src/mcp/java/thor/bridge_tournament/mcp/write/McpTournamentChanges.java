@@ -59,7 +59,7 @@ public record McpTournamentChanges(TournamentService tournaments, TournamentSett
                             settings.setSetting(actor, args.text("key"), Boolean.toString(args.bool("value", false)));
                             return settings.getSetting(actor, args.text("key"));
                         }, choice("key", true, "request_result_confirmation", "notify_own_board_results",
-                                "notify_tournament_status", "show_own_pair_points", "ask_board_lookup_mode"), required("value", "boolean")),
+                                "notify_tournament_status", "show_own_pair_points", "show_opening_leads", "ask_board_lookup_mode"), required("value", "boolean")),
                 action("create_tournament", "Создать турнир и назначить себя судьёй.", null, null, this::createTournament,
                         NAME, choice("scoring", true, "IMP", "MP")),
                 action("set_tournament_setting", "Изменить поддержку команд или процент отсечения ИМПов.", Role.DIRECTOR,
@@ -78,13 +78,9 @@ public record McpTournamentChanges(TournamentService tournaments, TournamentSett
                         TOURNAMENT_ID),
                 action("add_participant_as_director", "Записать игрока или готовую пару судьёй.", Role.DIRECTOR, null, this::addParticipant,
                         TOURNAMENT_ID, PLAYER, PARTNER),
-                action("add_tournament_director", "Назначить игрока судьёй турнира.", Role.DIRECTOR,
-                        (actor, args, lock) -> plans.participant(actor, args.id(TOURNAMENT), Role.DIRECTOR,
-                                args.id("player_id"), null, "add_tournament_director"),
-                        (actor, args, detail) -> {
-                            tournaments.addTournamentDirector(actor, args.id("player_id"));
-                            return null;
-                        }, TOURNAMENT_ID, PLAYER),
+                action("add_tournament_director", "Назначить судью без смены его привязки. По умолчанию предложить ему "
+                                + "переключиться в Telegram. Для назначения без приглашения передайте invite=false.",
+                        Role.DIRECTOR, this::directorPreview, this::addDirector, TOURNAMENT_ID, PLAYER, optional("invite", "boolean")),
                 action("replace_tournament_player", "Заменить игрока, сохранив движение и результаты пары.", Role.DIRECTOR,
                         (actor, args, lock) -> plans.participant(actor, args.id(TOURNAMENT), Role.DIRECTOR,
                                 args.id("player_id"), args.id("replacement_id"), "replace_tournament_player"),
@@ -190,6 +186,22 @@ public record McpTournamentChanges(TournamentService tournaments, TournamentSett
         UUID created = tournaments.registerPartnerAndJoin(id, actor, new UserDto(null, null,
                 profile.text("first_name"), profile.text("surname"), category(profile)));
         return Map.of("partner_id", created, "context", queries.myContext(actor));
+    }
+
+    private Preview directorPreview(UUID actor, Parameters args, boolean lock) {
+        Preview preview = plans.participant(actor, args.id(TOURNAMENT), Role.DIRECTOR,
+                args.id("player_id"), null, "add_tournament_director");
+        if (!args.bool("invite", true)) return preview;
+        return new Preview(preview.confirmation(), preview.summary() + " Предложить сменить турнир в Telegram.",
+                preview.snapshot(), preview.detail());
+    }
+
+    private Object addDirector(UUID actor, Parameters args, Object detail) {
+        UUID director = args.id("player_id");
+        boolean invite = args.bool("invite", true);
+        if (invite) tournaments.inviteTournamentDirector(actor, director, args.id(TOURNAMENT));
+        else tournaments.addTournamentDirector(actor, director);
+        return Map.of("completed", true, "invitation_requested", invite);
     }
 
     private Object addParticipant(UUID actor, Parameters args, Object detail) {

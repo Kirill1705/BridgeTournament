@@ -7,6 +7,11 @@ import thor.bridge_tournament.core.domain.card.Card;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
 
 public class BoardEntryMapper {
+    // Repository rows omit points. Use the same calculated snapshot as the board protocol.
+    public static BoardEntryDto withCalculatedPoints(BoardEntryDto entry) {
+        return toDto(fromDto(entry));
+    }
+
     public static BoardEntryDto toDto(BoardEntry entry) {
         return new BoardEntryDto(
                 entry.getUuid(),
