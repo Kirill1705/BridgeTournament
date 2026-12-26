@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeftRight, ChevronRight, Download, LayoutGrid, Plus, Trash2, Users } from 'lucide-react'
+import { Skeleton } from '../Skeleton'
 import { byId, pairName, td, deskPath, type Pair, type Placement, type Schedule, type ScheduleRow } from './model'
 import { TemplateUpload } from './TemplateCatalog'
 import { Empty, Form, Numeric, PairSelect, RecordTable, useDesk, useRemote, useUI } from './ui'
@@ -58,7 +59,7 @@ function ClearOption() {
 function PersonalTemplates() {
   const { api, run } = useUI()
   const path = deskPath + '/templates'
-  const { data, placeholder } = useRemote<PersonalTemplate[]>(path)
+  const { data, placeholder } = useRemote<PersonalTemplate[]>(path, <Skeleton kind="choices"/>)
   return <>
     <TemplateUpload path={path}/>
     <small>Для применения к турниру выберите «Добавить» → «По шаблону» и введите количество сдач.</small>
@@ -78,7 +79,7 @@ function Templates({ pairs }: { pairs: Pair[] }) {
   const plan = usePlanner(pairs)
   const [count, setCount] = useState('')
   const { data, placeholder } = useRemote<Template[]>(Number.isInteger(+count) && +count > 0
-    ? schedulePath + '/templates?tournamentId=' + api.id + '&boardCount=' + Number(count) : undefined)
+    ? schedulePath + '/templates?tournamentId=' + api.id + '&boardCount=' + Number(count) : undefined, <Skeleton kind="choices"/>)
   return <Form label="Проверить план" disabled={!data?.length} submit={form => plan('template', {
     boardCount: Number(count), templateId: form.get('template'), clearAll: form.has('clearAll'),
   })}>
@@ -127,7 +128,7 @@ function AddMovement({ schedule }: { schedule: Schedule }) {
 function MovementCard({ pairs }: { pairs: Pair[] }) {
   const [choice, setChoice] = useState('')
   const pair = byId(pairs, choice)
-  const { data, placeholder } = useRemote<Round[]>(pair && td + '/players/' + pair.firstPlayer.id + '/movement')
+  const { data, placeholder } = useRemote<Round[]>(pair && td + '/players/' + pair.firstPlayer.id + '/movement', <Skeleton kind="table"/>)
   return <>
     <PairSelect label="Пара" name="pair" pairs={pairs} value={choice} set={setChoice}/>
     {placeholder}
@@ -139,7 +140,7 @@ function MovementCard({ pairs }: { pairs: Pair[] }) {
 }
 
 export function Movement() {
-  const { data, placeholder } = useRemote<Schedule>(schedulePath)
+  const { data, placeholder } = useRemote<Schedule>(schedulePath, <Skeleton kind="movement"/>)
   const { tournament } = useDesk()
   const { show, run, api } = useUI()
   const plan = usePlanner(data?.knownPairs || [])

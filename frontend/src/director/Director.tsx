@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, ArrowUpDown, ChevronDown, ChevronRight, CircleUserRound, Club, Diamond, Heart, Layers3,
   LayoutDashboard, Menu, Plus, Settings2, Spade, Trophy, Users, UsersRound } from 'lucide-react'
+import { Skeleton } from '../Skeleton'
 import type { Session } from '../api'
 import { SiteHeader } from '../SiteHeader'
 import { Api, deskPath, fullName, indexPath, scoring, states, td, title, type Desk, type Index, type Roster, type Stage } from './model'
@@ -27,6 +28,17 @@ const date = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short', yea
 const destination = (id: string) => '/director/' + id + '/overview'
 const suit = [Spade, Heart, Diamond, Club]
 
+export function DirectorLoading({ pathname }: { pathname: string }) {
+  const [, , section, tab] = pathname.split('/')
+  const catalog = pathname === templatePath || pathname === templatePath + '/'
+  return <div className="director">
+    <SiteHeader home="/director"/>
+    <div className="wrap page">
+      <Skeleton kind={catalog ? 'catalog' : section ? 'desk' : 'tournaments'} tab={tab}/>
+    </div>
+  </div>
+}
+
 export function Director({ session }: { session: Session }) {
   const { pathname } = useLocation()
   const [, , section = '', tab] = pathname.split('/')
@@ -48,7 +60,7 @@ export function Director({ session }: { session: Session }) {
 
 function TournamentList() {
   const { api, show, dialogs } = useUI()
-  const { data, placeholder } = useRemote<Index>(indexPath)
+  const { data, placeholder } = useRemote<Index>(indexPath, <Skeleton kind="tournaments"/>)
   const [params, setParams] = useSearchParams()
   const [limit, setLimit] = useState(20)
   const query = params.get('q') || ''
@@ -136,7 +148,7 @@ function SectionMenu({ id, active }: { id: string, active: typeof tabs[number] }
 
 function TournamentDesk({ tab }: { tab: string }) {
   const { api, dialogs } = useUI()
-  const { data, placeholder } = useRemote<Desk>(deskPath)
+  const { data, placeholder } = useRemote<Desk>(deskPath, <Skeleton kind="desk" tab={tab}/>)
   const active = tabs.find(([key]) => key === tab)
   useEffect(() => {
     if (data && active) document.title = active[1] + ' · ' + title(data.tournament) + ' · BridgeTournament'

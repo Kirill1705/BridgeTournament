@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { AlertCircle, Check, LoaderCircle, Search, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { Skeleton } from '../Skeleton'
 import { Api, ApiError, pairName, states, type Desk, type Pair, type Stage } from './model'
 import { useDirectorUpdates } from './useDirectorUpdates'
 
@@ -86,7 +87,7 @@ export function ControlsProvider({ api, children }: { api: Api, children: ReactN
   </UI.Provider>
 }
 
-export function useRemote<T>(path?: string) {
+export function useRemote<T>(path?: string, loading = <Skeleton/>) {
   const { api, version, refresh } = useUI()
   const [result, set] = useState<{ path: string, version: number, data?: T, error?: string, denied?: boolean }>()
   useEffect(() => {
@@ -100,7 +101,7 @@ export function useRemote<T>(path?: string) {
     return () => controller.abort()
   }, [api, version, path])
   const loaded = result?.path === path && (result?.version === version || result?.data !== undefined)
-  const placeholder = !path ? null : !loaded ? <div className="muted actions"><LoaderCircle className="spinning"/>Загрузка…</div>
+  const placeholder = !path ? null : !loaded ? loading
     : result?.error ? <div className="problem" role="alert">{result.error}
       {result.denied && api.id ? <Link to="/director">К турнирам</Link> :
         <button onClick={result.denied ? () => window.location.reload() : refresh} type="button">Повторить</button>}</div> : null

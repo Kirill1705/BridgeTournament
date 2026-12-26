@@ -14,6 +14,7 @@ import thor.bridge_tournament.core.exception.InvalidBoardNumberException;
 import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.ResourceNotFoundException;
 import thor.bridge_tournament.core.exception.TournamentAccessException;
+import thor.bridge_tournament.core.mapping.BoardEntryMapper;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
 import thor.bridge_tournament.core.mapping.MovementMapper;
 import thor.bridge_tournament.core.port.dto.board.BoardEntryDto;
@@ -136,8 +137,10 @@ public class MovementServiceImpl implements MovementService {
             Optional<BoardEntryDto> saved = boardEntryRepository.findByMeeting(node.id(), board.id())
                     .flatMap(entry -> boardEntryRepository.findByIdForUpdate(entry.id()));
             if (saved.isPresent()) {
-                if (!saved.get().equals(confirmedEntry)) {
-                    throw new BoardWithdrawalConfirmationRequiredException(saved.get(), scheduled);
+                // Points are calculated for the protocol, not stored in the repository.
+                BoardEntryDto currentEntry = BoardEntryMapper.toDto(BoardEntryMapper.fromDto(saved.get()));
+                if (!currentEntry.equals(confirmedEntry)) {
+                    throw new BoardWithdrawalConfirmationRequiredException(currentEntry, scheduled);
                 }
                 boardEntryRepository.softDelete(saved.get().id());
                 tournamentGamesRepository.removeBoard(node.id(), boardNumber);

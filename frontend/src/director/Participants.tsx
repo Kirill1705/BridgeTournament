@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeftRight, Plus, Search, Trash2, UserPlus, X } from 'lucide-react'
+import { Skeleton } from '../Skeleton'
 import { ApiError, deskPath, fullName, pairName, td, type Pair, type Placement, type Team, type User } from './model'
 import { Empty, Form, PairSelect, SearchBox, useDesk, useRemote, useUI } from './ui'
 
@@ -15,7 +16,7 @@ function ProfilePicker({ field, label, canCreate = false }: { field: string, lab
   }, [query])
   const search = term && term !== '@' && term === query.trim() && !choice && !newPlayer
   const { data, placeholder } = useRemote<{ items: User[], more: boolean }>(
-    search ? deskPath + '/profiles?prefix=' + encodeURIComponent(term) : undefined)
+    search ? deskPath + '/profiles?prefix=' + encodeURIComponent(term) : undefined, <Skeleton kind="choices"/>)
 
   return <div className="picker">
     <div className="bar"><strong>{label}</strong>

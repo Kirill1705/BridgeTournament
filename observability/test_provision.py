@@ -76,12 +76,53 @@ class MonitoringTests(unittest.TestCase):
     def test_scoped_panels(self):
         board = dashboard.dashboard(METRICS, LOGS, ["lab", "dev"])
         self.assertEqual(len(board["panels"]), len({p["id"] for p in board["panels"]}))
+        occupied = set()
         for panel in board["panels"]:
-            for target in panel.get("targets", []):
+            grid = panel["gridPos"]
+            self.assertLessEqual(grid["x"] + grid["w"], 24)
+            cells = {(x, y) for x in range(grid["x"], grid["x"] + grid["w"])
+                     for y in range(grid["y"], grid["y"] + grid["h"])}
+            self.assertTrue(cells.isdisjoint(occupied), panel["title"])
+            occupied.update(cells)
+            targets = panel.get("targets", [])
+            self.assertEqual(len(targets), len({t["refId"] for t in targets}))
+            for target in targets:
                 self.assertIn('bridge_env="$environment"', target["expr"])
                 self.assertNotIn("#", target["expr"])
         for sensitive in ("actor_id", "tournament_id", "telegram_id", "session_id"):
             self.assertNotIn(sensitive, json.dumps(board))
+
+    def test_availability_shares_one_axis_without_inventing_failures(self):
+        panels = {p["id"]: p for p in dashboard.dashboard(METRICS, LOGS, ["prod"])["panels"]}
+        history = panels[2]
+        self.assertEqual("timeseries", history["type"])
+        defaults = history["fieldConfig"]["defaults"]
+        self.assertEqual((0, 1), (defaults["min"], defaults["max"]))
+        self.assertFalse(defaults["custom"]["spanNulls"])
+        targets = history["targets"]
+        self.assertEqual(4, len(targets))
+        for target, metric in zip(targets, ["probe_success", "up", "bridge_database_up", "bridge_recognition_up"]):
+            self.assertTrue(target["range"])
+            self.assertIn("min_over_time(" + metric + "{", target["expr"])
+            self.assertTrue(target["expr"].endswith(" >= 0"))
+            self.assertNotIn("vector(0)", target["expr"])
+
+    def test_http_panels_separate_traffic_and_include_the_first_request(self):
+        panels = {p["id"]: p["targets"] for p in dashboard.dashboard(METRICS, LOGS, ["prod"])["panels"]
+                  if "targets" in p}
+        self.assertIn('uri=~"/api/.*"', panels[20][0]["expr"])
+        self.assertIn("oauth-protected-resource", panels[36][0]["expr"])
+        self.assertNotIn("/api/", panels[36][0]["expr"])
+        self.assertIn("by(method,uri)", panels[37][0]["expr"])
+        self.assertIn("by(status,method,uri,error)", panels[21][0]["expr"])
+        for panel_id in (20, 36, 37, 21):
+            target = panels[panel_id][0]
+            self.assertIn("unless", target["expr"])
+            self.assertIn("and on(job,instance)", target["expr"])
+            interval = "5m" if panel_id == 21 else "$__rate_interval"
+            self.assertIn("offset " + interval, target["expr"])
+        self.assertNotIn("recognition", panels[23][0]["expr"])
+        self.assertIn('uri!~".*/recognition"', panels[23][1]["expr"])
 
     def test_routes_and_unique_ids(self):
         ids = set()
