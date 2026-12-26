@@ -10,7 +10,8 @@ import '@fontsource/pt-serif/cyrillic-400.css'
 import '@fontsource/pt-serif/latin-700.css'
 import '@fontsource/pt-serif/cyrillic-700.css'
 import './style.css'
-import { Director } from './director/Director'
+import { Director, DirectorLoading } from './director/Director'
+import { Skeleton } from './Skeleton'
 
 function TelegramIcon() {
   return <svg className="telegram" aria-hidden="true" viewBox="0 0 32 32">
@@ -221,9 +222,12 @@ function Auth() {
     if (title && !path?.startsWith('/director')) document.title = title.textContent + ' · BridgeTournament'
   }, [pathname, path, expired])
 
+  if (!current && !error && (pathname === '/director' || pathname.startsWith('/director/'))) {
+    return <DirectorLoading pathname={pathname}/>
+  }
   if (!current || !path) return <App>{error
     ? <><p role="alert">{error}</p><button className="btn solid" onClick={initialLoad}>Повторить</button></>
-    : <div className="loading"><LoaderCircle className="spinning"/>Загрузка…</div>}</App>
+    : <Skeleton kind={pathname === '/register' ? 'register' : pathname === '/account' ? 'account' : 'auth'}/>}</App>
 
   if (pathname !== path) return <Navigate to={path} replace/>
   if (current.profile && path.startsWith('/director')) return <Director session={current}/>

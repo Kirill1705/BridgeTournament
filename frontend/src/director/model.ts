@@ -59,13 +59,36 @@ export class ApiError extends Error {
 
 export class Api {
   constructor(public session: Session, public id: string) {}
-  async request<T = void>(path: string, method = 'GET', body?: object, signal?: AbortSignal): Promise<T> {
+  private headers(method: string, body?: object) {
     const headers = new Headers()
     if (this.id) headers.set('X-Tournament-Id', this.id)
     if (method !== 'GET') headers.set(this.session.csrfHeader, this.session.csrfToken)
     if (body) headers.set('Content-Type', body instanceof File ? body.type : 'application/json')
-    const response = await fetch('/api' + path, { method, headers, signal, cache: 'no-store',
+    return headers
+  }
+
+  async request<T = void>(path: string, method = 'GET', body?: object, signal?: AbortSignal): Promise<T> {
+    const response = await fetch('/api' + path, { method, headers: this.headers(method, body), signal, cache: 'no-store',
       body: body instanceof File ? body : JSON.stringify(body) })
+    return this.read<T>(path, response)
+  }
+
+  async upload<T = void>(path: string, body: object, progress: (percent?: number) => void): Promise<T> {
+    const response = await new Promise<Response>((resolve, reject) => {
+      const request = new XMLHttpRequest()
+      request.open('POST', '/api' + path)
+      this.headers('POST', body).forEach((value, key) => request.setRequestHeader(key, value))
+      request.upload.onprogress = event => progress(event.lengthComputable && event.total > 0
+        ? Math.min(99, Math.floor(100 * event.loaded / event.total)) : undefined)
+      request.upload.onload = () => progress(100)
+      request.onload = () => resolve(new Response(request.responseText || null, { status: request.status }))
+      request.onerror = request.ontimeout = request.onabort = () => reject(new TypeError('Ошибка соединения'))
+      request.send(body instanceof File ? body : JSON.stringify(body))
+    })
+    return this.read<T>(path, response)
+  }
+
+  private async read<T>(path: string, response: Response): Promise<T> {
     if (!response.ok) {
       const problem = await response.json().catch(() => ({}))
       if (response.status === 403 && path === deskPath) {

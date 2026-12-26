@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight, Copy, Download, Plus, Upload } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { Skeleton } from '../Skeleton'
 import { ApiError } from './model'
 import { Empty, Form, Table, useRemote, useUI } from './ui'
+import { useUpload } from './Upload'
 
 export const templatePath = '/director/templates'
 const teamType = 'team_round_robin'
@@ -16,32 +18,38 @@ const columns = ['NS', 'EW', 'Набор']
 const slot = (round: number, table: number) => round + ':' + table
 
 function useSaveTemplate(path: string) {
-  const { api, ask } = useUI()
-  return async (json: string) => {
-    try { await api.request(path, 'POST', { json, confirmed: false }) }
+  const { ask } = useUI()
+  const { upload, indicator } = useUpload('Проверяем и сохраняем шаблон…')
+  async function save(source: string | File) {
+    const json = typeof source === 'string' ? source : source.text()
+    const send = (confirmed: boolean) => upload(path, async () => ({ json: await json, confirmed }))
+    try { await send(false) }
     catch (e) {
       if (!(e instanceof ApiError) || e.problem.code !== 'repeated-opponents') throw e
       await ask({ title: 'Добавить шаблон?', content: e.message, accept: 'Добавить' })
-      await api.request(path, 'POST', { json, confirmed: true })
+      await send(true)
     }
     return 'Шаблон сохранён в вашем профиле'
   }
+  return { save, indicator }
 }
 
 export function TemplateUpload({ path, saved }: { path: string, saved?: () => void }) {
-  const save = useSaveTemplate(path)
+  const { busy } = useUI()
+  const { save, indicator } = useSaveTemplate(path)
   return <Form label="Добавить шаблон" submit={async form => {
     const file = form.get('file') as File
-    const result = await save(await file.text())
+    const result = await save(file)
     saved?.()
     return result
   }}>
-    <label>Шаблон из файла JSON<input type="file" name="file" accept=".json,application/json" required/></label>
+    <label>Шаблон из файла JSON<input type="file" name="file" accept=".json,application/json" disabled={busy} required/></label>
+    {indicator}
   </Form>
 }
 
 function TemplateEditor({ source, meetings = [], saved }: { source?: Template, meetings?: Meeting[], saved: () => void }) {
-  const save = useSaveTemplate(templatePath)
+  const { save, indicator } = useSaveTemplate(templatePath)
   const [params] = useSearchParams()
   const [team, setTeam] = useState(source ? source.type === teamType : params.get('team') === 'true')
   const [pairCount, setPairs] = useState(String(source?.pairsCount ?? params.get('pairs') ?? ''))
@@ -111,13 +119,14 @@ function TemplateEditor({ source, meetings = [], saved }: { source?: Template, m
       </div>
       {visible < tables && <button className="textbtn" type="button" onClick={() => setVisible(visible + 10)}>Показать ещё столы</button>}
     </>}
+    {indicator}
   </Form>
 }
 
 function TemplateDetails({ template: t, saved }: { template: Template, saved: () => void }) {
   const { api, run, show } = useUI()
   const path = templatePath + '/' + t.id
-  const { data, placeholder } = useRemote<Meeting[]>(path)
+  const { data, placeholder } = useRemote<Meeting[]>(path, <Skeleton kind="table"/>)
   return <>
     <p>{typeName(t.type)} · пар — {t.pairsCount} · туров — {t.roundsCount}</p>
     {placeholder}
@@ -144,7 +153,7 @@ export function TemplateCatalog() {
   const rounds = params.get('rounds') || ''
   const team = params.get('team') || ''
   const invalid = [pairs, rounds].some(value => value && (!Number.isInteger(+value) || +value < 1))
-  const { data, placeholder } = useRemote<Template[]>(invalid ? undefined : templatePath + '?' + params)
+  const { data, placeholder } = useRemote<Template[]>(invalid ? undefined : templatePath + '?' + params, <Skeleton kind="templates"/>)
   useEffect(() => { document.title = 'Шаблоны движений · BridgeTournament' }, [])
   function filter(key: string, value: string) {
     const next = new URLSearchParams(params)

@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { ArrowLeftRight, ChevronDown, Download, Pencil, Plus } from 'lucide-react'
+import { ArrowLeftRight, ChevronDown, Download, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
+import { Skeleton } from '../Skeleton'
 import { activePlay, ApiError, currentPath, deskPath, fullName, pairName, points, scoring, td,
   type Entry, type Pair, type Personal, type Protocol, type Rank, type Team, type User } from './model'
 import { Empty, Form, Numeric, RecordTable, Table, useDesk, useRemote, useUI } from './ui'
@@ -112,8 +113,34 @@ export function EntryForm({ number, previous }: { number?: number, previous?: En
   </Form>
 }
 
+function useDeleteResult() {
+  const { api, ask, refresh } = useUI()
+  const { tournament } = useDesk()
+  return async (entry: Entry) => {
+    const boardNumber = entry.board.number
+    await ask({ title: 'Удалить результат сдачи № ' + boardNumber + '?', accept: 'Удалить', danger: true,
+      content: <>
+        <p><strong>NS</strong> · {pairName(entry.ns)}</p>
+        <p><strong>EW</strong> · {pairName(entry.ew)}</p>
+        <p><BridgeResult entry={entry}/> · Очки NS {entry.points}</p>
+        {tournament.hasSchedule && <p className="warning">Если встреча есть в расписании, сдача исчезнет из него у обеих пар.</p>}
+      </> })
+    try {
+      await api.request(td + '/withdrawals', 'POST', { boardNumber, playerId: entry.ns.firstPlayer.id, confirmedEntry: entry })
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        refresh()
+        if (e.problem.entry) throw Error('Результат изменился. Проверьте обновлённый протокол перед удалением.')
+      }
+      throw e
+    }
+    return 'Результат удалён'
+  }
+}
+
 function Withdraw() {
   const { api, ask } = useUI()
+  const deleteResult = useDeleteResult()
   const { data, placeholder } = useRemote<Pair[]>(td + '/withdrawals/pairs')
   const [player, setPlayer] = useState('')
   return <Form label="Снять сдачу" disabled={!player} submit={async form => {
@@ -123,11 +150,7 @@ function Withdraw() {
     try { await api.request(td + '/withdrawals', 'POST', body) }
     catch (e) {
       if (!(e instanceof ApiError) || !e.problem.entry) throw e
-      const entry = e.problem.entry
-      await ask({ title: 'Удалить сохранённый результат?', accept: 'Удалить', danger: true,
-        content: <><p>{pairName(entry.ns)} и {pairName(entry.ew)}</p><p><BridgeResult entry={entry}/> · NS {entry.points}</p></> })
-      await api.request(td + '/withdrawals', 'POST', { ...body, confirmedEntry: entry })
-      return 'Результат удалён'
+      return deleteResult(e.problem.entry)
     }
     return 'Сдача снята'
   }}>
@@ -138,6 +161,7 @@ function Withdraw() {
 export function ProtocolTable({ protocol }: { protocol: Protocol }) {
   const { show, run } = useUI()
   const { tournament } = useDesk()
+  const deleteResult = useDeleteResult()
   const plan = usePlanner(protocol.entries.flatMap(({ entry }) => [entry.ns, entry.ew]))
   if (!protocol.entries.length) return <p className="muted">Утверждённых записей пока нет.</p>
   const unit = scoring(protocol.countType)
@@ -149,9 +173,13 @@ export function ProtocolTable({ protocol }: { protocol: Protocol }) {
       <ResultCells entry={e}/><td>{e.points}</td><td>{points(score)}</td>
       <td><div className="actions"><LeadButton entry={e}/>{tournament.status !== 'CREATED' && <button className="icon" aria-label="Исправить результат" title="Исправить результат"
         onClick={() => show('Исправление результата', <EntryForm number={protocol.board.number} previous={e}/>)}><Pencil/></button>}
-        {activePlay(tournament) && <button className="icon" aria-label="Поменять оси" title="Поменять оси"
-          onClick={() => run(() => plan('swap-axes', { boardNumber: protocol.board.number, firstPairId: e.ns.id, secondPairId: e.ew.id }))}>
-          <ArrowLeftRight/></button>}</div></td>
+        {activePlay(tournament) && <>
+          <button className="icon warn" aria-label="Удалить результат" title="Удалить результат"
+            onClick={() => run(() => deleteResult(e))}><Trash2/></button>
+          <button className="icon" aria-label="Поменять оси" title="Поменять оси"
+            onClick={() => run(() => plan('swap-axes', { boardNumber: protocol.board.number, firstPairId: e.ns.id, secondPairId: e.ew.id }))}>
+            <ArrowLeftRight/></button>
+        </>}</div></td>
     </tr>)}
   </Table>
 }
@@ -186,9 +214,12 @@ export function Results() {
   const teams = settings.some(s => s.key === 'TEAMS_ENABLED' && s.value)
   const view = params.get('view') ?? 'pairs'
   const query = '?tournamentId=' + api.id + '&scoring=' + score
-  const report = useRemote<Report>(['pairs','protocols'].includes(view) ? currentPath + '/results/report' + query : undefined)
-  const team = useRemote<TeamReport>(view === 'teams' && teams ? currentPath + '/team-results' + query : undefined)
-  const pending = useRemote<Pending[]>(view === 'drafts' ? '/tournaments/' + api.id + '/confirmations?scope=tournament' : undefined)
+  const report = useRemote<Report>(['pairs','protocols'].includes(view) ? currentPath + '/results/report' + query : undefined,
+    <Skeleton kind={view === 'protocols' ? 'protocols' : 'table'}/>)
+  const team = useRemote<TeamReport>(view === 'teams' && teams ? currentPath + '/team-results' + query : undefined,
+    <Skeleton kind="teamTable"/>)
+  const pending = useRemote<Pending[]>(view === 'drafts' ? '/tournaments/' + api.id + '/confirmations?scope=tournament' : undefined,
+    <Skeleton kind="drafts"/>)
   const data = report.data
   return <>
     <div className="bar"><h2>Результаты</h2>

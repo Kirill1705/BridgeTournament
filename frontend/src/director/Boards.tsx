@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { ArrowLeft, Camera, ChevronRight, Images, Plus, Trash2, Upload } from 'lucide-react'
+import { Skeleton } from '../Skeleton'
 import { ApiError, currentPath, deskPath, td, type Board, type Protocol } from './model'
 import { Empty, Form, Numeric, useDesk, useRemote, useUI } from './ui'
 import { EntryForm, ProtocolTable } from './Results'
 import { BoardDiagram, HandCards } from './BoardDiagram'
 import { BoardLayout } from './OpeningLeads'
 import { prepareHandPhoto } from './handPhoto'
+import { useUpload } from './Upload'
 
 const boardPath = currentPath + '/boards/'
 const allDeals = td + '/boards/deals'
@@ -35,18 +37,30 @@ function NewBoard() {
 }
 
 function ImportPbn() {
-  const { api, ask } = useUI()
+  const { ask, busy } = useUI()
+  const { upload, indicator } = useUpload('Импортируем сдачи…')
   const [pbn, setPbn] = useState('')
-  return <Form label="Импортировать" disabled={!pbn.trim()} submit={async () => {
+  const [reading, setReading] = useState(false)
+  const [error, setError] = useState('')
+  return <Form label="Импортировать" disabled={reading || !pbn.trim()} submit={async () => {
     await ask({ title: 'Импортировать сдачи?', content: 'Недостающие сдачи добавятся. В существующих могут обновиться расклады и минимаксы.', accept: 'Импортировать' })
-    const result = await api.request<{ count: number }>(td + '/boards/pbn-imports', 'POST', { pbn })
+    const result = await upload<{ count: number }>(td + '/boards/pbn-imports', () => ({ pbn }))
     return 'Обработано сдач — ' + result.count
   }}>
-    <label>Файл PBN<input type="file" accept=".pbn,.txt" onChange={async e => {
+    <label>Файл PBN<input type="file" accept=".pbn,.txt" disabled={busy || reading} onChange={async e => {
       const file = e.target.files?.[0]
-      if (file) setPbn(await file.text())
+      if (!file) return
+      setReading(true)
+      setError('')
+      try { setPbn(await file.text()) }
+      catch { setPbn(''); setError('Не удалось прочитать файл. Выберите другой или вставьте текст.') }
+      finally { setReading(false) }
     }}/></label>
-    <label>Содержимое<textarea rows={8} required value={pbn} placeholder="Выберите файл или вставьте PBN" onChange={e => setPbn(e.target.value)}/></label>
+    {reading && <Skeleton/>}
+    {error && <p role="alert" className="problem">{error}</p>}
+    <label>Содержимое<textarea rows={8} required value={pbn} disabled={busy || reading} placeholder="Выберите файл или вставьте PBN"
+      onChange={e => { setPbn(e.target.value); setError('') }}/></label>
+    {indicator}
   </Form>
 }
 
@@ -70,6 +84,7 @@ function useClear() {
 
 function Hand({ board, direction }: { board: Board, direction: string }) {
   const { api, ask, run, busy } = useUI()
+  const { upload, indicator } = useUpload('Распознаём карты…')
   const [hand, setHand] = useState(board.deal?.hands[direction] || '')
   const [reset, setReset] = useState(false)
   const [photo, setPhoto] = useState(false)
@@ -82,8 +97,7 @@ function Hand({ board, direction }: { board: Board, direction: string }) {
     if (!file) return
     event.currentTarget.value = ''
     run(async () => {
-      const image = await prepareHandPhoto(file)
-      const result = await api.request<{ hand: string }>(path + '/recognition' + query, 'POST', image)
+      const result = await upload<{ hand: string }>(path + '/recognition' + query, () => prepareHandPhoto(file))
       setHand(result.hand)
       setPhoto(true)
     }, false)
@@ -129,7 +143,8 @@ function Hand({ board, direction }: { board: Board, direction: string }) {
         <Images/><span className="gallery-label">Из галереи</span><span className="file-label">Загрузить фото</span>
       </button>
     </div>
-    {photo && <p className="warning">Проверьте распознанные карты перед сохранением.</p>}
+    {indicator}
+    {photo && !indicator && <p className="warning">Проверьте распознанные карты перед сохранением.</p>}
     <label className="check"><input type="checkbox" checked={reset} onChange={e => setReset(e.target.checked)}/>
       При конфликте очистить все остальные руки</label>
   </Form>
@@ -193,6 +208,7 @@ function BoardDetail({ number, back }: { number: number, back: () => void }) {
   return <>
     <div className="bar"><button className="actions textbtn" onClick={back}><ArrowLeft/>Все сдачи</button>
       <h2>Сдача № {number}</h2></div>
+    {!data && !warning && !error && <Skeleton kind="board"/>}
     {warning && <div className="surface"><p>Вы ещё не играли эту сдачу. Показать расклад и протокол?</p>
       <button className="btn" onClick={() => setAck(warning)}>Показать</button></div>}
     {error && <p className="problem">{error}</p>}

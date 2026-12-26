@@ -1,0 +1,39 @@
+.skeleton {
+  min-width: 0;
+  pointer-events: none;
+  & .skeleton-bar { display: block; min-width: 0; max-width: 100%; background: #dfe8e2; border-radius: .45rem }
+  & .skeleton-copy, & .skeleton-stack, & .skeleton-menu { display: grid; gap: .6rem; min-width: 0 }
+  & .skeleton-stack { gap: 1.3rem }
+  & .skeleton-menu { gap: 2rem; align-self: start }
+  & .deal-meta > div { width: 21% }
+  & .hands .seat { gap: .65rem; padding-block: .85rem; border-color: var(--line); justify-items: start; padding-inline: .7rem }
+  & .stats > div { padding: 1rem; gap: .75rem }
+  & .tournament { box-shadow: none }
+  & .skeleton-table > div {
+    display: grid; grid-template-columns: 1fr 4fr 1fr 1fr; gap: 4%; padding: 1.22rem 1rem;
+    border-bottom: 1px solid var(--line); align-items: center;
+  }
+  & .skeleton-table > div:first-child { background: #eef3ef; padding-block: .95rem }
+  & .skeleton-table > div:last-child { border-bottom: 0 }
+  & .schedule > div { grid-template-columns: 1fr 1fr 1fr 3fr 3fr 2fr 1fr; gap: 2% }
+  & .protocol > div { grid-template-columns: 3fr 3fr repeat(6, 1fr) 2fr; gap: 2% }
+  & .drafts > div { grid-template-columns: 1fr 2fr 3fr }
+  & .teams > div { grid-template-columns: 1fr 4fr 1fr }
+  @media (max-width: 960px), (orientation: portrait) {
+    & .skeleton-menu { margin-bottom: 1.25rem }
+    & .skeleton-menu > span:not(:first-child) { display: none }
+  }
+  @media (max-width: 680px), (max-aspect-ratio: 2/3) {
+    & .stats > div { padding: .8rem .5rem }
+    & .skeleton-table > div { padding-inline: .6rem }
+    & .schedule > div { grid-template-columns: repeat(3, 1fr); gap: .7rem }
+    & .schedule > div:first-child, & .drafts > div:first-child { display: none }
+    & .schedule > div > span:nth-child(4), & .schedule > div > span:nth-child(5) { grid-column: 1 / -1 }
+    & .protocol > div { min-width: 38rem }
+    & .protocol { overflow: hidden }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton > div { animation: skeleton-pulse 1.6s ease-in-out infinite }
+}
+@keyframes skeleton-pulse { 50% { opacity: .58 } }

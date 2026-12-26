@@ -1,7 +1,11 @@
 package thor.bridge_tournament.web;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -128,6 +132,31 @@ public class WebLoginTests {
         browser.post(LOGIN, DETAILS, 403);
         browser.session();
         browser.post("/email", Map.of(), 404);
+    }
+
+    @Test
+    public void recordsFinalSecurityStatusWithoutLoggingUnmappedPathsOrParameters() throws Exception {
+        var browser = new Browser();
+        Logger logger = (Logger) LoggerFactory.getLogger(WebRequestLog.class);
+        var captured = new ListAppender<ILoggingEvent>();
+        captured.start();
+        logger.addAppender(captured);
+        try {
+            HttpResponse<String> denied = browser.get(INDEX);
+            assertEquals(403, denied.statusCode());
+            String operation = denied.headers().firstValue("X-Operation-Id").orElseThrow();
+            assertEquals(403, browser.get("/private-path?secret=private-query").statusCode());
+            assertEquals(400, browser.get("/invalid;private-param").statusCode());
+            List<String> messages = captured.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+            assertTrue(messages.stream().anyMatch(line -> line.contains("web_request_finished operation_id=" + operation)
+                    && line.contains("route=UNKNOWN status=403")));
+            assertTrue(messages.contains("web_request_unmapped method=GET area=other status=403"));
+            assertTrue(messages.contains("web_request_unmapped method=GET area=other status=400"));
+            assertFalse(messages.stream().anyMatch(line -> line.contains("private-")));
+        } finally {
+            logger.detachAppender(captured);
+            captured.stop();
+        }
     }
 
     @Test
@@ -881,6 +910,51 @@ public class WebLoginTests {
         guest.post(REGISTER, credentials("Зритель", NAME, PASSWORD), 200);
         guest.session();
         guest.api(POST, path, id, input, 403);
+    }
+
+    @Test
+    public void directorDeletesOnlyTheConfirmedProtocolRowAndCannotDeleteAChangedResult() throws Exception {
+        var browser = new Browser();
+        browser.session();
+        browser.post(REGISTER, credentials("Протоколов", NAME, PASSWORD), 200);
+        browser.session();
+        String id = browser.create("Снятие результата");
+        for (String surname : List.of("Соснов", "Елов", "Рябинов", "Берёзов")) {
+            browser.api(POST, DIRECTOR + "/pairs/with-registration", id, Map.of(
+                    "tournamentId", id, "first", member(surname, "Пётр"), "second", member(surname, "Олег")), 201);
+        }
+        browser.api(POST, DIRECTOR + "/start", id, null, 204);
+        JsonNode pairs = browser.api(GET, DESK, id, null, 200).get("roster").get("pairs");
+        String entries = DIRECTOR + "/boards/7/entries";
+        String protocol = "/api/tournaments/current/boards/7/protocol";
+        String withdraw = DIRECTOR + "/withdrawals";
+        for (int i = 0; i < 4; i += 2) {
+            browser.api(PUT, entries, id, Map.of(
+                    "firstPairPlayerId", pairs.get(i).get("firstPlayer").get(ID),
+                    "secondPairPlayerId", pairs.get(i + 1).get("firstPlayer").get(ID),
+                    "entry", Map.of("contract", "pass", "result", 0)), 200);
+        }
+        JsonNode rows = browser.api(GET, protocol, id, null, 200).get("entries");
+        JsonNode previous = rows.get(0).get("entry");
+        JsonNode other = rows.get(1).get("entry");
+        JsonNode player = previous.get("ns").get("firstPlayer").get(ID);
+        browser.api(PUT, entries, id, Map.of("firstPairPlayerId", player,
+                "secondPairPlayerId", previous.get("ew").get("firstPlayer").get(ID),
+                "entry", Map.of("contract", "1NT", "declarer", "N", "lead", "sA", "result", 0)), 200);
+        JsonNode conflict = browser.api(POST, withdraw, id, Map.of("playerId", player,
+                "boardNumber", previous.get("board").get("number"), "confirmedEntry", previous), 409);
+        assertEquals("withdrawal-confirmation-required", conflict.get("code").asString());
+        assertEquals(90, conflict.get("entry").get("points").asInt());
+        JsonNode report = browser.api(GET, "/api/tournaments/current/results/report?scoring=IMP", id, null, 200);
+        JsonNode current = report.get("protocols").get(0).get("entries").valueStream()
+                .map(row -> row.get("entry")).filter(entry -> entry.get(ID).equals(previous.get(ID))).findFirst().orElseThrow();
+        assertEquals(90, current.get("points").asInt());
+        JsonNode result = browser.api(POST, withdraw, id, Map.of("playerId", player,
+                "boardNumber", current.get("board").get("number"), "confirmedEntry", current), 200);
+        assertTrue(result.get("removedExistingResult").asBoolean());
+        JsonNode remaining = browser.api(GET, protocol, id, null, 200).get("entries");
+        assertEquals(1, remaining.size());
+        assertEquals(other.get(ID), remaining.get(0).get("entry").get(ID));
     }
 
     @Test
