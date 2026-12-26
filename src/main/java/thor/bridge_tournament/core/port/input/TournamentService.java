@@ -32,10 +32,13 @@ public interface TournamentService {
 
     void addPlayer(UUID ownerId, UUID playerId);
 
-    void addPair(UUID ownerId, UUID initiatorId, UUID partnerId);
+    record PairRegistrationResult(UUID pairId, boolean alreadyRegistered, int restoredBindings) {}
+
+    /** Repeating a director registration for the same two players only restores their tournament selection. */
+    PairRegistrationResult addPair(UUID ownerId, UUID initiatorId, UUID partnerId);
 
     /** Adds a pair atomically, creating a profile limited to the selected tournament for each player without an ID. */
-    void addPairWithRegistration(UUID directorId, UUID tournamentId, UserDto first, UserDto second);
+    PairRegistrationResult addPairWithRegistration(UUID directorId, UUID tournamentId, UserDto first, UserDto second);
 
     /** All tournaments created in the last hour, newest first. */
     List<TournamentSummaryDto> getRecentTournaments();

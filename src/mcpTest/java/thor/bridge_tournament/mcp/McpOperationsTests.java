@@ -42,6 +42,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -356,6 +357,49 @@ public class McpOperationsTests {
         JsonNode standaloneResult = tool(scorer, "submit_board_result",
                 Map.of("board_ref", standalone, "scoring", "IMP", "entry", pass));
         assertTrue(standaloneResult.hasNonNull("entry_id"), standaloneResult::toString);
+    }
+
+    @Test
+    public void directorCanRestoreBothPlayersOfTheSpecifiedActivePairWithoutRecreatingIt() throws Exception {
+        Actor director = register();
+        Actor first = register();
+        Actor second = register();
+        Actor outsider = register();
+        String writer = token(director.id().toString(), true);
+        tournaments.createTournament(director.id(), "IMP", "Финал");
+        UUID tournament = selected(director);
+        tournaments.addPair(director.id(), first.id(), second.id());
+        PairDto pair = tournaments.getAllPlayers(director.id()).pairs().getFirst();
+        tournaments.createTournament(first.id(), "IMP", "Другой турнир");
+        tournaments.detachPlayer(second.id(), tournament);
+
+        String operation = "add_participant_as_director";
+        Map<String, Object> input = new LinkedHashMap<>();
+        input.put("tournament_id", tournament);
+        input.put("player_id", second.id());
+        input.put("partner_id", first.id());
+        input.put("active_pair_id", pair.id());
+        assertEquals("TOURNAMENT_NOT_STARTED", tool(writer, operation, input).path("code").asText());
+        tournaments.startTournament(director.id(), tournament);
+        tournaments.createTournament(director.id(), "IMP", "Текущий");
+        UUID current = selected(director);
+        assertEquals("DIRECTOR_REQUIRED", tool(token(outsider.id().toString(), true), operation, input).path("code").asText());
+        input.put("partner_id", outsider.id());
+        assertEquals("PAIR_CHANGED", tool(writer, operation, input).path("code").asText());
+        input.put("partner_id", first.id());
+        input.put("active_pair_id", UUID.randomUUID());
+        assertEquals("PAIR_CHANGED", tool(writer, operation, input).path("code").asText());
+        assertNull(tournaments.getCurrentTournaments(first.id()).playerTournament());
+        input.put("active_pair_id", pair.id());
+        JsonNode result = tool(writer, operation, input);
+        assertEquals(pair.id().toString(), result.path("pair_id").asText(), result::toString);
+        assertTrue(result.path("already_registered").asBoolean());
+        assertEquals(2, result.path("restored_bindings").asInt());
+        for (Actor player : List.of(first, second)) {
+            assertEquals(tournament, tournaments.getCurrentTournaments(player.id()).playerTournament().tournament().id());
+        }
+        assertEquals(current, selected(director));
+        assertEquals(List.of(pair), tournaments.getRegistrationPlayers(tournament).pairs());
     }
 
     @Test

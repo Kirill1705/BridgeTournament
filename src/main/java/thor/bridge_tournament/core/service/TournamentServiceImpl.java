@@ -153,22 +153,22 @@ public class TournamentServiceImpl implements TournamentService {
     }
 
     @Override
-    public void addPair(UUID ownerId, UUID initiatorId, UUID partnerId) {
-        transactionalManager.executeTransactional(() -> {
+    public PairRegistrationResult addPair(UUID ownerId, UUID initiatorId, UUID partnerId) {
+        return transactionalManager.executeTransactional(() -> {
             Tournament tournament = lockTournament(currentTournamentManager.getByTd(ownerId));
             if (!tournament.getTds().contains(ownerId)) {
                 throw new TournamentAccessException(tournament.getUuid(), TournamentAccessException.Reason.DIRECTOR_REQUIRED);
             }
             tournament.checkParticipantsCanBeChanged();
-            addPair(tournament, initiatorId, partnerId);
+            return addPair(tournament, initiatorId, partnerId, ownerId);
         });
     }
 
     @Override
-    public void addPairWithRegistration(UUID directorId, UUID tournamentId, UserDto first, UserDto second) {
+    public PairRegistrationResult addPairWithRegistration(UUID directorId, UUID tournamentId, UserDto first, UserDto second) {
         log.info("director_pair_registration_requested tournament_id={} actor_id={} first_player_id={} second_player_id={} register_first={} register_second={}",
                 tournamentId, directorId, first.id(), second.id(), first.id() == null, second.id() == null);
-        transactionalManager.executeTransactional(() -> {
+        return transactionalManager.executeTransactional(() -> {
             Tournament tournament = lockTournament(currentTournamentManager.getByTd(directorId));
             if (!tournament.getUuid().equals(tournamentId)) {
                 throw new TournamentSelectionChangedException(tournamentId, tournament.getUuid());
@@ -177,10 +177,12 @@ public class TournamentServiceImpl implements TournamentService {
             tournament.checkParticipantsCanBeChanged();
             UUID firstId = first.id() == null ? registerTournamentPlayer(tournamentId, first) : first.id();
             UUID secondId = second.id() == null ? registerTournamentPlayer(tournamentId, second) : second.id();
-            UUID pairId = addPair(tournament, firstId, secondId);
+            PairRegistrationResult result = addPair(tournament, firstId, secondId, directorId);
+            if (result.alreadyRegistered()) return result;
             transactionalManager.afterCommit(() -> log.info(
                     "director_pair_registered tournament_id={} actor_id={} pair_id={} first_player_id={} second_player_id={} registered_first={} registered_second={}",
-                    tournamentId, directorId, pairId, firstId, secondId, first.id() == null, second.id() == null));
+                    tournamentId, directorId, result.pairId(), firstId, secondId, first.id() == null, second.id() == null));
+            return result;
         });
     }
 
@@ -203,7 +205,7 @@ public class TournamentServiceImpl implements TournamentService {
             Tournament tournament = TournamentMapper.fromDto(currentTournamentManager.getTournamentRepository().getByIdForUpdate(tournamentId));
             tournament.checkPlayersCanBeAdded();
             if (partnerId != null) {
-                addPair(tournament, playerId, partnerId);
+                addPair(tournament, playerId, partnerId, null);
             } else {
                 addPlayer(tournament, playerId);
             }
@@ -232,7 +234,7 @@ public class TournamentServiceImpl implements TournamentService {
             Tournament tournament = TournamentMapper.fromDto(currentTournamentManager.getTournamentRepository().getByIdForUpdate(tournamentId));
             tournament.checkPlayersCanBeAdded();
             UUID partnerId = registerTournamentPlayer(tournamentId, partner);
-            addPair(tournament, playerId, partnerId);
+            addPair(tournament, playerId, partnerId, null);
             return partnerId;
         });
     }
@@ -278,18 +280,25 @@ public class TournamentServiceImpl implements TournamentService {
         return TournamentMapper.fromDto(currentTournamentManager.getTournamentRepository().getByIdForUpdate(tournament.getUuid()));
     }
 
-    private UUID addPair(Tournament tournament, UUID initiatorId, UUID partnerId) {
+    private PairRegistrationResult addPair(Tournament tournament, UUID initiatorId, UUID partnerId, UUID directorId) {
         if (initiatorId.equals(partnerId)) {
             throw new DomainValidationException("В паре должны быть два разных игрока");
         }
         List<PairDto> pairs = pairRepository.filterByIds(currentTournamentManager.getTournamentRepository().getAllPairs(tournament.getUuid()));
-        if (pairs.stream().anyMatch(pair -> pair.firstPlayer().id().equals(initiatorId)
-                || pair.secondPlayer().id().equals(initiatorId) || pair.firstPlayer().id().equals(partnerId)
-                || pair.secondPlayer().id().equals(partnerId))) {
-            throw new TournamentParticipationException(tournament.getUuid(), TournamentParticipationException.Reason.PLAYER_ALREADY_PAIRED);
+        for (PairDto pair : pairs) {
+            if (!pair.hasPlayer(initiatorId) && !pair.hasPlayer(partnerId)) continue;
+            if (directorId == null || !pair.matches(initiatorId, partnerId)) {
+                throw new TournamentParticipationException(tournament.getUuid(), TournamentParticipationException.Reason.PLAYER_ALREADY_PAIRED);
+            }
+            int restored = selectTelegramPlayers(tournament.getUuid(), pair.id(), pair.firstPlayer(), pair.secondPlayer());
+            transactionalManager.afterCommit(() -> log.info(
+                    "director_pair_binding_restored tournament_id={} actor_id={} pair_id={} first_player_id={} second_player_id={} linked={}",
+                    tournament.getUuid(), directorId, pair.id(), initiatorId, partnerId, restored));
+            return new PairRegistrationResult(pair.id(), true, restored);
         }
-        return addPairToTournament(tournament.getUuid(), availablePlayer(initiatorId, tournament.getUuid()),
+        UUID id = addPairToTournament(tournament.getUuid(), availablePlayer(initiatorId, tournament.getUuid()),
                 availablePlayer(partnerId, tournament.getUuid()));
+        return new PairRegistrationResult(id, false, 0);
     }
 
     private UserDto availablePlayer(UUID playerId, UUID tournamentId) {
@@ -363,8 +372,7 @@ public class TournamentServiceImpl implements TournamentService {
 
     private Optional<PairDto> participantPair(UUID tournamentId, UUID playerId) {
         return pairRepository.filterByIds(currentTournamentManager.getTournamentRepository().getAllPairs(tournamentId)).stream()
-                .filter(candidate -> candidate.firstPlayer().id().equals(playerId)
-                        || candidate.secondPlayer().id().equals(playerId)).findFirst();
+                .filter(candidate -> candidate.hasPlayer(playerId)).findFirst();
     }
 
     private PlayerRemoval describeRemoval(Tournament tournament, UUID playerId, PairDto pair) {
@@ -700,18 +708,23 @@ public class TournamentServiceImpl implements TournamentService {
         currentTournamentManager.getTournamentRepository().removePlayersWithoutPair(
                 tournamentId, List.of(firstPlayer.id(), secondPlayer.id()));
         if (currentTournamentManager.selectLinkedPlayersOnRegistration()) {
-            List<UUID> linked = List.of(firstPlayer, secondPlayer).stream()
-                    .filter(UserDto::externallyAvailable)
-                    .map(UserDto::id).sorted()
-                    .filter(playerId -> accounts.hasAccount(playerId, IdentityProvider.TELEGRAM)).toList();
-            CurrentTournamentRepository bindings = currentTournamentManager.getCurrentTournamentRepository();
-            linked.forEach(playerId -> bindings.switchPlayer(tournamentId, playerId));
-            transactionalManager.afterCommit(() -> log.info(
-                    "pair_telegram_players_selected tournament_id={} pair_id={} player_ids={}", tournamentId, pairId, linked));
+            selectTelegramPlayers(tournamentId, pairId, firstPlayer, secondPlayer);
         } else {
             activatePair(tournamentId, firstPlayer, secondPlayer);
         }
         return pairId;
+    }
+
+    private int selectTelegramPlayers(UUID tournamentId, UUID pairId, UserDto firstPlayer, UserDto secondPlayer) {
+        List<UUID> linked = List.of(firstPlayer, secondPlayer).stream()
+                .filter(UserDto::externallyAvailable)
+                .map(UserDto::id).sorted()
+                .filter(playerId -> accounts.hasAccount(playerId, IdentityProvider.TELEGRAM)).toList();
+        CurrentTournamentRepository bindings = currentTournamentManager.getCurrentTournamentRepository();
+        linked.forEach(playerId -> bindings.switchPlayer(tournamentId, playerId));
+        transactionalManager.afterCommit(() -> log.info(
+                "pair_telegram_players_selected tournament_id={} pair_id={} player_ids={}", tournamentId, pairId, linked));
+        return linked.size();
     }
 
     private void activatePair(UUID tournamentId, UserDto firstPlayer, UserDto secondPlayer) {

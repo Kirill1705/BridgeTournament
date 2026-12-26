@@ -833,6 +833,23 @@ public class WebLoginTests {
         assertEquals(1, tournaments.getRegistrationPlayers(previous).pairs().size());
         assertEquals(other, currentDirector(director));
 
+        UUID pairId = tournaments.getRegistrationPlayers(UUID.fromString(target)).pairs().getFirst().id();
+        tournaments.restorePlayerBinding(previous, first);
+        tournaments.restorePlayerBinding(previous, second);
+        browser.api(POST, registration, target, Map.of("tournamentId", target,
+                "first", Map.of("playerId", first), "second", Map.of("playerId", director)), 409);
+        assertEquals(previous, tournaments.getCurrentTournaments(first).playerTournament().tournament().id());
+        JsonNode repeat = browser.api(POST, registration, target, Map.of("tournamentId", target,
+                "first", Map.of("playerId", second), "second", Map.of("playerId", first)), 200);
+        assertEquals(pairId.toString(), repeat.get("pairId").asString());
+        assertTrue(repeat.get("alreadyRegistered").asBoolean());
+        assertEquals(2, repeat.get("restoredBindings").asInt());
+        for (UUID player : List.of(first, second)) {
+            assertEquals(target, tournaments.getCurrentTournaments(player).playerTournament().tournament().id().toString());
+        }
+        assertEquals(1, tournaments.getRegistrationPlayers(UUID.fromString(target)).pairs().size());
+        assertEquals(other, currentDirector(director));
+
         UUID offline = users.register(new UserDto(null, null, NAME, "Кулагин", 3.0));
         browser.api(POST, DIRECTOR + "/pairs", other, Map.of("firstPlayerId", director, "secondPlayerId", offline), 204);
         assertEquals(other, currentDirector(director));
@@ -1041,6 +1058,13 @@ public class WebLoginTests {
         swap.put("confirmation", change);
         browser.api(POST, swapPath, id, swap, 204);
         JsonNode updated = browser.api(GET, schedule, id, null, 200).get("boards");
+        JsonNode existing = pairs.get(0);
+        JsonNode repeat = browser.api(POST, DIRECTOR + "/pairs/with-registration", id, Map.of(
+                "tournamentId", id, "first", Map.of("playerId", first),
+                "second", Map.of("playerId", existing.get("secondPlayer").get(ID).asString())), 200);
+        assertEquals(existing.get(ID), repeat.get("pairId"));
+        assertEquals(0, repeat.get("restoredBindings").asInt());
+        assertEquals(updated, browser.api(GET, schedule, id, null, 200).get("boards"));
         assertTrue(updated.valueStream().anyMatch(row -> row.get("placement").equals(change.get("after").get(0))));
         assertTrue(updated.valueStream().anyMatch(row -> row.get("placement").equals(selected.get("boards").get(0).get("placement"))
                 && "APPROVED".equals(row.get("status").asString())));

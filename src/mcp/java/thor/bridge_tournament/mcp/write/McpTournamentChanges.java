@@ -43,6 +43,7 @@ public record McpTournamentChanges(TournamentService tournaments, TournamentSett
     private static final Field NAME = required("name", "string");
     private static final Field PLAYER = uuid("player_id", true);
     private static final Field PARTNER = uuid("partner_id", false);
+    private static final String ACTIVE_PAIR_ID = "active_pair_id";
     private static final Field FIRST = uuid("first_pair_id", true);
     private static final Field SECOND = uuid("second_pair_id", true);
     private static final Field FIRST_NAME = required("first_name", "string");
@@ -76,8 +77,11 @@ public record McpTournamentChanges(TournamentService tournaments, TournamentSett
                 action("detach_tournament_as_director", "Отвязаться от текущего турнира, сохранив права судьи.",
                         Role.DIRECTOR, null, (actor, args, detail) -> Map.of("detached", tournaments.detachDirector(actor, args.id(TOURNAMENT))),
                         TOURNAMENT_ID),
-                action("add_participant_as_director", "Записать игрока или готовую пару судьёй.", Role.DIRECTOR, null, this::addParticipant,
-                        TOURNAMENT_ID, PLAYER, PARTNER),
+                action("add_participant_as_director", "Записать игрока или пару. Для уже записанной пары восстанавливает выбор "
+                                + "турнира в Telegram у обоих игроков. С active_pair_id разрешено только восстановление "
+                                + "указанной пары в турнире со статусом STARTED.",
+                        Role.DIRECTOR, this::participantPreview, this::addParticipant,
+                        TOURNAMENT_ID, PLAYER, PARTNER, uuid(ACTIVE_PAIR_ID, false)),
                 action("add_tournament_director", "Назначить судью без смены его привязки. По умолчанию предложить ему "
                                 + "переключиться в Telegram. Для назначения без приглашения передайте invite=false.",
                         Role.DIRECTOR, this::directorPreview, this::addDirector, TOURNAMENT_ID, PLAYER, optional("invite", "boolean")),
@@ -204,11 +208,34 @@ public record McpTournamentChanges(TournamentService tournaments, TournamentSett
         return Map.of("completed", true, "invitation_requested", invite);
     }
 
+    private Preview participantPreview(UUID actor, Parameters args, boolean lock) {
+        UUID expected = args.optionalId(ACTIVE_PAIR_ID);
+        UUID partner = args.optionalId("partner_id");
+        UUID player = args.id("player_id");
+        if (expected != null && current.getByTd(actor).getStatus() != TournamentStatus.STARTED) {
+            throw new ToolError("TOURNAMENT_NOT_STARTED", "Турнир не в стадии игры. Привязки сохранены.");
+        }
+        if (partner != null) {
+            for (PairDto pair : tournaments.getAllPlayers(actor).pairs()) {
+                if (!pair.matches(player, partner)) continue;
+                if (expected != null && !expected.equals(pair.id())) break;
+                return new Preview(false, "Восстановить привязки игроков пары " + TournamentOperationsPlans.pairName(pair)
+                        + " в Telegram. Состав и результаты сохранятся.", List.of(pair.id()), null);
+            }
+        }
+        if (expected != null) throw new ToolError("PAIR_CHANGED", "Пара отсутствует или её состав изменился.");
+        return new Preview(false, "Записать участника или пару в турнир.", List.of(), null);
+    }
+
     private Object addParticipant(UUID actor, Parameters args, Object detail) {
         UUID partner = args.optionalId("partner_id");
-        if (partner == null) tournaments.addPlayer(actor, args.id("player_id"));
-        else tournaments.addPair(actor, args.id("player_id"), partner);
-        return null;
+        if (partner == null) {
+            tournaments.addPlayer(actor, args.id("player_id"));
+            return null;
+        }
+        TournamentService.PairRegistrationResult result = tournaments.addPair(actor, args.id("player_id"), partner);
+        return Map.of("pair_id", result.pairId(), "already_registered", result.alreadyRegistered(),
+                "restored_bindings", result.restoredBindings());
     }
 
     private Object start(UUID actor, Parameters args, Object detail) {

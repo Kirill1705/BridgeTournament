@@ -10,6 +10,7 @@ import thor.bridge_tournament.core.exception.DomainException;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.exception.TournamentStateException;
 import thor.bridge_tournament.core.port.input.TournamentService;
+import thor.bridge_tournament.core.port.input.TournamentService.PairRegistrationResult;
 import thor.bridge_tournament.core.port.input.UserService;
 import thor.bridge_tournament.presentation.telegram.TelegramUtils;
 import thor.bridge_tournament.presentation.telegram.TournamentMessages;
@@ -32,6 +33,7 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
     private final long telegramUserId;
     private final long chatId;
     private boolean applied;
+    private PairRegistrationResult registration;
     private List<UserDto> removedUsers = List.of();
 
     private TournamentUserSelectionSession(TournamentService tournaments, UserService users, UUID userId, Update update,
@@ -122,10 +124,10 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
                     }
                     case DIRECTOR_PAIR -> {
                         UserDto second = data.getSelected().getLast();
-                        if (first.id() == null || second.id() == null) {
-                            tournaments.addPairWithRegistration(userId, data.getRegistrationTournamentId(), first, second);
+                        if (data.getRegistrationTournamentId() != null || first.id() == null || second.id() == null) {
+                            registration = tournaments.addPairWithRegistration(userId, data.getRegistrationTournamentId(), first, second);
                         } else {
-                            tournaments.addPair(userId, first.id(), second.id());
+                            registration = tournaments.addPair(userId, first.id(), second.id());
                         }
                     }
                     case REMOVE_PLAYER -> removedUsers = tournaments.removePlayer(userId, data.getPlayerRemoval());
@@ -161,8 +163,10 @@ public class TournamentUserSelectionSession extends AbstractSessionWithState<Tou
             case PLAYER -> "Вы записаны в " + registrationTarget(data) + ".";
             case PAIR -> "Вы и " + TournamentMessages.user(data.getSelected().getLast())
                     + " записаны парой в " + registrationTarget(data) + ".";
-            case DIRECTOR_PAIR -> "Пара добавлена в ваш турнир: " + TournamentMessages.user(first)
-                    + " — " + TournamentMessages.user(data.getSelected().getLast());
+            case DIRECTOR_PAIR -> registration != null && registration.alreadyRegistered()
+                    ? "Пара уже записана. Турнир выбран в Telegram у игроков: " + registration.restoredBindings() + " из 2."
+                    : "Пара добавлена в ваш турнир: " + TournamentMessages.user(first)
+                        + " — " + TournamentMessages.user(data.getSelected().getLast());
             case REMOVE_PLAYER -> (removedUsers.size() == 1 ? "Из турнира удалён игрок без пары: " : "Из турнира удалена пара: ")
                     + removedUsers.stream().map(TournamentMessages::user).collect(Collectors.joining(" — "));
             case CHANGE_PLAYER -> "Игрок заменён: " + TournamentMessages.user(first)
