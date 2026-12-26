@@ -805,6 +805,43 @@ public class WebLoginTests {
     }
 
     @Test
+    public void webPairRegistrationSilentlySelectsTheTournamentForLinkedPlayersOnly() throws Exception {
+        var browser = new Browser();
+        browser.session();
+        browser.post(REGISTER, credentials("Клубов", NAME, PASSWORD), 200);
+        UUID director = UUID.fromString(browser.session().get(PROFILE).get(ID).asString());
+        identities.linkVerifiedAccount(director, identity(9876931), null);
+        String target = browser.create("Клубный турнир");
+        String other = browser.create("Вторая вкладка");
+        UUID first = identities.register(identity(9876932), new UserDto(null, null, NAME, "Сергеев", 3.0));
+        UUID second = identities.register(identity(9876933), new UserDto(null, null, NAME, "Сазонов", 3.0));
+        tournaments.createTournament(first, "MP", "Предыдущий турнир");
+        UUID previous = UUID.fromString(currentDirector(first));
+        tournaments.addPair(first, first, second);
+
+        clearInvocations(telegram);
+        String registration = DIRECTOR + "/pairs/with-registration";
+        browser.api(POST, registration, target, Map.of("tournamentId", other,
+                "first", Map.of("playerId", first), "second", Map.of("playerId", second)), 409);
+        assertEquals(previous, tournaments.getCurrentTournaments(first).playerTournament().tournament().id());
+        browser.api(POST, registration, target, Map.of("tournamentId", target,
+                "first", Map.of("playerId", first), "second", Map.of("playerId", second)), 201);
+        for (UUID player : List.of(first, second)) {
+            assertEquals(target, tournaments.getCurrentTournaments(player).playerTournament().tournament().id().toString());
+        }
+        assertNull(tournaments.getCurrentTournaments(first).directorTournament());
+        assertEquals(1, tournaments.getRegistrationPlayers(previous).pairs().size());
+        assertEquals(other, currentDirector(director));
+
+        UUID offline = users.register(new UserDto(null, null, NAME, "Кулагин", 3.0));
+        browser.api(POST, DIRECTOR + "/pairs", other, Map.of("firstPlayerId", director, "secondPlayerId", offline), 204);
+        assertEquals(other, currentDirector(director));
+        assertEquals(other, tournaments.getCurrentTournaments(director).playerTournament().tournament().id().toString());
+        assertNull(tournaments.getCurrentTournaments(offline).playerTournament());
+        verify(telegram, never()).execute(any(SendMessage.class));
+    }
+
+    @Test
     public void webReplacementChangesRosterWithoutReassigningEitherPlayersBotSelection() throws Exception {
         var browser = new Browser();
         browser.session();

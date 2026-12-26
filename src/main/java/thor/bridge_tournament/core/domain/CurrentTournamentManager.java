@@ -29,9 +29,22 @@ public class CurrentTournamentManager {
     @Getter(AccessLevel.NONE)
     private final ScopedValue<TournamentTarget> explicitTarget = ScopedValue.newInstance();
 
-    /** Limit the explicit ID to this call, including nested services. Never fall back to a bot role here. */
+    public enum PairRegistration {
+        KEEP_SELECTION, SELECT_FOR_TELEGRAM_PLAYERS
+    }
+
     public <T> T inDirectorTournament(UUID actor, UUID tournamentId, Supplier<T> action) {
-        return ScopedValue.where(explicitTarget, new DirectorTarget(actor, tournamentId)).call(action::get);
+        return inDirectorTournament(actor, tournamentId, PairRegistration.KEEP_SELECTION, action);
+    }
+
+    /** Limit the explicit ID to this call, including nested services. Never fall back to a bot role here. */
+    public <T> T inDirectorTournament(UUID actor, UUID tournamentId, PairRegistration registration, Supplier<T> action) {
+        return ScopedValue.where(explicitTarget, new DirectorTarget(actor, tournamentId, registration)).call(action::get);
+    }
+
+    public boolean selectLinkedPlayersOnRegistration() {
+        return target() instanceof DirectorTarget director
+                && director.registration() == PairRegistration.SELECT_FOR_TELEGRAM_PLAYERS;
     }
 
     public TournamentTarget target() {
@@ -46,7 +59,7 @@ public class CurrentTournamentManager {
         updateBindings(bindings -> bindings.lockSelection(actor));
     }
 
-    private record DirectorTarget(UUID actor, UUID tournamentId) implements TournamentTarget {
+    private record DirectorTarget(UUID actor, UUID tournamentId, PairRegistration registration) implements TournamentTarget {
         @Override
         public Optional<UUID> getTournamentIdByTd(UUID tdId) {
             return actor.equals(tdId) ? Optional.of(tournamentId) : Optional.empty();

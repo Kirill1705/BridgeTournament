@@ -2,6 +2,7 @@ package thor.infrastructure;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.JsonNode;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -13,6 +14,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
 import thor.bridge_tournament.core.domain.movement.MovementBodyNode;
+import thor.bridge_tournament.core.domain.movement.ScheduledBoard;
 import thor.bridge_tournament.core.domain.board.BoardEntryStatus;
 import thor.bridge_tournament.core.domain.board.PairSide;
 import thor.bridge_tournament.core.domain.settings.SettingKey;
@@ -62,6 +64,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 public class OddPairMovementTests {
     @Autowired private TournamentService tournaments;
     @Autowired private MovementService movements;
+    @Autowired private TournamentScheduleService scheduling;
     @Autowired private UserService users;
     @Autowired private TournamentBoardEntryService entries;
     @Autowired private UserSettingsService settings;
@@ -72,6 +75,36 @@ public class OddPairMovementTests {
     @Autowired private CurrentTournamentRepository pointers;
     @Autowired private JdbcTemplate jdbc;
     @MockitoBean private ConfirmationSender confirmations;
+
+    @Test
+    public void previewAndStoredScheduleUseFiveTablesAndReapplyingKeepsTheRecordedResult() throws Exception {
+        UUID director = user();
+        tournaments.createTournament(director, "IMP", "Одиннадцать пар");
+        UUID tournament = current.getByTd(director).getUuid();
+        for (int i = 0; i < 11; i++) tournaments.addPair(director, user(), user());
+        String title = "Восемь туров";
+        movements.addMovementTemplate(director, title, readMovement(12, 8));
+        UUID template = scheduling.templates(director, tournament, 24).stream()
+                .filter(option -> title.equals(option.description())).findFirst().orElseThrow().id();
+        TournamentScheduleService.Edit plan = scheduling.planTemplate(director, tournament, 24, template);
+        assertEquals(120, plan.additions().size());
+        assertTrue(plan.additions().stream().allMatch(slot -> slot.table() >= 0 && slot.table() < 5));
+        scheduling.apply(director, plan, false);
+        tournaments.startTournament(director, tournament);
+        List<ScheduledBoard> rows = scheduling.schedule(director).boards();
+        assertEquals(Set.copyOf(plan.additions()), rows.stream().map(ScheduledBoard::placement).collect(Collectors.toSet()));
+        ScheduledBoard moved = rows.stream().filter(row -> row.placement().round() == 1
+                && row.placement().board() == 16).findFirst().orElseThrow();
+        assertEquals(3, moved.placement().table());
+        entries.addTournamentBoardEntryByTd(director, 16, new RawBoardEntry("pass", null, null, 0),
+                moved.players().get(0), moved.players().get(2));
+        List<ScheduledBoard> recorded = scheduling.schedule(director).boards();
+        TournamentScheduleService.Edit repeat = scheduling.planTemplate(director, tournament, 24, template);
+        assertTrue(repeat.additions().isEmpty());
+        assertTrue(repeat.conflicts().isEmpty());
+        scheduling.apply(director, repeat, false);
+        assertEquals(recorded, scheduling.schedule(director).boards());
+    }
 
     @ParameterizedTest
     @CsvSource({"5,IMP", "5,MP", "7,IMP", "7,MP"})
@@ -209,8 +242,12 @@ public class OddPairMovementTests {
     }
 
     private List<TournamentNode> expectedGames(MovementDto movement, List<PairDto> pairs, UUID tournament) {
+        Map<Integer, Integer> byeTables = movement.body().stream()
+                .filter(row -> row.ns() > pairs.size() || row.ew() > pairs.size())
+                .collect(Collectors.toMap(MovementBodyNode::roundNumber, MovementBodyNode::tableNumber));
         return movement.body().stream().filter(row -> row.ns() <= pairs.size() && row.ew() <= pairs.size())
-                .map(row -> new TournamentNode(null, tournament, row.roundNumber(), row.tableNumber(),
+                .map(row -> new TournamentNode(null, tournament, row.roundNumber(),
+                        row.tableNumber() < pairs.size() / 2 ? row.tableNumber() : byeTables.get(row.roundNumber()),
                         row.boardSetNumber() == 1 ? List.of(1, 2, 3) : List.of(row.boardSetNumber() * 2, row.boardSetNumber() * 2 + 1),
                         pairs.get(row.ns() - 1), pairs.get(row.ew() - 1))).toList();
     }

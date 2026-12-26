@@ -699,7 +699,18 @@ public class TournamentServiceImpl implements TournamentService {
         currentTournamentManager.getTournamentRepository().addPair(pairId, tournamentId);
         currentTournamentManager.getTournamentRepository().removePlayersWithoutPair(
                 tournamentId, List.of(firstPlayer.id(), secondPlayer.id()));
-        activatePair(tournamentId, firstPlayer, secondPlayer);
+        if (currentTournamentManager.selectLinkedPlayersOnRegistration()) {
+            List<UUID> linked = List.of(firstPlayer, secondPlayer).stream()
+                    .filter(UserDto::externallyAvailable)
+                    .map(UserDto::id).sorted()
+                    .filter(playerId -> accounts.hasAccount(playerId, IdentityProvider.TELEGRAM)).toList();
+            CurrentTournamentRepository bindings = currentTournamentManager.getCurrentTournamentRepository();
+            linked.forEach(playerId -> bindings.switchPlayer(tournamentId, playerId));
+            transactionalManager.afterCommit(() -> log.info(
+                    "pair_telegram_players_selected tournament_id={} pair_id={} player_ids={}", tournamentId, pairId, linked));
+        } else {
+            activatePair(tournamentId, firstPlayer, secondPlayer);
+        }
         return pairId;
     }
 
