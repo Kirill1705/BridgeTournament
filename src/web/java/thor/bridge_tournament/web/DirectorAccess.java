@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
+import thor.bridge_tournament.core.domain.CurrentTournamentManager.PairRegistration;
 import thor.bridge_tournament.core.service.access.TournamentOperationsAccess;
 
 import java.util.UUID;
@@ -55,7 +56,7 @@ public class DirectorAccess {
         boolean dds = MINIMAX.equals(method) || OPENING_LEADS.equals(method);
         if (post && dds) limits.check(WebRateLimits.Action.MINIMAX, actor.toString());
         boolean forUpdate = !"GET".equals(request.getMethod()) && !RECOGNIZE.equals(method) && !dds;
-        return access.asDirector(actor, id, forUpdate, () -> invoke(action));
+        return access.asDirector(actor, id, forUpdate, PairRegistration.SELECT_FOR_TELEGRAM_PLAYERS, () -> invoke(action));
     }
 
     private static Object invoke(ProceedingJoinPoint action) {

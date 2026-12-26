@@ -1,6 +1,7 @@
 package thor.bridge_tournament.core.domain.movement;
 
 import lombok.Getter;
+import lombok.extern.slf4j.Slf4j;
 import thor.bridge_tournament.core.domain.tournament.MovementType;
 import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.exception.DomainValidationException;
@@ -12,6 +13,7 @@ import java.util.List;
 import java.util.UUID;
 
 @Getter
+@Slf4j
 public class Movement {
     private final MovementType type;
     private final int pairsCount;
@@ -51,16 +53,28 @@ public class Movement {
             }
         }
         List<TournamentNode> nodes = new ArrayList<>();
+        // With an odd number of pairs each Howell round has one bye. Rows are validated in table order.
+        int lastTable = pairsCount / 2 - 1;
+        int vacantTable = lastTable;
         for (MovementBodyNode movementNode: body) {
             // An unfilled slot represents a bye and never creates a meeting.
             if (movementNode.ns() > pairs.size() || movementNode.ew() > pairs.size()) {
+                if (type == MovementType.HOWELL) vacantTable = movementNode.tableNumber();
                 continue;
+            }
+            int table = movementNode.tableNumber();
+            if (type == MovementType.HOWELL && table == lastTable && vacantTable != lastTable) {
+                table = vacantTable;
+                log.info("movement_table_compacted tournament_id={} round={} from_table={} to_table={} board_set={} ns_pair_id={} ew_pair_id={}",
+                        tournamentId, movementNode.roundNumber(), lastTable + 1, table + 1, movementNode.boardSetNumber(),
+                        pairs.get(movementNode.ns() - 1).id(), pairs.get(movementNode.ew() - 1).id());
+                vacantTable = lastTable;
             }
             nodes.add(new TournamentNode(
                     null,
                     tournamentId,
                     movementNode.roundNumber(),
-                    movementNode.tableNumber(),
+                    table,
                     selector.select(movementNode.boardSetNumber() - 1),
                     pairs.get(movementNode.ns() - 1), pairs.get(movementNode.ew() - 1)
             ));

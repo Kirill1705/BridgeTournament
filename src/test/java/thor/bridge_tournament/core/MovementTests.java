@@ -39,6 +39,10 @@ public class MovementTests {
         List<TournamentNode> nodes = movement.scheduleTournament(selector, realPairs, UUID.randomUUID());
         assertEquals(dto.roundsCount() * (dto.pairsCount() / 2 - 1), nodes.size());
         assertTrue(nodes.stream().allMatch(node -> realPairs.contains(node.ns()) && realPairs.contains(node.ew())));
+        List<Integer> tables = IntStream.range(0, realPairs.size() / 2).boxed().toList();
+        IntStream.rangeClosed(1, dto.roundsCount()).forEach(round ->
+                assertEquals(tables, nodes.stream().filter(node -> node.round() == round)
+                        .map(TournamentNode::table).sorted().toList(), path + ", round " + round));
         for (PairDto pair : realPairs) {
             List<TournamentNode> games = nodes.stream().filter(node -> pair.equals(node.ns()) || pair.equals(node.ew())).toList();
             assertEquals(games.size(), games.stream().map(TournamentNode::round).distinct().count());
@@ -96,6 +100,28 @@ public class MovementTests {
                     .flatMap(node -> node.boards().stream()).toList();
             assertEquals(dto.roundsCount() * 2, boards.size());
             assertEquals(boards.size(), new HashSet<>(boards).size());
+        }
+    }
+
+    @Test
+    public void elevenPairsMoveOnlyTheLastTableToTheByeWithoutChangingTheTemplate() throws Exception {
+        MovementDto dto = readMovement(Path.of("movements", "howell", "howell-p12-r08.json"));
+        Movement movement = thor.bridge_tournament.core.mapping.MovementMapper.fromDto(dto);
+        var selector = new AverageBoardSelector(IntStream.rangeClosed(1, 24).boxed().toList(), 8);
+        List<PairDto> full = pairs(12);
+        UUID tournament = UUID.randomUUID();
+        List<TournamentNode> compact = movement.scheduleTournament(selector, full.subList(0, 11), tournament);
+        List<TournamentNode> original = movement.scheduleTournament(selector, full, tournament);
+        assertEquals(48, original.size());
+        assertEquals(40, compact.size());
+        List<Integer> destinations = List.of(4, 4, 4, 5, 6, 1, 2, 3);
+        for (int i = 0; i < original.size(); i++) {
+            TournamentNode node = original.get(i);
+            assertEquals(i % 6, node.table());
+            if (node.ns().equals(full.getLast()) || node.ew().equals(full.getLast())) continue;
+            int destination = node.table() == 5 ? destinations.get(node.round() - 1) - 1 : node.table();
+            assertTrue(compact.contains(new TournamentNode(null, tournament, node.round(), destination,
+                    node.boards(), node.ns(), node.ew())));
         }
     }
 

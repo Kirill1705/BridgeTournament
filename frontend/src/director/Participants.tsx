@@ -55,11 +55,14 @@ function member(form: FormData, key: string) {
 function AddPair() {
   const { api } = useUI()
   return <Form label="Записать пару" submit={async form => {
-    await api.request(td + '/pairs/with-registration', 'POST', {
+    const result = await api.request<{ restoredBindings: number } | undefined>(td + '/pairs/with-registration', 'POST', {
       tournamentId: api.id, first: member(form, 'first'), second: member(form, 'second'),
     })
-    return 'Пара записана'
+    if (!result) return 'Пара записана'
+    if (result.restoredBindings === 0) return 'Пара уже записана. У игроков нет привязанного Telegram.'
+    return result.restoredBindings === 2 ? 'Турнир выбран в Telegram у обоих игроков' : 'Турнир выбран у игрока с Telegram'
   }}>
+    <small>Чтобы восстановить привязку в Telegram, выберите обоих игроков уже записанной пары.</small>
     <ProfilePicker field="first" label="Первый игрок" canCreate/>
     <ProfilePicker field="second" label="Второй игрок" canCreate/>
   </Form>

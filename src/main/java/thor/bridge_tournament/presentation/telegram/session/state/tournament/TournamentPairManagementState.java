@@ -40,7 +40,7 @@ public class TournamentPairManagementState extends TournamentUserSelectionState 
             super.sendInfo(client, chatId, data);
             return;
         }
-        String prompt = data.getSelected().isEmpty() ? "Укажите первого игрока новой пары."
+        String prompt = data.getSelected().isEmpty() ? "Укажите первого игрока пары. Повторный выбор тех же двух игроков восстановит привязку турнира."
                 : "Первый игрок: " + TournamentMessages.user(data.getSelected().getFirst()) + ".\nУкажите второго игрока.";
         lookup.sendRegistrationInfo(client, chatId, prompt + "\nНовый профиль будет доступен только в этом турнире.",
                 registerPlayerCallback);
@@ -75,12 +75,6 @@ public class TournamentPairManagementState extends TournamentUserSelectionState 
         long chatId = TelegramUtils.getChatId(update);
         if (data.getSelected().stream().anyMatch(user -> selected.id().equals(user.id()))) {
             TournamentMessages.send(client, chatId, "В паре должны быть два разных игрока. Укажите второго игрока.");
-            return false;
-        }
-        TournamentPlayers participants = tournaments.getAllPlayers(directorId);
-        if (participants.pairs().stream().anyMatch(pair -> pair.firstPlayer().id().equals(selected.id())
-                || pair.secondPlayer().id().equals(selected.id()))) {
-            TournamentMessages.send(client, chatId, "Этот игрок уже состоит в паре вашего турнира. Укажите другого игрока.");
             return false;
         }
         data.getSelected().add(selected);

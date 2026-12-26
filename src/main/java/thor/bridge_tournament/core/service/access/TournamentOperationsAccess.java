@@ -1,6 +1,7 @@
 package thor.bridge_tournament.core.service.access;
 
 import thor.bridge_tournament.core.domain.CurrentTournamentManager;
+import thor.bridge_tournament.core.domain.CurrentTournamentManager.PairRegistration;
 import thor.bridge_tournament.core.domain.tournament.Tournament;
 import thor.bridge_tournament.core.exception.TournamentAccessException;
 import thor.bridge_tournament.core.mapping.TournamentMapper;
@@ -28,7 +29,11 @@ public final class TournamentOperationsAccess {
     }
 
     public <T> T asDirector(UUID actor, UUID tournamentId, boolean forUpdate, Supplier<T> action) {
-        return current.inDirectorTournament(actor, tournamentId, () -> {
+        return asDirector(actor, tournamentId, forUpdate, PairRegistration.KEEP_SELECTION, action);
+    }
+
+    public <T> T asDirector(UUID actor, UUID tournamentId, boolean forUpdate, PairRegistration registration, Supplier<T> action) {
+        return current.inDirectorTournament(actor, tournamentId, registration, () -> {
             if (forUpdate) {
                 return transactions.executeTransactional(() -> {
                     lock(actor, tournamentId, Role.DIRECTOR);

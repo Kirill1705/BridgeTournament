@@ -360,6 +360,23 @@ public class TournamentCommandsTests {
     }
 
     @Test
+    public void directorCanRepeatAnExistingPairInReverseOrderToRestoreBindings() throws Exception {
+        UUID tournament = UUID.randomUUID();
+        PairDto pair = new PairDto(UUID.randomUUID(), alice, bob);
+        when(tournaments.getAllPlayers(ownerId)).thenReturn(new TournamentPlayers(List.of(), List.of(pair), tournament));
+        when(tournaments.addPairWithRegistration(ownerId, tournament, bob, alice))
+                .thenReturn(new TournamentService.PairRegistrationResult(pair.id(), true, 2));
+        UserSession session = new AddTournamentPairByDirectorHandler(tournaments, users)
+                .handle(message("/addtournamentpair"), client, ownerId).orElseThrow();
+        assertFalse(session.handleMessage(message(bob.surname()), client));
+        assertFalse(session.handleMessage(callback(userButton(bob)), client));
+        assertFalse(session.handleMessage(message(alice.surname()), client));
+        assertTrue(session.handleMessage(callback(userButton(alice)), client));
+        verify(tournaments).addPairWithRegistration(ownerId, tournament, bob, alice);
+        assertTrue(lastMessage().getText().contains("2 из 2"));
+    }
+
+    @Test
     public void directorAddsExternalPlayersByUsernameWithoutPriorTournamentRegistration() throws Exception {
         var first = new UserDto(alice.id(), "outside_first", alice.name(), alice.surname(), alice.sportCategory());
         var second = new UserDto(bob.id(), "outside_second", bob.name(), bob.surname(), bob.sportCategory());

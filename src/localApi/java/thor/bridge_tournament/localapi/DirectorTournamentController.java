@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -18,6 +19,7 @@ import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.tournament.TournamentPlayers;
 import thor.bridge_tournament.core.port.input.TournamentService;
+import thor.bridge_tournament.core.port.input.TournamentService.PairRegistrationResult;
 import thor.bridge_tournament.core.port.input.TournamentService.PlayerRemoval;
 import thor.bridge_tournament.localapi.ApiModels.Profile;
 import thor.bridge_tournament.localapi.security.ActorId;
@@ -66,9 +68,10 @@ public class DirectorTournamentController {
     }
 
     @PostMapping("/pairs/with-registration")
-    @ResponseStatus(HttpStatus.CREATED)
-    public void addPairWithRegistration(@ActorId UUID actor, @RequestBody @Valid PairRegistration input) {
-        tournaments.addPairWithRegistration(actor, input.tournamentId(), input.first().toPort(), input.second().toPort());
+    public ResponseEntity<PairRegistrationResult> addPairWithRegistration(@ActorId UUID actor, @RequestBody @Valid PairRegistration input) {
+        PairRegistrationResult result = tournaments.addPairWithRegistration(actor, input.tournamentId(),
+                input.first().toPort(), input.second().toPort());
+        return result.alreadyRegistered() ? ResponseEntity.ok(result) : ResponseEntity.status(HttpStatus.CREATED).build();
     }
 
     @GetMapping(PLAYERS + PLAYER_ID + "/removal")

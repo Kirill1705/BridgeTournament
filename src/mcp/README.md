@@ -175,7 +175,7 @@ PostgreSQL и начинает заполняться после примене�
 | `set_tournament_setting` | `tournament_id`, `key`, `value` |
 | `join_tournament` | `tournament_id`, `partner?` с `player_id` или `new_profile` |
 | `leave_tournament`, `publish_preliminary_results`, `finish_tournament`, `leave_my_team` | `tournament_id` |
-| `add_participant_as_director` | `tournament_id`, `player_id`, `partner_id?` |
+| `add_participant_as_director` | `tournament_id`, `player_id`, `partner_id?`, `active_pair_id?` |
 | `switch_director_tournament` | `tournament_id`, `director_id?` |
 | `add_tournament_director` | `tournament_id`, `player_id`, `invite?` |
 | `remove_tournament_participant` | `tournament_id`, `player_id` |
@@ -261,6 +261,14 @@ PostgreSQL и начинает заполняться после примене�
 атаку, если она указана. Лимит расчёта составляет пять секунд. Настройка
 `show_opening_leads` через `set_my_setting` управляет автоматическим показом атак
 в Telegram и не требуется для отдельного запроса MCP.
+
+Повторный вызов `add_participant_as_director` с двумя участниками существующей пары
+выбирает этот турнир у обоих игроков с привязанным Telegram. Порядок игроков не важен.
+В ответе `pair_id` остаётся прежним, `already_registered` равен `true`, а `restored_bindings`
+показывает число игроков со связанным Telegram, включая тех, кто уже выбрал турнир.
+С другим партнёром операция отклоняется. Для восстановления во время игры передайте
+`active_pair_id` из состава. Тогда операция разрешена только в статусе `STARTED` для
+пары с указанным UUID и теми же двумя игроками. Создание новой пары исключено.
 
 Отвязка сохраняет участие, права и сыгранные результаты. Повторная запись
 существующего игрока восстанавливает привязку. Обе роли могут быть активны
