@@ -46,6 +46,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
 import java.net.http.WebSocketHandshakeException;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -989,6 +990,24 @@ public class WebLoginTests {
         String board = DIRECTOR + "/boards/1/entries";
         browser.api(PUT, board, id, Map.of("firstPairPlayerId", first, "secondPairPlayerId", second,
                 "entry", Map.of("contract", "pass", "result", 0)), 200);
+
+        String swapPath = schedule + "/swap-pairs";
+        Map<String, Object> swap = new LinkedHashMap<>();
+        swap.put("tournamentId", id);
+        swap.put("firstPairId", pairs.get(0).get(ID).asString());
+        swap.put("secondPairId", pairs.get(1).get(ID).asString());
+        JsonNode change = browser.api(POST, swapPath, id, swap, 200);
+        assertEquals(1, change.get("unchanged").asInt());
+        assertEquals(1, change.get("after").size());
+        assertEquals(2, change.get("after").get(0).get("board").asInt());
+        assertEquals(selected.get("boards").get(1).get("placement").get("ew"), change.get("after").get(0).get("ns"));
+        swap.put("confirmation", change);
+        browser.api(POST, swapPath, id, swap, 204);
+        JsonNode updated = browser.api(GET, schedule, id, null, 200).get("boards");
+        assertTrue(updated.valueStream().anyMatch(row -> row.get("placement").equals(change.get("after").get(0))));
+        assertTrue(updated.valueStream().anyMatch(row -> row.get("placement").equals(selected.get("boards").get(0).get("placement"))
+                && "APPROVED".equals(row.get("status").asString())));
+
         browser.api(POST, DIRECTOR + "/publish-results", id, null, 204);
         browser.api(POST, DIRECTOR + "/finish", id, null, 204);
         JsonNode corrected = browser.api(PUT, board, id, Map.of("firstPairPlayerId", first, "secondPairPlayerId", second,

@@ -38,7 +38,7 @@ public enum TournamentMenu {
 
     private static final Set<TelegramCommand> SUBCOMMANDS = Set.of(
             TOURNAMENT_SETTINGS,
-            MOVEMENT_CARD, NEXT_ROUND, VIEW_MEETING, MOVEMENT_CARD_BY_TD, VIEW_MOVEMENT_BY_TD, PLAN_MOVEMENT, CLEAR_MOVEMENT, ADD_MEETING, REMOVE_MEETING,
+            MOVEMENT_CARD, NEXT_ROUND, VIEW_MEETING, MOVEMENT_CARD_BY_TD, VIEW_MOVEMENT_BY_TD, PLAN_MOVEMENT, CLEAR_MOVEMENT, ADD_MEETING, REMOVE_MEETING, SWAP_PAIRS,
             ADD_TOURNAMENT_ENTRY_BY_TD, REMOVE_ENTRY, SWAP_AXES,
             ADD_TOURNAMENT_PAIR, REMOVE_PLAYER, TelegramCommand.PLAYERS, ADD_TD, CHANGE_PLAYER, TDS, DETACH_DIRECTOR_TOURNAMENT,
             ADD_TOURNAMENT_ENTRY, ADD_ENTRY_OUTSIDE, ADD_ENTRY, HAND, RESTORE_HAND, VIEW_BOARD, CLEAR_DEAL, FIX, MINIMAX, ADD_PBN, ADD_TOURNAMENT_BOARD,
@@ -78,7 +78,7 @@ public enum TournamentMenu {
             case PLAYER_MOVEMENT -> movementActions(player, director);
             case DIRECTOR_MOVEMENT -> director == null ? List.of()
                     : director.status() == TournamentStatus.FINISHED ? List.of(VIEW_MOVEMENT_BY_TD, MOVEMENT_CARD_BY_TD)
-                    : List.of(PLAN_MOVEMENT, CLEAR_MOVEMENT, ADD_MEETING, REMOVE_MEETING, VIEW_MOVEMENT_BY_TD, MOVEMENT_CARD_BY_TD);
+                    : List.of(PLAN_MOVEMENT, CLEAR_MOVEMENT, ADD_MEETING, REMOVE_MEETING, SWAP_PAIRS, VIEW_MOVEMENT_BY_TD, MOVEMENT_CARD_BY_TD);
             case RESULTS -> director == null ? List.of() : switch (director.status()) {
                 case CREATED -> director.hasSchedule() ? List.of(SWAP_AXES) : List.of();
                 case STARTED, PRELIMINARY_RESULTS -> List.of(ADD_TOURNAMENT_ENTRY_BY_TD, REMOVE_ENTRY, SWAP_AXES);

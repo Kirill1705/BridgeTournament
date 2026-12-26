@@ -36,6 +36,11 @@ public class TournamentScheduleCommands {
     }
 
     @Bean
+    public CommandHandler swapPairs(TournamentScheduleService service) {
+        return new Action(TelegramCommand.SWAP_PAIRS, "Поменять пары местами", service);
+    }
+
+    @Bean
     public CommandHandler swapAxes(TournamentScheduleService service) {
         return new Action(TelegramCommand.SWAP_AXES, "Поменять оси", service);
     }

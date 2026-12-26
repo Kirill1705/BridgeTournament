@@ -10,6 +10,7 @@ import thor.bridge_tournament.core.domain.tournament.TournamentNode;
 import thor.bridge_tournament.core.domain.tournament.TournamentStatus;
 import thor.bridge_tournament.core.exception.TournamentNotFoundException;
 import thor.bridge_tournament.core.exception.DomainConflictException;
+import thor.bridge_tournament.core.exception.DomainValidationException;
 import thor.bridge_tournament.core.exception.ResourceNotFoundException;
 import thor.bridge_tournament.core.port.dto.UserDto;
 import thor.bridge_tournament.core.port.dto.board.RawBoardEntry;
@@ -23,6 +24,7 @@ import thor.bridge_tournament.core.port.input.TournamentBoardEntryService;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService.AxisChange;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService.Edit;
+import thor.bridge_tournament.core.port.input.TournamentScheduleService.PairSwap;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService.TemplateOption;
 import thor.bridge_tournament.core.port.input.TournamentService;
 import thor.bridge_tournament.core.port.input.TournamentService.PlayerRemoval;
@@ -245,6 +247,82 @@ public class TournamentScheduleTests {
         assertEquals(List.of(1, 2, 9), scheduling.schedule(director).boards().stream()
                 .map(board -> board.placement().board()).sorted().toList());
         assertTrue(entries.findByIdForUpdate(draft).isEmpty());
+    }
+
+    @Test
+    public void swapSplitsStartedMeetingPreservesEntriesAndMovesOnlyUnscoredBoardsInBothDirections() {
+        UUID director = user("Судья");
+        tournaments.createTournament(director, "IMP", "Обмен в начатом туре");
+        UUID tournament = current.getByTd(director).getUuid();
+        List<PairDto> pairs = addPairs(director, 4);
+        PairDto first = pairs.get(0);
+        PairDto second = pairs.get(1);
+        PairDto east = pairs.get(2);
+        PairDto north = pairs.get(3);
+        for (int board : List.of(1, 2, 3)) {
+            scheduling.apply(director, scheduling.planMeeting(director, tournament, board, first.id(), east.id(), 1, 1), false);
+        }
+        scheduling.apply(director, scheduling.planMeeting(director, tournament, 4, north.id(), second.id(), 2, 1), false);
+        scheduling.apply(director, scheduling.planMeeting(director, tournament, 5, first.id(), second.id(), 1, 2), false);
+        tournaments.startTournament(director, tournament);
+        UUID author = first.firstPlayer().id();
+        UUID opponent = east.firstPlayer().id();
+        RawBoardEntry pass = new RawBoardEntry("pass", null, null, 0);
+        results.addTournamentBoardEntryByTd(director, 1, pass, author, opponent);
+        movements.withdrawBoard(director, author, 3, null);
+        assertThrows(DomainValidationException.class, () -> scheduling.planPairSwap(director, tournament, first.id(), first.id()));
+        assertThrows(DomainConflictException.class, () -> scheduling.planPairSwap(director, tournament, first.id(), UUID.randomUUID()));
+        PairSwap stale = scheduling.planPairSwap(director, tournament, first.id(), second.id());
+        userSettings.setSetting(opponent, "REQUEST_RESULT_CONFIRMATION", "true");
+        results.addTournamentBoardEntryForPlayer(author, 2, pass, null);
+        List<ScheduledBoard> original = scheduling.schedule(director).boards();
+        assertTrue(original.get(0).played());
+        assertTrue(original.get(1).draft());
+        assertThrows(DomainConflictException.class, () -> scheduling.swapPairs(director, stale));
+        assertEquals(original, scheduling.schedule(director).boards());
+
+        PairSwap swap = scheduling.planPairSwap(director, tournament, first.id(), second.id());
+        assertEquals(2, swap.unchanged());
+        assertFalse(swap.warnings().isEmpty());
+        assertEquals(List.of(new Placement(3, 1, 0, second.id(), east.id(), false),
+                new Placement(4, 1, 1, north.id(), first.id(), false),
+                new Placement(5, 2, 0, second.id(), first.id(), false)), swap.after());
+        scheduling.swapPairs(director, swap);
+        List<ScheduledBoard> rows = scheduling.schedule(director).boards();
+        assertEquals(5, rows.size());
+        assertTrue(rows.containsAll(original.subList(0, 2)));
+        assertEquals(swap.after(), rows.stream().filter(row -> row.entryId() == null).map(ScheduledBoard::placement).toList());
+        assertTrue(rows.stream().anyMatch(row -> row.placement().board() == 3 && row.withdrawn()));
+        // Pending confirmation still appears in the player's card at the original table.
+        assertEquals(List.of(2, 4), movements.getMovementNextRound(author).dealsNotPlayed());
+        assertTrue(nodes.findNode(author, tournament, 3).isEmpty());
+        assertEquals(east.id(), nodes.findNode(second.firstPlayer().id(), tournament, 3).orElseThrow().ew().id());
+
+        scheduling.swapPairs(director, scheduling.planPairSwap(director, tournament, first.id(), second.id()));
+        List<ScheduledBoard> restored = scheduling.schedule(director).boards();
+        assertEquals(original.stream().map(ScheduledBoard::placement).toList(), restored.stream().map(ScheduledBoard::placement).toList());
+        assertEquals(original.subList(0, 3), restored.subList(0, 3));
+    }
+
+    @Test
+    public void swapCannotAssignTheSameBoardTwiceEvenWhenOneResultIsOnlyADraft() {
+        UUID director = user("Судья");
+        tournaments.createTournament(director, "IMP", "Конфликт сдач");
+        UUID tournament = current.getByTd(director).getUuid();
+        List<PairDto> pairs = addPairs(director, 4);
+        PairDto first = pairs.get(0);
+        PairDto second = pairs.get(1);
+        scheduling.apply(director, scheduling.planMeeting(director, tournament, 1, first.id(), pairs.get(2).id(), 1, 1), false);
+        scheduling.apply(director, scheduling.planMeeting(director, tournament, 1, second.id(), pairs.get(3).id(), 1, 2), false);
+        tournaments.startTournament(director, tournament);
+        userSettings.setSetting(pairs.get(2).firstPlayer().id(), "REQUEST_RESULT_CONFIRMATION", "true");
+        results.addTournamentBoardEntryForPlayer(first.firstPlayer().id(), 1, new RawBoardEntry("pass", null, null, 0), null);
+        List<ScheduledBoard> original = scheduling.schedule(director).boards();
+        DomainConflictException conflict = assertThrows(DomainConflictException.class,
+                () -> scheduling.planPairSwap(director, tournament, first.id(), second.id()));
+        assertTrue(conflict.getMessage().contains("№ 1"));
+        assertTrue(conflict.getMessage().contains("черновик"));
+        assertEquals(original, scheduling.schedule(director).boards());
     }
 
     @Test

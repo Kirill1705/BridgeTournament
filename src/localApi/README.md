@@ -210,6 +210,7 @@ UUID должен соответствовать активной роли. До
 | `POST {director}/schedule/meetings` | Назначить сдачу. Поля `boardNumber`, `nsPairId`, `ewPairId`, `tableNumber` и необязательный `roundNumber` |
 | `POST {director}/schedule/meetings/removal` | Снять назначение по `boardNumber`, `nsPairId` и `ewPairId` |
 | `POST {director}/schedule/clear` | Удалить назначения без утверждённых результатов, включая связанные черновики |
+| `POST {director}/schedule/swap-pairs` | Обменять оставшиеся назначения двух пар. Поля `firstPairId`, `secondPairId`. Результаты и черновики остаются у исходных пар |
 | `POST {director}/schedule/swap-axes` | Поменять оси в назначении или утверждённом результате. Поля `boardNumber`, `firstPairId`, `secondPairId` |
 
 #### Как применить изменение расписания
@@ -220,6 +221,9 @@ UUID должен соответствовать активной роли. До
 2. Для обычных изменений проверьте `edit.additions`, `edit.conflicts`,
    `edit.skipped`, `edit.repeatedOpponents` и число удаляемых черновиков
    `removedDrafts`. При смене осей проверьте `planned` и `recorded`.
+   При обмене пар покажите судье новую рассадку `after`, число сохранённых
+   результатов и черновиков `unchanged` и предупреждения `warnings`. Если игроку
+   достанется один номер сдачи дважды, сервер вернёт `409` без изменения расписания.
 3. Повторите тот же POST, добавив в исходное тело поле `confirmation`
    со всем объектом из ответа первого запроса. При успехе сервер вернёт
    `204`. Сервер заново рассчитывает план и проверяет расписание под

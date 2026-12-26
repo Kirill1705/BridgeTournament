@@ -14,6 +14,7 @@ import thor.bridge_tournament.core.port.dto.tournament.PairDto;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService.AxisChange;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService.Edit;
+import thor.bridge_tournament.core.port.input.TournamentScheduleService.PairSwap;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService.Schedule;
 import thor.bridge_tournament.core.port.input.TournamentScheduleService.TemplateOption;
 import thor.bridge_tournament.presentation.telegram.TelegramCommand;
@@ -56,6 +57,7 @@ public class TournamentScheduleSession implements UserSession {
     private Edit edit;
     private boolean chooseConflictPolicy;
     private AxisChange axes;
+    private PairSwap swap;
 
     private TournamentScheduleSession(TournamentScheduleService service, UUID director, TelegramCommand action, Update update) {
         this.service = service;
@@ -69,6 +71,16 @@ public class TournamentScheduleSession implements UserSession {
     public static Optional<UserSession> open(TournamentScheduleService service, UUID director, TelegramCommand action,
                                              Update update, TelegramClient client) throws TelegramApiException {
         TournamentScheduleSession session = new TournamentScheduleSession(service, director, action, update);
+        if (action == TelegramCommand.SWAP_PAIRS) {
+            if (session.schedule.pairs().size() < 2 || session.schedule.boards().stream()
+                    .noneMatch(row -> row.placement().round() > 0 && row.entryId() == null)) {
+                TournamentMessages.send(client, session.chatId, "Для обмена нужны две пары и несыгранные встречи в расписании.");
+                return Optional.empty();
+            }
+            session.step = Step.FIRST;
+            session.firstInput.sendInfo(client, session.chatId, session.pairPrompt(false), session.candidates(null));
+            return Optional.of(session);
+        }
         if (action == TelegramCommand.CLEAR_MOVEMENT) {
             Edit edit = service.removeSchedule(director, session.schedule.tournamentId());
             return session.offerEdit(client, edit) ? Optional.empty() : Optional.of(session);
@@ -98,6 +110,7 @@ public class TournamentScheduleSession implements UserSession {
                 case ROUND -> chooseRound(update, client);
                 case CONFIRM_EDIT -> confirmEdit(update, client);
                 case CONFIRM_AXES -> confirmAxes(update, client);
+                case CONFIRM_PAIRS -> confirmPairs(update, client);
             };
         } catch (TelegramApiException error) {
             throw new RuntimeException(error);
@@ -171,6 +184,7 @@ public class TournamentScheduleSession implements UserSession {
             case REMOVE_MEETING -> offerEdit(client, service.removeMeeting(director, schedule.tournamentId(),
                     boardNumber, first.id(), second.id()));
             case SWAP_AXES -> offerAxes(client);
+            case SWAP_PAIRS -> offerPairs(client);
             default -> {
                 step = Step.TABLE;
                 TournamentMessages.send(client, chatId, "Введите номер стола.");
@@ -216,8 +230,9 @@ public class TournamentScheduleSession implements UserSession {
                     .map(slot -> selected == null ? slot.ns() : slot.ew()).distinct().toList();
             return schedule.knownPairs().stream().filter(pair -> ids.contains(pair.id())).toList();
         }
-        if (action == TelegramCommand.SWAP_AXES) {
-            return schedule.knownPairs().stream().filter(pair -> selected == null || !pair.id().equals(selected.id())).toList();
+        if (action == TelegramCommand.SWAP_AXES || action == TelegramCommand.SWAP_PAIRS) {
+            List<PairDto> pairs = action == TelegramCommand.SWAP_PAIRS ? schedule.pairs() : schedule.knownPairs();
+            return pairs.stream().filter(pair -> selected == null || !pair.id().equals(selected.id())).toList();
         }
         List<UUID> played = schedule.boards().stream().filter(ScheduledBoard::played)
                 .filter(slot -> slot.placement().board() == boardNumber).flatMap(slot -> slot.players().stream()).distinct().toList();
@@ -226,7 +241,9 @@ public class TournamentScheduleSession implements UserSession {
     }
 
     private String pairPrompt(boolean secondPair) {
-        if (action == TelegramCommand.SWAP_AXES) return secondPair ? "Выберите вторую пару." : "Выберите первую пару.";
+        if (action == TelegramCommand.SWAP_AXES || action == TelegramCommand.SWAP_PAIRS) {
+            return secondPair ? "Выберите вторую пару." : "Выберите первую пару.";
+        }
         return secondPair ? "Выберите пару EW." : "Выберите пару NS.";
     }
 
@@ -295,6 +312,28 @@ public class TournamentScheduleSession implements UserSession {
         TournamentMessages.sendLines(client, chatId, lines);
     }
 
+    private boolean offerPairs(TelegramClient client) throws TelegramApiException {
+        swap = service.planPairSwap(director, schedule.tournamentId(), first.id(), second.id());
+        step = Step.CONFIRM_PAIRS;
+        String text = "Поменять пары местами в расписании?\n" + PairSelectionInput.label(first)
+                + " ⇄ " + PairSelectionInput.label(second) + "\n\nИзменится назначений: " + swap.after().size()
+                + ". Туры — " + swap.after().stream().map(Placement::round).distinct().sorted().map(Object::toString)
+                .collect(java.util.stream.Collectors.joining(", "))
+                + ".\nСохранится результатов и черновиков: " + swap.unchanged() + ".";
+        for (String warning : swap.warnings()) text += "\n\n⚠ " + warning;
+        sendButtons(client, text, button("Поменять пары", CONFIRM), button("Отмена", CANCEL));
+        return false;
+    }
+
+    private boolean confirmPairs(Update update, TelegramClient client) throws TelegramApiException {
+        String choice = callback(update, client);
+        if (CANCEL.equals(choice)) return true;
+        if (!CONFIRM.equals(choice)) return false;
+        service.swapPairs(director, swap);
+        TournamentMessages.send(client, chatId, "Пары поменялись местами. Изменено назначений: " + swap.after().size() + ".");
+        return true;
+    }
+
     private boolean offerAxes(TelegramClient client) throws TelegramApiException {
         axes = service.findAxes(director, schedule.tournamentId(), boardNumber, first.id(), second.id());
         if (axes.planned() == null && axes.recorded() == null) {
@@ -361,6 +400,6 @@ public class TournamentScheduleSession implements UserSession {
     }
 
     private enum Step {
-        BOARD, TEMPLATE, FIRST, SECOND, TABLE, ROUND, CONFIRM_EDIT, CONFIRM_AXES
+        BOARD, TEMPLATE, FIRST, SECOND, TABLE, ROUND, CONFIRM_EDIT, CONFIRM_AXES, CONFIRM_PAIRS
     }
 }

@@ -186,6 +186,7 @@ PostgreSQL и начинает заполняться после примене�
 | `clear_tournament_schedule` | `tournament_id` |
 | `add_scheduled_meeting` | `tournament_id`, `board_number`, `ns_pair_id`, `ew_pair_id`, `table_number`, `round_number?`, `conflict_policy?` |
 | `remove_scheduled_meeting` | `tournament_id`, `board_number`, `ns_pair_id`, `ew_pair_id` |
+| `swap_movement_pairs` | `tournament_id`, `first_pair_id`, `second_pair_id`, `accept_warnings?` |
 | `swap_board_axes` | `tournament_id`, `board_number`, `first_pair_id`, `second_pair_id` |
 | `register_my_team` | `tournament_id`, `partner_pair_id`, `name` |
 | `register_team_as_director` | `tournament_id`, `first_pair_id`, `second_pair_id`, `name` |
@@ -223,6 +224,13 @@ PostgreSQL и начинает заполняться после примене�
 выбирается самый ранний подходящий из уже существующих туров. Если такого нет,
 используется наименьший свободный номер тура. Назначения за тем же столом с теми же
 парами и осями дополняют встречу.
+
+Перед `swap_movement_pairs` вызовите `preview_change`. Обмен затрагивает все сдачи
+без результата и черновика, включая остаток начатых встреч. Состав команд сохраняется.
+При предупреждениях покажите их судье. После согласия повторите предпросмотр и операцию
+с `accept_warnings=true`. Без согласия запись вернёт `SWAP_WARNINGS`. Назначить игроку
+одну сдачу дважды нельзя даже с этим флагом. Ответ содержит новые назначения
+`assignments`, число сохранённых результатов и черновиков `unchanged` и предупреждения `warnings`.
 
 В серверном журнале начало и завершение вызова MCP связаны полем `call_id`.
 Журнал показывает инструмент, пользователя, идентификаторы целей, исход и время
